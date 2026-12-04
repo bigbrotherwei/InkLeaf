@@ -1,12 +1,22 @@
 # 发布轻页
 
-本仓库的官网使用 GitHub Pages，安装包使用 GitHub Releases。供手动安装的 DMG 可以单独发布。进入 Sparkle 更新通道的版本按下文制作并发布更新清单。
+本仓库的官网使用 GitHub Pages。每次桌面发布在同一个 GitHub Release 中提供 macOS 通用 DMG 和 Windows x64 便携 ZIP。
+
+## 发布两个平台的测试版
+
+1. 更新 `Info.plist` 中的 `CFBundleShortVersionString` 和 `CFBundleVersion`。保留版本号时也要递增构建号。提交改动并推送到默认分支。
+2. 打开 GitHub Actions 的 **Build macOS and Windows**，点 **Run workflow**。保留默认选项可演练两个平台，勾选发布选项会在构建和测试成功后公开测试版。也可以推送形如 `v1.0-24` 的标签触发同一流程。标签内版本号和构建号必须与该次提交一致。
+3. 在 Release 确认 `InkLeaf-1.0-24.dmg` 与 `InkLeaf-1.0-24-windows-x64.zip` 可以下载，再检查官网的两个下载入口。Windows 用户解压整个 ZIP 后运行 `InkLeaf.exe`，macOS 用户打开 DMG 里的「安装说明.txt」。
+
+macOS 构建包含 Apple 芯片和 Intel 两套可执行代码。工作流挂载 DMG，复制并启动 App，确认能显示含相对路径图片的文档。Windows 构建在 Windows runner 上解压交付的 ZIP，以桌面 EXE 打开 Markdown，实际输入文字并用 Ctrl+S 保存，再退出重开。两个平台均通过后才进入发布任务。两份附件会先进入草稿，待 GitHub 返回的 SHA-256 与测试包逐一匹配，再公开此 Release。工作流不会覆盖已经公开的文件；上传意外中断时可在同次运行中重试失败的任务。
+
+本流程沿用轻页 Mac 测试包的本地签名，Sparkle 的发行公钥随程序分发。测试包使用的手动下载安装流程与后面的正式更新通道独立。
 
 ## 源码与官网
 
 仓库根目录为 `InkLeaf/`。在 GitHub 的 Settings → Pages 中选择 Deploy from a branch，分支选 `main`，目录选 `/docs`。官网通过 `https://bigbrotherwei.github.io/InkLeaf/` 访问。在其他账户部署时，将下文的仓库名和更新地址改成自己的地址。
 
-## 首次配置发行密钥
+## 为正式 macOS 更新配置发行密钥
 
 1. 在发行 Mac 安装包含私钥的 Developer ID Application 证书，使用 `security find-identity -v -p codesigning` 核对身份。
 2. 使用 `xcrun notarytool store-credentials` 为公证服务保存一个钥匙串配置，下面使用名称 `InkLeaf-notary`。
@@ -17,7 +27,7 @@ sdk_dir=$(./Dependencies/fetch-sparkle.sh)
 "$sdk_dir/bin/generate_keys" --account InkLeaf
 ```
 
-## 构建、公证与打包
+## 制作 macOS 正式更新包
 
 以下以 `1.0.1`、构建号 `22` 为例。每次发行应选择大于线上已有版本的构建号，并在构建发行包前提交该版本的源码。
 
@@ -46,7 +56,7 @@ python3 Scripts/prepare-release.py --app "$bundle" --repository bigbrotherwei/In
 
 ## 上传顺序
 
-1. 为已验证的源码提交建立形如 `v1.0.1-22` 的 Git 标签，推送标签并创建 GitHub Release。将刚生成的两个 ZIP 和 `appcast.xml` 作为附件上传。清单使用带版本和构建号的永久 ZIP 地址，另一个 `InkLeaf-macOS.zip` 提供固定文件名。
+1. 等该版本的双平台 Release 发布后，再将同一提交生成的两个 Mac 更新 ZIP 和 `appcast.xml` 附加到这一版。清单使用带版本和构建号的永久 ZIP 地址，另一个 `InkLeaf-macOS.zip` 提供固定文件名。Windows 便携 ZIP 保留独立的文件名。
 2. 公开 Release 后，先检查清单中列出的 ZIP 可以下载，再把同一份 `appcast.xml` 复制到 `docs/appcast.xml` 并提交至 Pages 的发布分支。
 3. 在官网测试下载按钮。打开此前安装的、带有 Sparkle 的旧版本，通过轻页菜单检查更新，并验证新构建号。
 

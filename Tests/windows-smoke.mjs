@@ -1,0 +1,141 @@
+// Run on Windows against the extracted download, with Node 22+ and the Edge WebView2 runtime.
+import assert from 'node:assert/strict';
+import {spawn, execFileSync} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
+
+assert.equal(process.platform, 'win32', 'This test needs an actual Windows desktop');
+const exe = path.resolve(process.argv[2]);
+const work = await mkdtemp(path.join(os.tmpdir(), 'InkLeaf smoke '));
+const documentPath = path.join(work, '工作记录.md');
+const marker = ' 已在 Windows 验证保存';
+const body = ['# 中文工作记录', '', '| 阶段 | 说明 |', '| --- | --- |', '| 记录 | 已打开 |',
+  '', '![相对图片](sample.png)', '', '测试目标段落', ''].join('\r\n');
+const source = Buffer.from('\uFEFF' + body);
+const notes = [];
+
+async function until(description, check, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  let detail;
+  while (Date.now() < deadline) {
+    try {
+      const result = await check();
+      if (result) return result;
+    } catch (error) { detail = error.message; }
+    await sleep(200);
+  }
+  throw Error(description + (detail ? ': ' + detail : '') + '\n' + notes.slice(-12).join('\n'));
+}
+
+async function availablePort() {
+  const listener = net.createServer();
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const {port} = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  return port;
+}
+
+function cdpConnection(socket) {
+  const pending = new Map();
+  let id = 0;
+  socket.addEventListener('message', ({data}) => {
+    const message = JSON.parse(data);
+    if (message.method === 'Runtime.exceptionThrown') {
+      const exception = message.params.exceptionDetails;
+      notes.push(exception.exception?.description || exception.text);
+    }
+    const reply = pending.get(message.id);
+    if (!reply) return;
+    pending.delete(message.id);
+    clearTimeout(reply.timer);
+    if (message.error) reply.reject(Error(JSON.stringify(message.error)));
+    else reply.resolve(message.result);
+  });
+  return (method, params = {}) => new Promise((resolve, reject) => {
+    const seq = ++id;
+    const timer = setTimeout(() => { pending.delete(seq); reject(Error('Timed out: ' + method)); }, 6000);
+    pending.set(seq, {resolve, reject, timer});
+    socket.send(JSON.stringify({id: seq, method, params}));
+  });
+}
+
+async function launchAndCheck(round, verify) {
+  const port = await availablePort();
+  const app = spawn(exe, [documentPath], {
+    cwd: path.dirname(exe),
+    env: {...process.env, WEBVIEW2_USER_DATA_FOLDER: path.join(work, 'profile-' + round),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port},
+    stdio: 'inherit'
+  });
+  const appExit = once(app, 'exit');
+  let socket;
+  try {
+    const page = await until('WebView2 did not open the Markdown document', async () => {
+      if (app.exitCode !== null) throw Error('Application exited with ' + app.exitCode);
+      const response = await fetch('http://127.0.0.1:' + port + '/json/list', {signal: AbortSignal.timeout(1500)});
+      const pages = await response.json();
+      return pages.find(item => item.type === 'page' && item.url && item.url !== 'about:blank' && item.webSocketDebuggerUrl);
+    }, 45000);
+    socket = new WebSocket(page.webSocketDebuggerUrl);
+    await once(socket, 'open');
+    const send = cdpConnection(socket);
+    await send('Runtime.enable');
+    const evaluate = async expression => {
+      const reply = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true});
+      if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text);
+      return reply.result.value;
+    };
+    await until('Document content or relative image did not render', () => evaluate(`
+      !!window.ink?.ready &&
+      document.querySelector('.vditor-wysiwyg h1')?.textContent.includes('中文工作记录') &&
+      document.querySelector('.vditor-wysiwyg table td')?.textContent.includes('记录') &&
+      [...document.querySelectorAll('.vditor-wysiwyg img')].some(img => img.alt === '相对图片' && img.naturalWidth > 0)
+    `));
+    await verify(send, evaluate);
+    socket.close();
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      'if (-not (Get-Process -Id ' + app.pid + ').CloseMainWindow()) { exit 1 }']);
+    await until('Application did not close its clean window', () => app.exitCode !== null, 12000);
+    assert.equal(app.exitCode, 0);
+  } finally {
+    socket?.close();
+    if (app.exitCode === null && !app.signalCode) app.kill();
+    await appExit;
+  }
+}
+
+try {
+  await writeFile(documentPath, source);
+  await writeFile(path.join(work, 'sample.png'), Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGPccuIOAwMDEwMYAAAcIgJc9antpQAAAABJRU5ErkJggg==', 'base64'));
+  await launchAndCheck(1, async (send, evaluate) => {
+    assert.deepEqual(await readFile(documentPath), source, 'Opening changed the document');
+    await evaluate(`(() => {
+      const area = document.querySelector('.vditor-wysiwyg [contenteditable=true]') || document.querySelector('.vditor-wysiwyg[contenteditable=true]');
+      const p = [...area.querySelectorAll('p')].find(p => p.textContent.includes('测试目标段落'));
+      area.focus();
+      const range = document.createRange(); range.selectNodeContents(p); range.collapse(false);
+      const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    })()`);
+    await send('Input.insertText', {text: marker});
+    await until('Editor did not accept typed text', () => evaluate('window.ink.snapshot().includes(' + JSON.stringify(marker) + ')'));
+    const key = {key: 's', code: 'KeyS', modifiers: 2, windowsVirtualKeyCode: 83};
+    await send('Input.dispatchKeyEvent', {type:'rawKeyDown', ...key});
+    await send('Input.dispatchKeyEvent', {type:'keyUp', ...key});
+    await until('Ctrl+S did not update the file on disk', async () => (await readFile(documentPath, 'utf8')).includes(marker));
+    const saved = await readFile(documentPath, 'utf8');
+    assert(saved.startsWith('\uFEFF') && saved.includes('\r\n') && !/(?<!\r)\n/.test(saved), 'Encoding/newlines changed');
+    for (const part of ['中文工作记录', '已打开', 'sample.png', '测试目标段落' + marker]) assert(saved.includes(part), part);
+  });
+  await launchAndCheck(2, async (_, evaluate) => {
+    assert(await evaluate('window.ink.snapshot().includes(' + JSON.stringify(marker) + ')'));
+  });
+  console.log('PASS: packaged Windows x64 EXE opened, rendered, edited, saved, closed and reopened the Markdown file');
+} finally {
+  await rm(work, {recursive: true, force: true, maxRetries: 8, retryDelay: 300});
+}

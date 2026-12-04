@@ -1,0 +1,30 @@
+// Runs in the editor's top-level document, before the shared editor initializes.
+(() => {
+  if (window.top !== window || location.href !== "https://document.inkleaf.invalid/__inkleaf__.html") return;
+  const channel = window.chrome.webview;
+  const send = message => channel.postMessage(message);
+  Object.defineProperty(window, "webkit", {value: {messageHandlers: {
+    leaf: {postMessage: send},
+    copyCode: {postMessage: async text => {
+      try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+    }}
+  }}});
+  channel.addEventListener("message", async ({data}) => {
+    if (data.type !== "flush") return;
+    try {
+      send({type:"flushed", id:data.id, value:await window.ink.flush()});
+    } catch (error) {
+      send({type:"flushError", id:data.id, message:String(error)});
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (!event.isTrusted || event.repeat || event.isComposing || !event.ctrlKey || event.metaKey || event.altKey) return;
+    const k = event.key.toLowerCase();
+    if (k === "s" || (!event.shiftKey && ["n","o","w","f","h"].includes(k))) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (k === "f" || k === "h") window.ink?.find?.open(k === "h");
+      else send({type:k === "s" ? (event.shiftKey ? "saveAs" : "save") : {n:"new",o:"open",w:"close"}[k]});
+    }
+  }, true);
+})();

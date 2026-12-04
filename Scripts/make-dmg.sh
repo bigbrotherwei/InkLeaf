@@ -36,8 +36,27 @@ ln -s /Applications "$contents/Applications"
 cat > "$contents/安装说明.txt" <<TXT
 轻页 $version（构建 $build）
 
-将「轻页」拖到本窗口的 Applications 文件夹。
-复制完成后，推出磁盘映像，从「应用程序」中打开轻页。
+安装与首次打开
+
+1. 将本窗口里的「轻页」拖到旁边的 Applications（应用程序）文件夹。
+2. 等待复制完成，推出磁盘映像。在访达的「应用程序」中双击「轻页」。
+
+如果提示「Apple 无法验证是否包含恶意软件」
+
+确认此安装包来自轻页官网或项目的 GitHub 发布页，并且文件保持完整，再按以下步骤操作。
+
+1. 在刚才的提示中点「完成」。
+2. 打开苹果菜单  →「系统设置」→「隐私与安全性」，向下找到关于「轻页」的提示，点「仍要打开」。
+3. 按系统提示确认身份，然后点「打开」。这项许可只适用于轻页，以后可以照常双击启动。
+
+如果系统明确提示「将损坏你的电脑」或「包含恶意软件」，请停止打开并将该副本移到废纸篓。
+
+轻页官网
+https://bigbrotherwei.github.io/InkLeaf/
+官方发布页
+https://github.com/bigbrotherwei/InkLeaf/releases
+Apple 图文说明
+https://support.apple.com/zh-cn/102445
 TXT
 /usr/bin/hdiutil create -quiet -fs HFS+ -format UDZO -imagekey zlib-level=9 \
     -volname "轻页 $version" -srcfolder "$contents" "$stage/InkLeaf.dmg"

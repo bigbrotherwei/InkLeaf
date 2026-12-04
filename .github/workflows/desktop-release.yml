@@ -1,0 +1,137 @@
+name: Build macOS and Windows
+
+on:
+  push:
+    tags: ['v[0-9]*-[0-9]*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '将两个验证通过的下载包发布到同一个测试版 Release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      build: ${{ steps.info.outputs.build }}
+      tag: ${{ steps.info.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: info
+        env:
+          WILL_PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 - <<'PY'
+          import os, plistlib, re
+          with open("Info.plist", "rb") as source:
+              info = plistlib.load(source)
+          version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
+          if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", version) or not re.fullmatch(r"[1-9][0-9]*", build):
+              raise SystemExit("Info.plist 版本号或构建号无效")
+          tag = f"v{version}-{build}"
+          ref = os.environ["GITHUB_REF"]
+          if ref.startswith("refs/tags/") and ref != f"refs/tags/{tag}":
+              raise SystemExit(f"发布标签必须为 {tag}")
+          if os.environ["WILL_PUBLISH"] == "true" and ref not in (f"refs/tags/{tag}", "refs/heads/" + os.environ["DEFAULT_BRANCH"]):
+              raise SystemExit("请从默认分支或对应的版本标签发布")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"version={version}\nbuild={build}\ntag={tag}", file=out)
+          PY
+
+  mac:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      INKLEAF_VERSION: ${{ needs.version.outputs.version }}
+      INKLEAF_BUILD_NUMBER: ${{ needs.version.outputs.build }}
+      INKLEAF_FEED_URL: https://bigbrotherwei.github.io/InkLeaf/appcast.xml
+      # Public verification key embedded in build 23. The private key stays with the publisher.
+      INKLEAF_UPDATE_PUBLIC_KEY: d1cD9D60E1bshjADtxI8ni/2N/OPSEW1PVXVLVU0hw0=
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build universal app and verify the downloaded-install workflow
+        run: |
+          export INKLEAF_OUTPUT_DIR="$RUNNER_TEMP/inkleaf-app"
+          ./build.sh --release
+          image="dist/InkLeaf-$INKLEAF_VERSION-$INKLEAF_BUILD_NUMBER.dmg"
+          ./Scripts/make-dmg.sh "$INKLEAF_OUTPUT_DIR/轻页.app" "$image"
+          ./Tests/verify-dmg.sh "$image" "$INKLEAF_VERSION" "$INKLEAF_BUILD_NUMBER"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ needs.version.outputs.tag }}
+          path: dist/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    needs: version
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD_NUMBER: ${{ needs.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Windows x64 portable ZIP
+        shell: pwsh
+        run: ./Windows/build.ps1 -Version $env:VERSION -Build $env:BUILD_NUMBER -OutputDir dist
+      - name: Check Edge WebView2 Runtime on the Windows runner
+        shell: pwsh
+        run: |
+          $client = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$client", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$client"
+          $runtime = $keys | ForEach-Object { Get-ItemPropertyValue $_ pv -ErrorAction SilentlyContinue } | Where-Object { [version]$_ -gt [version]'0.0.0.0' }
+          if (-not $runtime) {
+            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+            $signature = Get-AuthenticodeSignature $setup
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') { throw 'Unexpected WebView2 installer signature' }
+            $result = Start-Process $setup -ArgumentList '/silent','/install' -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "WebView2 Runtime installation failed ($($result.ExitCode))" }
+          }
+      - name: Open, edit, save and reopen Markdown using the packaged EXE
+        shell: pwsh
+        run: |
+          $exeDir = Join-Path $env:RUNNER_TEMP '轻页 round trip'
+          Expand-Archive -LiteralPath "dist/InkLeaf-$env:VERSION-$env:BUILD_NUMBER-windows-x64.zip" -DestinationPath $exeDir
+          node Tests/windows-smoke.mjs (Join-Path $exeDir 'InkLeaf.exe')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ needs.version.outputs.tag }}
+          path: dist/*-windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: github.event_name == 'push' || inputs.publish
+    needs: [version, mac, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: publish-${{ needs.version.outputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-${{ needs.version.outputs.tag }}'
+          path: dist
+          merge-multiple: true
+      - name: Stage and verify both assets, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD_NUMBER: ${{ needs.version.outputs.build }}
+        run: bash Scripts/publish-desktop.sh

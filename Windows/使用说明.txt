@@ -1,0 +1,12 @@
+轻页 · Windows x64 便携版
+
+1. 将整个 ZIP 解压到自己的文件夹。
+2. 双击 InkLeaf.exe 启动。保留同目录中的 DLL 和 assets 文件夹。
+3. 按 Ctrl+O 打开 Markdown，按 Ctrl+S 保存。按 Ctrl+N 创建新文档。每个文档在独立窗口中打开。
+
+本程序使用 Windows 10/11 x64、.NET Framework 4.8 及 Microsoft Edge WebView2 运行时。
+若提示缺少 WebView2，请从微软官网下载 Evergreen Runtime，安装后重开轻页：
+https://developer.microsoft.com/microsoft-edge/webview2/
+
+手动更新时关闭轻页，将新版本解压到新文件夹，再从那里启动。Markdown 文档可以保存在任意文档目录。
+历史下载：https://github.com/bigbrotherwei/InkLeaf/releases

@@ -129,7 +129,8 @@ function rememberSelection() {
   imageRange = selection.rangeCount && root.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
 }
 function insertImage(path, alt) {
-  const safePath = path.split("/").map(part => encodeURIComponent(part).replace(/[()']/g, char =>
+  const embedded = /^data:image\/(?:png|jpeg|gif|webp|bmp|avif);base64,[A-Za-z0-9+/]+=*$/i.test(path);
+  const safePath = embedded ? path : path.split("/").map(part => encodeURIComponent(part).replace(/[()']/g, char =>
     "%" + char.charCodeAt(0).toString(16))).join("/");
   if (mediaTools?.replacedFile(safePath)) return;
   const label = alt.replace(/[\\[\]]/g, c => "\\" + c).replace(/[\r\n]/g, " ");
@@ -310,9 +311,10 @@ document.addEventListener("click", event => {
   const body = editor.vditor.wysiwyg.element;
   if (!body.contains(event.target)) return;
   const anchor = event.target.closest?.("a[href]");
+  const followLink = window.chrome?.webview ? event.ctrlKey : event.metaKey;
   if (!anchor) {
     const ref = event.target.closest?.('sup[data-type="footnotes-ref"]');
-    if (ref && event.metaKey) {
+    if (ref && followLink) {
       const label = CSS.escape(ref.dataset.footnotesLabel);
       const definition = body.querySelector('li[data-type="footnotes-li"][data-marker="' + label + '"]');
       if (definition) {
@@ -325,7 +327,7 @@ document.addEventListener("click", event => {
     return;
   }
   event.preventDefault();
-  if (!event.metaKey) return;
+  if (!followLink) return;
   event.stopPropagation();
   const href = anchor.getAttribute("href");
   if (href.startsWith("#")) {

@@ -24,7 +24,11 @@ mounted=1
 [[ -L "$mount/Applications" && "$(readlink "$mount/Applications")" == /Applications ]] || {
     print -u2 '安装镜像缺少 Applications 拖动入口'; exit 1
 }
-[[ -f "$mount/安装说明.txt" ]] || { print -u2 '镜像缺少安装说明'; exit 1; }
+guide="$mount/安装说明.txt"
+[[ -f "$guide" ]] || { print -u2 '镜像缺少安装说明'; exit 1; }
+for expected in "轻页 $2（构建 $3）" '隐私与安全性' '仍要打开' '将损坏你的电脑' 'https://github.com/bigbrotherwei/InkLeaf/releases'; do
+    /usr/bin/grep -Fq -- "$expected" "$guide" || { print -u2 "安装说明缺少：$expected"; exit 1; }
+done
 bundle="$work/copy/轻页.app"
 /usr/bin/ditto "$mount/轻页.app" "$bundle"
 /usr/bin/hdiutil detach -quiet "$mount"
