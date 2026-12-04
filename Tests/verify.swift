@@ -408,9 +408,8 @@ enum Verify {
                 }
             }
         }
-        if try await web.evaluateJavaScript(visible) as? Bool == false {
-            _ = try await web.evaluateJavaScript(button + ".click()")
-        }
+        let wasExpanded = try await web.evaluateJavaScript(visible) as? Bool == true
+        if !wasExpanded { _ = try await web.evaluateJavaScript(button + ".click()") }
         defer { wc.receive(["type": "zoomReset"]) }
         for _ in 0..<5 { wc.receive(["type": "zoomOut"]) }
         _ = try await web.evaluateJavaScript("document.getElementById('outline-divider').dispatchEvent(new KeyboardEvent('keydown',{key:'Home'}))")
@@ -420,6 +419,7 @@ enum Verify {
         wc.receive(["type": "zoomIn"])
         _ = try await web.evaluateJavaScript("document.getElementById('outline-divider').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))")
         try await checkEdges(expanded: true)
+        if !wasExpanded { _ = try await web.evaluateJavaScript(button + ".click()") }
         guard before == (try await web.evaluateJavaScript("window.ink.snapshot()") as? String) else {
             throw CheckError(message: "反复开关大纲修改了正文")
         }
