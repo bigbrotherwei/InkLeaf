@@ -94,13 +94,15 @@ function installDocumentOutline(editor) {
   filetype.innerHTML = inkIcon("outline") + "Markdown 文档";
   // Vditor writes the outline tree to the panel's last element.
   contents.before(filetype);
-  let reportedWidth = -1;
+  let reportedWidth = -1, reportedBorder = -1;
   new ResizeObserver(() => {
-    const width = Math.round(panel.getBoundingClientRect().width);
-    if (width !== reportedWidth) {
+    const width = panel.getBoundingClientRect().width;
+    const border = parseFloat(getComputedStyle(panel).borderRightWidth);
+    if (width !== reportedWidth || border !== reportedBorder) {
       reportedWidth = width;
+      reportedBorder = border;
       document.body.style.setProperty("--visible-outline-width", width + "px");
-      post("outlineLayout", {width});
+      post("outlineLayout", {width, border});
     }
   }).observe(panel);
 

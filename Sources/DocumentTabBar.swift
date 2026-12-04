@@ -225,6 +225,7 @@ private final class DocumentTab: NSView {
     let pick = TabSelectButton()
     let closeButton = TabCloseButton()
     let icon = NSImageView()
+    var ruleWidth: CGFloat = 1 { didSet { if oldValue != ruleWidth { needsDisplay = true } } }
     var selected = false { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -293,7 +294,7 @@ private final class DocumentTab: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         guard selected else { return }
-        let r = bounds.insetBy(dx: 0.5, dy: 0)
+        let r = bounds.insetBy(dx: ruleWidth / 2, dy: 0)
         let p = NSBezierPath()
         p.move(to: NSPoint(x: r.minX, y: r.maxY))
         p.line(to: NSPoint(x: r.minX, y: 7))
@@ -302,7 +303,7 @@ private final class DocumentTab: NSView {
         p.curve(to: NSPoint(x: r.maxX, y: 7), controlPoint1:NSPoint(x:r.maxX-3,y:0.5), controlPoint2:NSPoint(x:r.maxX,y:3))
         p.line(to: NSPoint(x: r.maxX, y: r.maxY))
         NSColor.white.setFill(); p.fill()
-        chromeRule.setStroke(); p.lineWidth = 1; p.stroke()
+        chromeRule.setStroke(); p.lineWidth = ruleWidth; p.stroke()
     }
 }
 
@@ -343,7 +344,7 @@ final class DocumentTabBar: NSView {
     private var tabs: [DocumentTab] = []
     private let add = NSButton()
     private let search = NSButton()
-    var outlineWidth: CGFloat = 0 { didSet { if oldValue != outlineWidth { needsLayout = true } } }
+    var outlineRule: Range<CGFloat> = 0..<0 { didSet { if oldValue != outlineRule { needsLayout = true } } }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
 
@@ -390,12 +391,17 @@ final class DocumentTabBar: NSView {
     override func layout() {
         super.layout()
         let tabHeight = max(1,bounds.height - 6), yCenter = bounds.midY
-        let leading = max(82, min(outlineWidth, bounds.width * 0.45)) + 6
+        // The sidebar paints its right border inside its box. The first tab paints
+        // its left border inside its box, so both begin at the rule’s inner edge.
+        let scale = window?.backingScaleFactor ?? 1
+        let leading = outlineRule.isEmpty ? 88 : (outlineRule.lowerBound * scale).rounded() / scale
         search.frame = NSRect(x: bounds.maxX - 70, y: yCenter - 14, width: 61, height: 28)
         let available = max(48, search.frame.minX - leading - 44)
         var x: CGFloat = 0
         var selected: DocumentTab?
-        for tab in tabs {
+        for (index, tab) in tabs.enumerated() {
+            tab.ruleWidth = index == 0 && !outlineRule.isEmpty
+                ? max(1 / scale, (outlineRule.upperBound * scale).rounded() / scale - leading) : 1
             let width = min(tab.naturalWidth, max(110, floor(available / CGFloat(max(1,tabs.count))) - 2))
             tab.frame = NSRect(x:x, y:0, width:width, height:tabHeight)
             x += width + 2

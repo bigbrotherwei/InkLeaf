@@ -277,6 +277,65 @@ enum Verify {
         let button = "document.querySelector('button[data-type=outline]')"
         let visible = "!!document.getElementById('document-outline').getClientRects().length"
         let before = try await web.evaluateJavaScript("window.ink.snapshot()") as? String
+        func checkPaint(at x: CGFloat, in host: DocumentHostWindow) async throws {
+            let nativeRect = CGRect(x: floor(x) - 4, y: host.tabBar.bounds.midY, width: 8, height: 4)
+            guard let native = host.tabBar.bitmapImageRepForCachingDisplay(in: nativeRect) else {
+                throw CheckError(message: "无法读取原生标题栏的描边")
+            }
+            host.tabBar.cacheDisplay(in: nativeRect, to: native)
+            let config = WKSnapshotConfiguration()
+            config.rect = CGRect(x: nativeRect.minX, y: 18, width: nativeRect.width, height: nativeRect.height)
+            let image = try await web.takeSnapshot(configuration: config)
+            guard let data = image.tiffRepresentation, let toolbar = NSBitmapImageRep(data: data) else {
+                throw CheckError(message: "无法读取网页工具栏的描边")
+            }
+            func stroke(_ bitmap: NSBitmapImageRep) -> [Int] {
+                let red = (0..<bitmap.pixelsWide).map {
+                    bitmap.colorAt(x: $0, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB)?.redComponent ?? 1
+                }
+                guard let darkest = red.min(), let brightest = red.max(), brightest - darkest > 0.03 else { return [] }
+                return red.indices.filter { red[$0] < darkest + 0.007 }
+            }
+            let actual = stroke(native), expected = stroke(toolbar)
+            guard !actual.isEmpty, actual == expected else {
+                throw CheckError(message: "标题和工具栏描边占据不同像素：\(actual) / \(expected)")
+            }
+        }
+        func checkEdges(expanded: Bool, inspectPaint: Bool = false) async throws {
+            guard let host = window as? DocumentHostWindow,
+                  let strip = host.tabBar.subviews.compactMap({ $0 as? NSScrollView }).first?.documentView,
+                  let firstTab = strip.subviews.first, let zoomButton = host.standardWindowButton(.zoomButton) else {
+                throw CheckError(message: "无法测量首个文档标签或窗口控件")
+            }
+            let script = """
+            (() => {
+              const rect = s => document.querySelector(s).getBoundingClientRect();
+              const sidebar = rect('#document-outline'), brand = rect('.vditor-toolbar__item:has(button[data-type=outline])');
+              const article = rect('.vditor-wysiwyg'), toolbar = rect('.vditor-toolbar'), divider = rect('#outline-divider');
+              return [sidebar.right, brand.right, article.left, (divider.left + divider.right)/2,
+                      sidebar.top, toolbar.bottom, article.top, sidebar.bottom, article.bottom,
+                      parseFloat(getComputedStyle(document.querySelector('#document-outline')).borderRightWidth)];
+            })()
+            """
+            var detail = ""
+            for _ in 0..<35 {
+                guard let edges = try await web.evaluateJavaScript(script) as? [CGFloat], edges.count == 10 else { break }
+                host.contentView?.layoutSubtreeIfNeeded()
+                let start = firstTab.convert(firstTab.bounds, to: web).minX
+                let zoom = web.pageZoom, tolerance = 1 / host.backingScaleFactor + 0.01
+                if expanded {
+                    let aligned = edges.prefix(4).allSatisfy { abs(start - ($0 - edges[9]) * zoom) <= tolerance }
+                    if edges[0] > 0, aligned, abs(edges[4] - edges[5]) * zoom <= tolerance,
+                       abs(edges[4] - edges[6]) * zoom <= tolerance, abs(edges[7] - edges[8]) * zoom <= tolerance {
+                        if inspectPaint { try await checkPaint(at: edges[0] * zoom, in: host) }
+                        return
+                    }
+                } else if edges[0] == 0, edges[2] == 0, start >= zoomButton.convert(zoomButton.bounds, to: web).maxX { return }
+                detail = "标签 x=\(start)，网页边界 \(edges)，缩放 \(zoom)"
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            throw CheckError(message: "标题栏、工具栏和正文大纲边界未对齐。\(detail)")
+        }
         for width in [1000, 580] {
             window.setContentSize(.init(width: width, height: 650))
             for _ in 0..<50 {
@@ -318,6 +377,7 @@ enum Verify {
                 guard try await web.evaluateJavaScript(consistent) as? Bool == true else {
                     throw CheckError(message: "\(width) 点窗口实际点击大纲未能\(expected ? "展开" : "收起")")
                 }
+                try await checkEdges(expanded: expected)
                 if expected && !testedDrag {
                     testedDrag = true
                     let geometry = """
@@ -344,9 +404,22 @@ enum Verify {
                           abs(moved[3] - start[3] + delta) < 2 else {
                         throw CheckError(message: "拖动大纲分隔线时大纲和正文宽度未实时更新")
                     }
+                    try await checkEdges(expanded: true, inspectPaint: true)
                 }
             }
         }
+        if try await web.evaluateJavaScript(visible) as? Bool == false {
+            _ = try await web.evaluateJavaScript(button + ".click()")
+        }
+        defer { wc.receive(["type": "zoomReset"]) }
+        for _ in 0..<5 { wc.receive(["type": "zoomOut"]) }
+        _ = try await web.evaluateJavaScript("document.getElementById('outline-divider').dispatchEvent(new KeyboardEvent('keydown',{key:'Home'}))")
+        try await checkEdges(expanded: true)
+        wc.receive(["type": "zoomReset"])
+        wc.receive(["type": "zoomIn"])
+        wc.receive(["type": "zoomIn"])
+        _ = try await web.evaluateJavaScript("document.getElementById('outline-divider').dispatchEvent(new KeyboardEvent('keydown',{key:'End'}))")
+        try await checkEdges(expanded: true)
         guard before == (try await web.evaluateJavaScript("window.ink.snapshot()") as? String) else {
             throw CheckError(message: "反复开关大纲修改了正文")
         }

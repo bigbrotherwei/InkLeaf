@@ -41,7 +41,7 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
     private static weak var recentGroup: DocumentTabs?
     private var presented = false
     private var closing = false
-    private var outlineWidth: CGFloat = 0
+    private var outlineRule: Range<CGFloat> = 0..<0
     private var chromeState: DocumentInfo?
     private(set) lazy var tabGroup = DocumentTabs(self)
     var documentName: String { model?.fileURL?.lastPathComponent ?? model?.displayName ?? "未命名" }
@@ -231,7 +231,10 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         web.removeFromSuperview()
     }
 
-    private func updateTitleLayout() { hostWindow?.tabBar.outlineWidth = outlineWidth * web.pageZoom }
+    private func updateTitleLayout() {
+        let zoom = web.pageZoom
+        hostWindow?.tabBar.outlineRule = (outlineRule.lowerBound * zoom)..<(outlineRule.upperBound * zoom)
+    }
 
     @objc func revealDocument(_ sender: Any?) {
         guard let url = model?.fileURL else { return }
@@ -286,7 +289,9 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
             refreshDocumentInfo()
         case "outlineLayout":
             if let width = message["width"] as? NSNumber, width.doubleValue.isFinite {
-                outlineWidth = CGFloat(max(0, min(width.doubleValue, 1000)))
+                let end = CGFloat(max(0, min(width.doubleValue, 1000)))
+                let thickness = CGFloat((message["border"] as? NSNumber)?.doubleValue ?? 1)
+                outlineRule = max(0, end - min(max(thickness, 0), 4))..<end
                 updateTitleLayout()
             }
         case "save":
