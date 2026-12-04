@@ -25,8 +25,8 @@
         <h1 id="hero-title">直接在正文里<br>写 Markdown。</h1>
         <p class="intro">编辑表格、整理笔记，在同一页预览流程图。</p>
         <div class="release">
-          <a id="main-action" class="primary" href="https://github.com/bigbrotherwei/InkLeaf"><span>查看源码</span> <span class="arrow" aria-hidden="true">↗</span></a>
-          <p id="release-note" role="status">正式版下载待发布</p>
+          <a id="main-action" class="primary" href="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-23/InkLeaf-1.0-23.dmg" aria-describedby="release-note"><span>下载 Mac 版 · DMG</span> <span class="arrow" aria-hidden="true">↓</span></a>
+          <p id="release-note" role="status">测试版 1.0 · 构建 23</p>
         </div>
         <p class="requirements">macOS 13+ <span aria-hidden="true">·</span> Apple 芯片与 Intel</p>
       </div>
@@ -53,6 +53,8 @@
           <div class="selection-outline" aria-hidden="true"></div>
         </div>
         <p class="sr-only" id="table-status" role="status"></p>
+        <p class="feature-note">写周报时，从 Numbers 复制「任务、负责人、截止日」三列，点起始格按 <kbd>⌘V</kbd> 粘贴。拖选本周到期的几行，就能一起填色。</p>
+        <a class="detail-link" href="assets/table.webp" data-screenshot="table">查看表格操作面板 <span aria-hidden="true">↗</span></a>
       </article>
       <article class="feature flow-feature" aria-labelledby="flow-heading">
         <h2 id="flow-heading">边写边看流程图</h2>
@@ -71,8 +73,24 @@
           <p id="flow-error" role="status"></p>
         </div>
         <div class="flow-preview" aria-label="流程图预览">
-          <ol class="flow-path"><li>出发</li><li>沿途观察</li><li>回程记录</li></ol>
+          <ol class="flow-path"><li>草稿</li><li>评审</li><li>发布</li></ol>
         </div>
+        <p class="feature-note">给团队写发布流程时，输入 <code>/流程图</code> 插入示例，点「编辑代码」改写各个步骤。图形随输入更新，窄窗下会移到代码下方。</p>
+        <a class="detail-link" href="assets/diagram.webp" data-screenshot="diagram">查看流程图编辑窗口 <span aria-hidden="true">↗</span></a>
+      </article>
+    </section>
+    <section class="workflows" aria-label="更多常用操作">
+      <article>
+        <h2>在长文档中找一段话</h2>
+        <p>翻阅设计笔记时，点大纲里的章节标题即可跳转。只记得函数名时，按 <kbd>⌘F</kbd> 搜索正文和代码，按 <kbd>Esc</kbd> 回到原处。</p>
+      </article>
+      <article>
+        <h2>整理和复制代码</h2>
+        <p>把示例函数贴进代码块，在左上角选 C++ 即可查看语法高亮。点「复制」把整段带回 IDE，缩进和换行都保留。</p>
+      </article>
+      <article>
+        <h2>给笔记配图、加链接</h2>
+        <p>记会议纪要时，按 <kbd>⌘V</kbd> 贴入白板截图，拖动右下角调整大小。再输入 <code>/链接</code> 并按回车，就能附上原始资料。</p>
       </article>
     </section>
   </main>

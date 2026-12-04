@@ -26,12 +26,12 @@ async function showAvailableRelease() {
     if (newest) {
       const link = byId("main-action");
       link.href = newest.url;
-      link.firstElementChild.textContent = "下载 Mac 版";
+      link.firstElementChild.textContent = "下载 Mac 版 · ZIP";
       link.lastElementChild.textContent = "↓";
       byId("release-note").textContent = "正式版 " + newest.version + " · 构建 " + newest.build;
     }
   } catch {
-    // The source link remains usable while there is no available feed.
+    // Keep the published DMG link when the feed is unavailable.
   }
 }
 
@@ -135,10 +135,14 @@ function installViewer() {
     byId("viewer-title").textContent = captions[name];
     buttons.forEach(button => button.setAttribute("aria-pressed",String(button.dataset.image === name)));
   }
-  document.querySelector("[data-screenshot]").addEventListener("click", e => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault(); show("editor"); dialog.showModal();
-  });
+  for (const link of document.querySelectorAll("[data-screenshot]")) {
+    link.addEventListener("click", e => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      show(link.dataset.screenshot);
+      dialog.showModal();
+    });
+  }
   buttons.forEach(button => button.addEventListener("click",()=>show(button.dataset.image)));
   byId("close-viewer").addEventListener("click",()=>dialog.close());
   dialog.addEventListener("click",e => {if (e.target===dialog) {const r=dialog.getBoundingClientRect();if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) dialog.close();}});
