@@ -10,10 +10,10 @@ namespace InkLeaf.Windows {
             Application.SetCompatibleTextRenderingDefault(false);
             var workspace = new ApplicationContext();
             int count = 0;
-            Action<string> open = null;
-            open = path => {
+            Action<string,string> open = null;
+            open = (path, draft) => {
                 try {
-                    var window = new EditorWindow(path, open);
+                    var window = new EditorWindow(path, draft, open);
                     count++;
                     window.FormClosed += (_, __) => { if (--count == 0) workspace.ExitThread(); };
                     window.Show();
@@ -21,8 +21,8 @@ namespace InkLeaf.Windows {
                     MessageBox.Show(error.Message, "轻页", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             };
-            if (args.Length == 0) open(null);
-            else foreach (var path in args) open(Path.GetFullPath(path));
+            if (args.Length == 0) open(null, null);
+            else foreach (var path in args) open(path, null);
             if (count > 0) Application.Run(workspace);
         }
     }

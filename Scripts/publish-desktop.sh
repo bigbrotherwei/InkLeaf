@@ -22,7 +22,7 @@ if [[ -z "$release" ]]; then
   notes=$(mktemp)
   trap 'rm -f "$notes"' EXIT
   cat > "$notes" <<EOF
-轻页 $VERSION（构建 $BUILD_NUMBER）
+轻页 ${VERSION}（构建 ${BUILD_NUMBER}）
 
 - macOS 13 及以上：下载 \`$mac\`，打开后按「安装说明.txt」将轻页拖入「应用程序」。
 - Windows x64：下载 \`$windows\`，完整解压后运行 \`InkLeaf.exe\`。
@@ -30,7 +30,7 @@ if [[ -z "$release" ]]; then
 $marker
 EOF
   release=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
-    -f "tag_name=$tag" -f "target_commitish=$GITHUB_SHA" -f "name=轻页 $VERSION（构建 $BUILD_NUMBER）" \
+    -f "tag_name=$tag" -f "target_commitish=$GITHUB_SHA" -f "name=轻页 ${VERSION}（构建 ${BUILD_NUMBER}）" \
     -F "body=@$notes" -F draft=true -F prerelease=true)
 fi
 if ! jq -e --arg marker "$marker" '.draft and (.body | contains($marker))' <<<"$release" >/dev/null; then

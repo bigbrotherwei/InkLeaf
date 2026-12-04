@@ -14,20 +14,20 @@ using Microsoft.Web.WebView2.WinForms;
 namespace InkLeaf.Windows {
     internal sealed class EditorWindow : Form {
         private readonly MarkdownFile file;
-        private readonly Action<string> open;
+        private readonly Action<string,string> open;
         private readonly DocumentResources resources;
         private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
         private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = Int32.MaxValue };
         private readonly SemaphoreSlim saves = new SemaphoreSlim(1);
-        private bool booted, ready, closing, mayClose, failed;
+        private bool booted, ready, closing, mayClose, failed, wasReady;
         private string current, flushId;
         private TaskCompletionSource<string> pendingFlush;
         private readonly string markdownFilter = "Markdown 文档|*.md;*.markdown;*.mdown;*.mkd;*.mkdn;*.mdwn|所有文件|*.*";
-        internal EditorWindow(string path, Action<string> openDocument) {
+        internal EditorWindow(string path, string draft, Action<string,string> openDocument) {
             open = openDocument;
             file = new MarkdownFile(path);
             resources = new DocumentResources(file);
-            current = file.Saved;
+            current = draft ?? file.Saved;
             Width=1150; Height=800; MinimumSize=new Size(570,400);
             AutoScaleMode=AutoScaleMode.Dpi;
             StartPosition=FormStartPosition.CenterScreen;
@@ -35,7 +35,7 @@ namespace InkLeaf.Windows {
             Controls.Add(view);
             var menu = new MenuStrip();
             var docs = new ToolStripMenuItem("文件(&F)");
-            Add(docs,"新建","Ctrl+N",() => open(null));
+            Add(docs,"新建","Ctrl+N",() => open(null,null));
             Add(docs,"打开…","Ctrl+O",OpenDialog);
             Add(docs,"保存","Ctrl+S",() => Run(() => SaveDocumentAsync(false)));
             Add(docs,"另存为…","Ctrl+Shift+S",() => Run(() => SaveDocumentAsync(true)));
@@ -47,9 +47,7 @@ namespace InkLeaf.Windows {
             Add(edit,"替换…","Ctrl+H",() => Run(() => Script("window.ink.find.open(true)")));
             var help = new ToolStripMenuItem("帮助(&H)");
             Add(help,"打开使用指南","",() => {
-                var guide = new EditorWindow(null,open);
-                guide.current = File.ReadAllText(Path.Combine(resources.Assets,"Windows","快速上手.md"));
-                guide.Show();
+                open(null,File.ReadAllText(Path.Combine(resources.Assets,"Windows","快速上手.md")));
             });
             Add(help,"历史版本与下载","",() => External(new Uri("https://github.com/bigbrotherwei/InkLeaf/releases")));
             menu.Items.AddRange(new ToolStripItem[]{docs,edit,help}); Controls.Add(menu); MainMenuStrip=menu;
@@ -99,7 +97,9 @@ namespace InkLeaf.Windows {
                     }
                 };
                 core.WebMessageReceived += (_, e) => {
-                    if (e.Source == DocumentResources.Page) Run(() => Receive(e.WebMessageAsJson));
+                    if (e.Source != DocumentResources.Page || IsDisposed) return;
+                    var message = e.WebMessageAsJson;
+                    BeginInvoke((Action)(() => Run(() => Receive(message))));
                 };
                 core.Navigate(DocumentResources.Page);
             } catch (WebView2RuntimeNotFoundException) {
@@ -111,7 +111,7 @@ namespace InkLeaf.Windows {
         }
         private void OpenDialog() {
             using (var dialog=new OpenFileDialog { Filter=markdownFilter, Multiselect=true, CheckFileExists=true }) {
-                if (dialog.ShowDialog(this) == DialogResult.OK) foreach (var p in dialog.FileNames) open(p);
+                if (dialog.ShowDialog(this) == DialogResult.OK) foreach (var p in dialog.FileNames) open(p,null);
             }
         }
         private async Task Receive(string message) {
@@ -123,7 +123,7 @@ namespace InkLeaf.Windows {
                     if (booted) return; booted=true;
                     var loaded=await Script("(() => {window.ink.load("+json.Serialize(current)+");return window.ink.ready})()");
                     if (loaded!="true") throw new InvalidOperationException("文档未能载入编辑器。");
-                    ready=true; UpdateInfo(); view.Focus(); break;
+                    ready=wasReady=true; UpdateInfo(); view.Focus(); break;
                 case "flushed":
                     if (get("id")==flushId && get("value")!=null) pendingFlush?.TrySetResult(get("value"));
                     break;
@@ -137,7 +137,7 @@ namespace InkLeaf.Windows {
                         if (before!=(current!=file.Saved)) UpdateInfo();
                     }
                     break;
-                case "new": open(null); break;
+                case "new": open(null,null); break;
                 case "open": OpenDialog(); break;
                 case "close": Close(); break;
                 case "save": await SaveDocumentAsync(false); break;
@@ -147,7 +147,7 @@ namespace InkLeaf.Windows {
                     if (Uri.TryCreate(get("url"),UriKind.Absolute,out var uri)) {
                         if (uri.Host == DocumentResources.Host) {
                             var local=resources.LocalPath(uri);
-                            if (local!=null && new[]{".md",".markdown",".mdown",".mkd",".mkdn",".mdwn"}.Contains(Path.GetExtension(local).ToLowerInvariant())) open(local);
+                            if (local!=null && new[]{".md",".markdown",".mdown",".mkd",".mkdn",".mdwn"}.Contains(Path.GetExtension(local).ToLowerInvariant())) open(local,null);
                         } else External(uri);
                     }
                     break;
@@ -186,7 +186,7 @@ namespace InkLeaf.Windows {
             if (ready) Run(()=>Script("window.ink.setDocumentInfo("+json.Serialize(name)+","+(dirty?"false":file.PathName==null?"null":"true")+","+Math.Round(view.ZoomFactor*100)+")"));
         }
         private async Task<string> Flush() {
-            if (failed) return current;
+            if (failed) throw new IOException("编辑器已关闭。请通过「另存为」保存已经同步的文字副本。");
             if (!ready) throw new InvalidOperationException("正在打开文档，请稍后保存。");
             var reply=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             pendingFlush=reply; flushId=Guid.NewGuid().ToString("N");
@@ -199,6 +199,7 @@ namespace InkLeaf.Windows {
         private async Task<bool> SaveDocumentAsync(bool saveAs) {
             await saves.WaitAsync();
             try {
+                if (failed && (!saveAs || !wasReady)) throw new IOException("编辑器当前不可用。已同步的文字可通过「另存为」恢复。");
                 string name=file.PathName;
                 if (saveAs || name==null) {
                     using (var dialog=new SaveFileDialog { Filter=markdownFilter,DefaultExt="md",FileName=name==null?"未命名.md":Path.GetFileName(name),
@@ -208,7 +209,7 @@ namespace InkLeaf.Windows {
                     }
                 }
                 if (file.HasExternalChanges(name) && MessageBox.Show(this,"磁盘上的文档已经改变。覆盖它吗？","轻页",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return false;
-                string content=await Flush();
+                string content=failed ? current : await Flush();
                 file.Save(name,content);
                 UpdateInfo();
                 if (ready) await Script("window.ink.showSavedNotice()");
@@ -216,17 +217,18 @@ namespace InkLeaf.Windows {
             } finally { saves.Release(); }
         }
         private async void OnClosing(object sender, FormClosingEventArgs e) {
-            if (mayClose || (!ready && !failed && !booted)) return;
+            if (mayClose || (!wasReady && (!booted || failed))) return;
             e.Cancel=true;
             if (closing) return;
             closing=true;
             try {
                 await saves.WaitAsync();
                 string content;
-                try { content=await Flush(); } finally { saves.Release(); }
-                if (content!=file.Saved) {
-                    var answer=MessageBox.Show(this,"保存对「"+(Path.GetFileName(file.PathName)??"未命名")+"」的更改吗？","轻页",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
-                    if (answer==DialogResult.Cancel || (answer==DialogResult.Yes && !await SaveDocumentAsync(false))) return;
+                try { content=failed ? current : await Flush(); } finally { saves.Release(); }
+                if (failed || content!=file.Saved) {
+                    var prompt = failed ? "编辑器异常退出，最后的输入可能尚未同步。要另存已经收到的文字吗？" : "保存对「"+(Path.GetFileName(file.PathName)??"未命名")+"」的更改吗？";
+                    var answer=MessageBox.Show(this,prompt,"轻页",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
+                    if (answer==DialogResult.Cancel || (answer==DialogResult.Yes && !await SaveDocumentAsync(failed))) return;
                 }
                 mayClose=true;
                 BeginInvoke((Action)Close);
