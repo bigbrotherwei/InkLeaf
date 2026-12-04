@@ -1,0 +1,420 @@
+import AppKit
+import WebKit
+import UniformTypeIdentifiers
+import CryptoKit
+
+private final class MessageRelay: NSObject, WKScriptMessageHandler {
+    weak var owner: EditorWindow?
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "inkdoc",
+              let body = message.body as? [String: Any] else { return }
+        owner?.receive(body)
+    }
+}
+
+private final class CodeClipboard: NSObject, WKScriptMessageHandlerWithReply {
+    let pasteboard: NSPasteboard
+
+    init(_ pasteboard: NSPasteboard) { self.pasteboard = pasteboard }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "inkdoc",
+              let code = message.body as? String else { replyHandler(false, nil); return }
+        pasteboard.clearContents()
+        replyHandler(pasteboard.setString(code, forType: .string), nil)
+    }
+}
+
+private final class EditorWebView: WKWebView {
+    // The Edit menu sends selectAll: directly to the first responder without
+    // a DOM keydown. Keep selection and subsequent typing in the same IPC queue.
+    override func selectAll(_ sender: Any?) {
+        evaluateJavaScript("if (!window.ink?.selectCodeContents?.()) document.execCommand('selectAll')")
+    }
+}
+
+final class EditorWindow: NSWindowController, WKNavigationDelegate {
+    let web: WKWebView
+    private var hostWindow: DocumentHostWindow? { window as? DocumentHostWindow }
+    private let joinOpenDocuments: Bool?
+    private static weak var recentGroup: DocumentTabs?
+    private var presented = false
+    private var closing = false
+    private var outlineWidth: CGFloat = 0
+    private var chromeState: DocumentInfo?
+    private(set) lazy var tabGroup = DocumentTabs(self)
+    var documentName: String { model?.fileURL?.lastPathComponent ?? model?.displayName ?? "未命名" }
+    var documentPath: String? { model?.fileURL?.path }
+    var documentIsEdited: Bool { model?.isDocumentEdited ?? false }
+
+    private struct DocumentInfo: Equatable {
+        let name: String
+        let saved: Bool?
+        let zoom: Int
+    }
+    private weak var model: MarkdownDocument?
+    private var booted = false
+    private var hydrated = false
+    private var page: URL
+    private var pendingLoad = 0
+    private let readingDefaults: UserDefaults
+    private var readingKey: String?
+
+    private static func readingKey(for url: URL?) -> String? {
+        guard let url, url.isFileURL else { return nil }
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let digest = SHA256.hash(data: Data(path.utf8))
+        return "reader.position." + digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func remember(_ view: [String: Any]?, for key: String?) {
+        guard let key, let view, let top = view["top"] as? NSNumber, top.doubleValue.isFinite else { return }
+        if top.doubleValue == 0 && (view["tables"] as? [Double] ?? []).allSatisfy({ $0 == 0 }) {
+            readingDefaults.removeObject(forKey: key)
+        } else {
+            readingDefaults.set(view, forKey: key)
+        }
+    }
+
+    init(document: MarkdownDocument, resources: URL, codePasteboard: NSPasteboard = .general,
+         readingDefaults: UserDefaults = .standard, joinOpenDocuments: Bool? = nil) {
+        self.joinOpenDocuments = joinOpenDocuments
+        model = document
+        self.readingDefaults = readingDefaults
+        readingKey = Self.readingKey(for: document.fileURL)
+        page = WebResources.pageURL(for: document.fileURL)
+        let config = WKWebViewConfiguration()
+        let handler = WebResources(resources)
+        config.setURLSchemeHandler(handler, forURLScheme: "inkdoc")
+        config.setURLSchemeHandler(handler, forURLScheme: "inkui")
+        config.websiteDataStore = .nonPersistent()
+        let relay = MessageRelay()
+        config.userContentController.add(relay, name: "leaf")
+        config.userContentController.addScriptMessageHandler(CodeClipboard(codePasteboard), contentWorld: .page, name: "copyCode")
+        web = EditorWebView(frame: .zero, configuration: config)
+        let window = DocumentHostWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 780),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        super.init(window: window)
+        relay.owner = self
+        document.editorWindow = self
+        window.minSize = NSSize(width: 570, height: 400)
+        window.appearance = NSAppearance(named: .aqua)
+        window.tabbingMode = .disallowed
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.isMovableByWindowBackground = false
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.installEditorArea()
+        window.presentPage(web)
+        window.center()
+        _ = window.setFrameAutosaveName("InkLeaf.Document")
+        refreshTabs()
+        refreshDocumentInfo()
+        web.navigationDelegate = self
+        web.load(URLRequest(url: page))
+    }
+
+    required init?(coder: NSCoder) { fatalError("Programmatic window") }
+
+    override func showWindow(_ sender: Any?) {
+        if !presented {
+            presented = true
+            if participatesInWorkspace {
+                let visibleGroup = NSApp.orderedWindows.compactMap { $0.windowController as? EditorWindow }.first {
+                    $0 !== self && $0.participatesInWorkspace && $0.window?.isVisible == true &&
+                        $0.window?.isMiniaturized == false && $0.window?.attachedSheet == nil &&
+                        $0.window?.isOnActiveSpace == true
+                }?.tabGroup
+                // Finder can open files before Launch Services has activated
+                // the application. Its first window isn't always in orderedWindows yet.
+                let destination = visibleGroup ?? Self.recentGroup
+                if let destination, let host = destination.selected?.window,
+                   host.isMiniaturized == false, host.attachedSheet == nil {
+                    tabGroup = destination
+                    destination.add(self)
+                    Self.recentGroup = destination
+                    return
+                }
+                Self.recentGroup = tabGroup
+            }
+        }
+        if tabGroup.selected !== self {
+            tabGroup.select(self)
+            return
+        }
+        super.showWindow(sender)
+    }
+
+    private var participatesInWorkspace: Bool {
+        joinOpenDocuments ?? (model.map { NSDocumentController.shared.documents.contains($0) } == true)
+    }
+
+    // The window and every joined web view stay on the same screen and Space.
+    // Only the active document controller owns the visible window, so Cocoa's
+    // save/close commands and sheets keep operating on the selected document.
+    func exchangeWindows(with incoming: EditorWindow) {
+        guard let host = hostWindow, let parked = incoming.hostWindow, host !== parked else { return }
+        window = nil
+        incoming.window = nil
+        window = parked
+        incoming.window = host
+        host.presentPage(incoming.web)
+        parked.isExcludedFromWindowsMenu = true
+        host.isExcludedFromWindowsMenu = false
+        if incoming.participatesInWorkspace { Self.recentGroup = incoming.tabGroup }
+        host.isDocumentEdited = incoming.documentIsEdited
+        host.title = incoming.windowTitle(forDocumentDisplayName: incoming.documentName)
+    }
+
+    func updateRepresentedURL(in host: NSWindow) {
+        guard host.windowController === self, window === host, tabGroup.selected === self else { return }
+        let url = model?.fileURL
+        if host.representedURL != url { host.representedURL = url }
+    }
+
+    private func updateWindowDocument() {
+        window?.isDocumentEdited = documentIsEdited
+        window?.representedURL = model?.fileURL
+        synchronizeWindowTitleWithDocumentName()
+    }
+
+    func refreshTabs() {
+        guard let bar = hostWindow?.tabBar else { return }
+        bar.owner = self
+        bar.update(tabGroup.members, selected: tabGroup.selected)
+        updateTitleLayout()
+    }
+
+    func selectTab(_ editor: EditorWindow) { tabGroup.select(editor) }
+
+    @objc func cycleTab(_ sender: NSMenuItem) {
+        if let next = tabGroup.next(after: self, by: sender.tag == -1 ? -1 : 1) { selectTab(next) }
+    }
+
+    @objc func detachTab(_ sender: Any?) {
+        guard tabGroup.members.count > 1, let host = tabGroup.selected?.window, host.attachedSheet == nil else { return }
+        let bounds = host.frame
+        tabGroup.remove(self)
+        tabGroup = DocumentTabs(self)
+        hostWindow?.presentPage(web)
+        window?.setFrame(bounds.offsetBy(dx: 26, dy: -26), display: false)
+        window?.isExcludedFromWindowsMenu = false
+        if participatesInWorkspace { Self.recentGroup = tabGroup }
+        updateWindowDocument()
+        refreshTabs()
+        super.showWindow(sender)
+        window?.makeFirstResponder(web)
+    }
+
+    @objc func closeTab(_ sender: Any?) {
+        guard !closing, let model, tabGroup.selected?.window?.attachedSheet == nil else { return }
+        // A background WebKit process can suspend before it acknowledges flush.
+        // Present the edited document before asking AppKit for its save decision.
+        if documentIsEdited && tabGroup.selected !== self { selectTab(self) }
+        closing = true
+        model.canClose(withDelegate: self, shouldClose: #selector(closeDecision(_:shouldClose:contextInfo:)), contextInfo: nil)
+    }
+
+    @objc private func closeDecision(_ document: NSDocument, shouldClose: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        closing = false
+        if shouldClose { document.close() }
+    }
+
+    func prepareCloseConfirmation() {
+        if documentIsEdited && tabGroup.selected !== self { selectTab(self) }
+    }
+
+    func removeFromTabs() {
+        tabGroup.remove(self)
+        web.removeFromSuperview()
+    }
+
+    private func updateTitleLayout() { hostWindow?.tabBar.outlineWidth = outlineWidth * web.pageZoom }
+
+    @objc func revealDocument(_ sender: Any?) {
+        guard let url = model?.fileURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func refreshDocumentInfo() {
+        guard let model else { return }
+        let name = documentName
+        guard booted else { tabGroup.selected?.refreshTabs(); return }
+        let saved: Bool? = model.isDocumentEdited ? false : (model.fileURL == nil ? nil : true)
+        let state = DocumentInfo(name: name, saved: saved, zoom: Int((web.pageZoom * 100).rounded()))
+        guard state != chromeState else { return }
+        tabGroup.selected?.refreshTabs()
+        chromeState = state
+        web.callAsyncJavaScript("window.ink?.setDocumentInfo?.(name, saved, zoom); return true",
+                                arguments: ["name": state.name, "saved": state.saved as Any? ?? NSNull(), "zoom": state.zoom],
+                                in: nil, in: .page, completionHandler: nil)
+    }
+
+    override func synchronizeWindowTitleWithDocumentName() {
+        super.synchronizeWindowTitleWithDocumentName()
+        refreshDocumentInfo()
+    }
+
+    override func setDocumentEdited(_ dirtyFlag: Bool) {
+        super.setDocumentEdited(dirtyFlag)
+        refreshDocumentInfo()
+    }
+
+    func receive(_ message: [String: Any]) {
+        switch message["type"] as? String {
+        case "boot":
+            booted = true
+            chromeState = nil
+            loadText()
+            refreshDocumentInfo()
+        case "edit":
+            if hydrated, let value = message["value"] as? String { model?.accept(value) }
+        case "readingPosition":
+            if hydrated, message["session"] as? Int == pendingLoad {
+                remember(message["view"] as? [String: Any], for: readingKey)
+            }
+        case "zoomIn", "zoomOut", "zoomReset":
+            let current = Int((web.pageZoom * 100).rounded())
+            switch message["type"] as? String {
+            case "zoomIn": web.pageZoom = CGFloat(min(current + 10, 200)) / 100
+            case "zoomOut": web.pageZoom = CGFloat(max(current - 10, 50)) / 100
+            default: web.pageZoom = 1
+            }
+            updateTitleLayout()
+            refreshDocumentInfo()
+        case "outlineLayout":
+            if let width = message["width"] as? NSNumber, width.doubleValue.isFinite {
+                outlineWidth = CGFloat(max(0, min(width.doubleValue, 1000)))
+                updateTitleLayout()
+            }
+        case "save":
+            if hydrated { model?.save(nil) }
+        case "image": chooseImage()
+        case "link":
+            if let raw = message["url"] as? String, let url = URL(string: raw) { follow(url) }
+        case "error":
+            if let error = message["message"] as? String { NSLog("轻页 · %@", error) }
+        default: break
+        }
+    }
+
+    func loadText() {
+        guard booted, let model else { return }
+        pendingLoad += 1
+        let token = pendingLoad
+        hydrated = false
+        readingKey = Self.readingKey(for: model.fileURL)
+        let position = readingKey.flatMap { readingDefaults.dictionary(forKey: $0) }
+        let args: [String: Any] = ["value":model.text, "position":position as Any? ?? NSNull(), "session":token]
+        web.callAsyncJavaScript("window.ink.load(value, position, session); return true", arguments: args, in: nil, in: .page) { [weak self] result in
+            guard let self, self.pendingLoad == token else { return }
+            switch result {
+            case .success: self.hydrated = true
+            case .failure(let error): NSApp.presentError(error)
+            }
+        }
+    }
+
+    func flush() async throws {
+        guard hydrated else { return }
+        let key = readingKey
+        let value = try await web.callAsyncJavaScript("return {text: await window.ink.flush(), view: window.ink.readingPosition.capture()}", arguments: [:], in: nil, contentWorld: .page)
+        guard let state = value as? [String: Any], let text = state["text"] as? String else { throw LeafError.editorUnavailable }
+        remember(state["view"] as? [String: Any], for: key)
+        model?.accept(text)
+    }
+
+    func refreshLocation() {
+        refreshDocumentInfo()
+        let key = Self.readingKey(for: model?.fileURL)
+        if key != readingKey {
+            readingKey = key
+            if hydrated {
+                web.evaluateJavaScript("window.ink.readingPosition.capture()") { [weak self] result, _ in
+                    self?.remember(result as? [String: Any], for: key)
+                }
+            }
+        }
+        let next = WebResources.pageURL(for: model?.fileURL)
+        guard next != page else { return }
+        page = next
+        web.callAsyncJavaScript("history.replaceState(null, '', url); return true", arguments: ["url": next.absoluteString], in: nil, in: .page) { [weak self] result in
+            if case .failure = result { self?.reloadPage() }
+        }
+    }
+
+    func showSavedNotice() {
+        web.evaluateJavaScript("window.ink?.showSavedNotice()")
+    }
+
+    private func reloadPage() {
+        hydrated = false
+        booted = false
+        web.load(URLRequest(url: page))
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reloadPage() }
+
+    @objc func historyAction(_ sender: NSMenuItem) {
+        web.callAsyncJavaScript("window.ink.history(action)", arguments: ["action": sender.tag == 1 ? "redo" : "undo"], in: nil, in: .page, completionHandler: nil)
+    }
+
+    @objc func findAction(_ sender: NSMenuItem) {
+        openFind(replace: sender.tag == 1)
+    }
+
+    func openFind(replace: Bool) {
+        guard hydrated else { return }
+        window?.makeFirstResponder(web)
+        web.callAsyncJavaScript("window.ink.find.open(replace); return true", arguments: ["replace": replace],
+                                in: nil, in: .page, completionHandler: nil)
+    }
+
+    private func chooseImage() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.title = "插入图片"
+        panel.prompt = "插入"
+        panel.allowedContentTypes = [.image]
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let image = panel.url else { return }
+            let path = Self.imagePath(image, relativeTo: self.model?.fileURL)
+            self.web.callAsyncJavaScript("window.ink.insertImage(path, alt)", arguments: ["path": path, "alt": image.deletingPathExtension().lastPathComponent], in: nil, in: .page, completionHandler: nil)
+        }
+    }
+
+    static func imagePath(_ image: URL, relativeTo file: URL?) -> String {
+        let imageParts = image.standardizedFileURL.pathComponents
+        guard let base = file?.deletingLastPathComponent().standardizedFileURL.pathComponents else { return image.path }
+        let common = zip(base, imageParts).prefix { $0.0 == $0.1 }.count
+        return (Array(repeating: "..", count: base.count - common) + Array(imageParts.dropFirst(common))).joined(separator: "/")
+    }
+
+    private func follow(_ url: URL) {
+        switch url.scheme?.lowercased() {
+        case "https", "http", "mailto": NSWorkspace.shared.open(url)
+        case "inkdoc", "file":
+            let file = URL(fileURLWithPath: url.path)
+            let ext = file.pathExtension.lowercased()
+            if ["md","markdown","mdown","mkd","mkdn","mdwn"].contains(ext) {
+                MarkdownDocument.openFiles([file][...])
+            } else if ext == "pdf" || UTType(filenameExtension: ext)?.conforms(to: .image) == true {
+                NSWorkspace.shared.open(file)
+            }
+        default: break
+        }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if action.targetFrame?.isMainFrame == true && url == page {
+            decisionHandler(.allow)
+        } else {
+            if action.navigationType == .linkActivated { follow(url) }
+            decisionHandler(.cancel)
+        }
+    }
+}

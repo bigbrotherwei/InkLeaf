@@ -1,0 +1,10 @@
+.build/
+/*.app/
+.DS_Store
+/设计评审/
+/dist/
+.env
+.env.*
+*.p12
+*.p8
+*.pem

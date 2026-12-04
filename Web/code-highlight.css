@@ -1,0 +1,21 @@
+:root {
+  --syntax-keyword: #8240a3;
+  --syntax-type: #116c76;
+  --syntax-string: #216a46;
+  --syntax-number: #a25928;
+  --syntax-comment: #687487;
+  --syntax-title: #365bbb;
+  --syntax-attr: #15587b;
+  --syntax-meta: #88513b;
+  --syntax-variable: #425477;
+}
+#editor [data-type="code-block"] > pre:has(> .vditor-copy) > code:not(:has(svg, canvas, img)),
+#editor [data-type="code-block"] > pre.vditor-wysiwyg__pre > code {
+  padding-inline-start: 47px;
+}
+#code-line-numbers { position: fixed; inset: 0 0 auto; overflow: hidden; z-index: 2; pointer-events: none; user-select: none; }
+.code-gutter { position: absolute; top: 0; }
+.code-gutter span {
+  position: absolute; right: 0; transform: translateY(-50%);
+  color: #718096; font: 11px/1 Menlo, Monaco, monospace; font-variant-numeric: tabular-nums;
+}

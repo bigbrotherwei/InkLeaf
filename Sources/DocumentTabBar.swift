@@ -1,0 +1,442 @@
+import AppKit
+
+private let chromeInk = NSColor(srgbRed: 0.22, green: 0.24, blue: 0.28, alpha: 1)
+private let chromeMuted = NSColor(srgbRed: 0.41, green: 0.42, blue: 0.45, alpha: 1)
+private let chromeRule = NSColor(srgbRed: 0.89, green: 0.89, blue: 0.90, alpha: 1)
+private let chromeBackground = NSColor(white: 0.98, alpha: 1)
+private func symbol(_ name: String, size: CGFloat) -> NSImage? {
+    NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: size, weight: .regular))
+}
+
+@MainActor
+final class DocumentTabs {
+    private struct Entry { weak var editor: EditorWindow? }
+    private var entries: [Entry] = []
+    private(set) weak var selected: EditorWindow?
+    var members: [EditorWindow] { entries.compactMap(\.editor) }
+
+    init(_ first: EditorWindow) {
+        entries = [Entry(editor: first)]
+        selected = first
+    }
+
+    func add(_ editor: EditorWindow) {
+        entries.removeAll { $0.editor == nil }
+        entries.append(Entry(editor: editor))
+        select(editor)
+    }
+
+    func select(_ editor: EditorWindow) {
+        guard let previous = selected, previous !== editor, members.contains(where: { $0 === editor }),
+              let host = previous.window as? DocumentHostWindow, host.attachedSheet == nil else { return }
+        selected = editor
+        CATransaction.begin()
+        // WebKit focus handoff and the file proxy icon can both block AppKit.
+        // Commit the visible page first. A key event can demand focus sooner.
+        CATransaction.setCompletionBlock { [weak editor, weak host] in
+            Task { @MainActor in
+                guard let editor, let host, host.windowController === editor else { return }
+                host.focusPendingPage()
+                editor.updateRepresentedURL(in: host)
+            }
+        }
+        previous.exchangeWindows(with: editor)
+        editor.refreshTabs()
+        if !host.isKeyWindow { host.makeKeyAndOrderFront(nil) }
+        host.pendingFocus = editor.web
+        CATransaction.commit()
+    }
+
+    func next(after editor: EditorWindow, by step: Int) -> EditorWindow? {
+        let all = members
+        guard all.count > 1, let index = all.firstIndex(where: { $0 === editor }) else { return nil }
+        return all[(index + all.count + step) % all.count]
+    }
+
+    func remove(_ editor: EditorWindow) {
+        if selected === editor {
+            if let neighbor = next(after: editor, by: 1) { select(neighbor) }
+            else { selected = nil }
+        }
+        entries.removeAll { $0.editor == nil || $0.editor === editor }
+        selected?.refreshTabs()
+    }
+}
+
+// Layer order determines what is shown. Only the front web view may receive
+// a mouse hit, including when AppKit asks before its next layout pass.
+private final class DocumentPages: NSView {
+    weak var front: NSView?
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        return front?.hitTest(local)
+    }
+}
+
+final class DocumentHostWindow: NSWindow {
+    let tabBar = DocumentTabBar()
+    private let pages = DocumentPages()
+    fileprivate weak var pendingFocus: NSView?
+
+    fileprivate func focusPendingPage() {
+        guard let view = pendingFocus else { return }
+        pendingFocus = nil
+        guard pages.front === view, attachedSheet == nil,
+              firstResponder !== view, (firstResponder as? NSView)?.isDescendant(of: view) != true else { return }
+        _ = makeFirstResponder(view)
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown { focusPendingPage() }
+        super.sendEvent(event)
+    }
+
+    func installEditorArea() {
+        // The system close action exits the full-screen Space before it asks
+        // the document to close. Route the native button to the tab owner first.
+        if let closeButton = standardWindowButton(.closeButton) {
+            closeButton.target = self
+            closeButton.action = #selector(performClose(_:))
+        }
+        let surface = NSView()
+        contentView = surface
+        surface.addSubview(tabBar)
+        surface.addSubview(pages)
+        pages.wantsLayer = true
+        tabBar.translatesAutoresizingMaskIntoConstraints = false
+        pages.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            tabBar.topAnchor.constraint(equalTo: surface.topAnchor),
+            tabBar.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            tabBar.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            tabBar.heightAnchor.constraint(equalToConstant: 49),
+            pages.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            pages.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            pages.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            pages.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
+        ])
+    }
+
+    // AppKit lays out its own title bar after the content when resizing the
+    // window or refreshing the file proxy. Align against its final geometry.
+    override func displayIfNeeded() {
+        super.displayIfNeeded()
+        tabBar.alignTrafficLights()
+    }
+
+    override func update() {
+        super.update()
+        tabBar.alignTrafficLights()
+    }
+
+    func presentPage(_ view: NSView) {
+        if view.superview !== pages {
+            if let previous = view.superview as? DocumentPages, previous.front === view { previous.front = nil }
+            view.removeFromSuperview()
+            view.frame = pages.bounds
+            view.autoresizingMask = [.width, .height]
+            pages.addSubview(view)
+        }
+        guard pages.front !== view else { return }
+        // Preserve the compositor backing of open pages. Hiding or detaching
+        // WKWebView can synchronously pause its process and discard its frame.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pages.front?.layer?.zPosition = 0
+        pages.front?.setAccessibilityHidden(true)
+        view.layer?.zPosition = 1
+        view.setAccessibilityHidden(false)
+        pages.front = view
+        CATransaction.commit()
+    }
+
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        // Selecting a tab with the mouse must not move the text insertion point
+        // into its header while the destination page is being presented.
+        if currentEvent?.type == .leftMouseDown, responder is TabSelectButton { return false }
+        if let view = responder as? NSView, let front = pages.front,
+           view.isDescendant(of: pages), view !== front, !view.isDescendant(of: front) { return false }
+        let accepted = super.makeFirstResponder(responder)
+        if accepted, responder is NSView { pendingFocus = nil }
+        return accepted
+    }
+
+    override func performClose(_ sender: Any?) {
+        guard let editor = windowController as? EditorWindow else { super.performClose(sender); return }
+        editor.closeTab(sender)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.keyCode == 48, flags == [.control] || flags == [.control, .shift],
+           let editor = windowController as? EditorWindow,
+           let target = editor.tabGroup.next(after: editor, by: flags.contains(.shift) ? -1 : 1) {
+            editor.selectTab(target)
+            return true
+        }
+        focusPendingPage()
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+private final class TabSelectButton: NSButton {
+    weak var editor: EditorWindow?
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    private var press: NSPoint?
+
+    override func mouseDown(with event: NSEvent) {
+        press = event.locationInWindow
+        _ = sendAction(action, to: target)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let origin = press, abs(event.locationInWindow.y - origin.y) > 25,
+              let editor, editor.tabGroup.members.count > 1 else { return }
+        press = nil
+        editor.detachTab(nil)
+        editor.window?.performDrag(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) { press = nil }
+}
+
+private final class TabCloseButton: NSButton {
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        guard let host = window else { return }
+        while let next = host.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            let inside = bounds.contains(convert(next.locationInWindow, from: nil))
+            highlight(inside && next.type == .leftMouseDragged)
+            if next.type == .leftMouseUp {
+                if inside { _ = sendAction(action, to: target) }
+                return
+            }
+        }
+    }
+}
+
+private final class DocumentTab: NSView {
+    weak var editor: EditorWindow?
+    let pick = TabSelectButton()
+    let closeButton = TabCloseButton()
+    let icon = NSImageView()
+    var selected = false { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    var naturalWidth: CGFloat { min(220, max(102, ceil(pick.intrinsicContentSize.width) + 63)) }
+
+    init(editor: EditorWindow) {
+        self.editor = editor
+        super.init(frame: .zero)
+        identifier = .init("documentTab")
+        pick.editor = editor
+        pick.identifier = .init("tabSelect")
+        pick.isBordered = false
+        pick.bezelStyle = .regularSquare
+        pick.alignment = .left
+        pick.cell?.lineBreakMode = .byTruncatingMiddle
+        pick.target = self
+        pick.action = #selector(choose)
+        closeButton.identifier = .init("tabClose")
+        closeButton.image = symbol("xmark", size: 10)
+        closeButton.imagePosition = .imageOnly
+        closeButton.isBordered = false
+        closeButton.contentTintColor = chromeMuted
+        closeButton.target = editor
+        closeButton.action = #selector(EditorWindow.closeTab(_:))
+        icon.identifier = .init("tabIcon")
+        icon.image = symbol("doc.text", size: 13)
+        icon.imageScaling = .scaleProportionallyDown
+        addSubview(icon); addSubview(pick); addSubview(closeButton)
+        let menu = NSMenu()
+        for (title, action) in [("在访达中显示", #selector(EditorWindow.revealDocument(_:))),
+                                ("移到独立窗口", #selector(EditorWindow.detachTab(_:))),
+                                ("关闭此文档", #selector(EditorWindow.closeTab(_:)))] {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = editor
+        }
+        self.menu = menu; pick.menu = menu
+    }
+    required init?(coder: NSCoder) { fatalError("Programmatic tab") }
+
+    func update(selected: Bool) {
+        guard let editor else { return }
+        self.selected = selected
+        let name = editor.documentName
+        pick.title = name
+        pick.font = .systemFont(ofSize: 12.5, weight: selected ? .medium : .regular)
+        pick.contentTintColor = selected ? chromeInk : chromeMuted
+        let label = name + (editor.documentIsEdited ? "（未保存）" : "")
+        pick.setAccessibilityLabel(label)
+        closeButton.setAccessibilityLabel("关闭 " + name)
+        closeButton.toolTip = "关闭 " + name
+        setAccessibilityLabel(name)
+        toolTip = editor.documentPath ?? name
+        icon.contentTintColor = selected ? .systemBlue : chromeMuted
+        menu?.items.first?.isEnabled = editor.documentPath != nil
+        needsLayout = true
+    }
+
+    @objc private func choose() { guard let editor else { return }; editor.selectTab(editor) }
+    override func mouseDown(with event: NSEvent) { choose() }
+    override func layout() {
+        super.layout()
+        let mid = bounds.midY - 3
+        icon.frame = NSRect(x: 11, y: mid - 8, width: 15, height: 16)
+        pick.frame = NSRect(x: 32, y: mid - 13, width: max(1, bounds.width - 60), height: 26)
+        closeButton.frame = NSRect(x: bounds.width - 27, y: mid - 11, width: 22, height: 22)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard selected else { return }
+        let r = bounds.insetBy(dx: 0.5, dy: 0)
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: r.minX, y: r.maxY))
+        p.line(to: NSPoint(x: r.minX, y: 7))
+        p.curve(to: NSPoint(x: r.minX+7, y: 0.5), controlPoint1: NSPoint(x:r.minX,y:3), controlPoint2:NSPoint(x:r.minX+3,y:0.5))
+        p.line(to: NSPoint(x: r.maxX-7, y: 0.5))
+        p.curve(to: NSPoint(x: r.maxX, y: 7), controlPoint1:NSPoint(x:r.maxX-3,y:0.5), controlPoint2:NSPoint(x:r.maxX,y:3))
+        p.line(to: NSPoint(x: r.maxX, y: r.maxY))
+        NSColor.white.setFill(); p.fill()
+        chromeRule.setStroke(); p.lineWidth = 1; p.stroke()
+    }
+}
+
+// Route the first click in an inactive window through to the visible tab.
+private final class TabScrollView: NSScrollView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.contains(local), let documentView else { return nil }
+        let target = documentView.convert(local, from: self)
+        for case let tab as DocumentTab in documentView.subviews where tab.frame.contains(target) {
+            let inTab = tab.convert(target, from: documentView)
+            if tab.closeButton.frame.contains(inTab) { return tab.closeButton }
+            return tab.pick
+        }
+        return super.hitTest(point)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let doc = documentView, doc.frame.width > contentView.bounds.width else {
+            super.scrollWheel(with: event); return
+        }
+        let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+        let step = abs(dx) >= abs(dy) ? dx : dy
+        let x = min(max(contentView.bounds.origin.x - step * (event.hasPreciseScrollingDeltas ? 1 : 10), 0),
+                    doc.frame.width - contentView.bounds.width)
+        contentView.scroll(to: NSPoint(x: x, y: 0))
+        reflectScrolledClipView(contentView)
+    }
+}
+
+final class DocumentTabBar: NSView {
+    weak var owner: EditorWindow?
+    private let scroll = TabScrollView()
+    private weak var lastSelected: DocumentTab?
+    private var lastSelectionFrame = NSRect.zero
+    private var lastViewportWidth: CGFloat = 0
+    private let strip = NSView()
+    private var tabs: [DocumentTab] = []
+    private let add = NSButton()
+    private let search = NSButton()
+    var outlineWidth: CGFloat = 0 { didSet { if oldValue != outlineWidth { needsLayout = true } } }
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    init() {
+        super.init(frame:.zero)
+        identifier = .init("documentTabBar")
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasHorizontalScroller = false
+        scroll.hasVerticalScroller = false
+        scroll.verticalScrollElasticity = .none
+        scroll.horizontalScrollElasticity = .none
+        scroll.documentView = strip
+        addSubview(scroll)
+        add.identifier = .init("newTab")
+        add.image = symbol("plus", size: 14)
+        add.imagePosition = .imageOnly
+        add.setAccessibilityLabel("新建标签页"); add.toolTip = "新建文档 ⌘N"
+        add.isBordered = false; add.contentTintColor = chromeMuted
+        add.target = NSDocumentController.shared; add.action = #selector(NSDocumentController.newDocument(_:))
+        search.identifier = .init("find")
+        search.title = "查找"; search.font = .systemFont(ofSize: 12)
+        search.image = symbol("magnifyingglass", size: 13)
+        search.imagePosition = .imageLeading
+        search.setAccessibilityLabel("在文档中查找"); search.toolTip = "在文档中查找 ⌘F"
+        search.isBordered = false; search.contentTintColor = chromeMuted
+        search.target = self; search.action = #selector(findDocument)
+        addSubview(add); addSubview(search)
+    }
+    required init?(coder: NSCoder) { fatalError("Programmatic tab bar") }
+
+    @objc private func findDocument() { owner?.openFind(replace:false) }
+
+    func update(_ members: [EditorWindow], selected: EditorWindow?) {
+        if tabs.count != members.count || !zip(tabs,members).allSatisfy({ $0.0.editor === $0.1 }) {
+            tabs.forEach { $0.removeFromSuperview() }
+            tabs = members.map(DocumentTab.init)
+            tabs.forEach(strip.addSubview)
+        }
+        for tab in tabs { tab.update(selected: tab.editor === selected) }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let tabHeight = max(1,bounds.height - 6), yCenter = bounds.midY
+        let leading = max(82, min(outlineWidth, bounds.width * 0.45)) + 6
+        search.frame = NSRect(x: bounds.maxX - 70, y: yCenter - 14, width: 61, height: 28)
+        let available = max(48, search.frame.minX - leading - 44)
+        var x: CGFloat = 0
+        var selected: DocumentTab?
+        for tab in tabs {
+            let width = min(tab.naturalWidth, max(110, floor(available / CGFloat(max(1,tabs.count))) - 2))
+            tab.frame = NSRect(x:x, y:0, width:width, height:tabHeight)
+            x += width + 2
+            if tab.selected { selected = tab }
+        }
+        let visible = min(available, max(1,x))
+        scroll.frame = NSRect(x:leading,y:6,width:visible,height:tabHeight)
+        strip.frame = NSRect(x:0,y:0,width:max(visible,x),height:tabHeight)
+        if let selected, selected !== lastSelected || selected.frame != lastSelectionFrame || visible != lastViewportWidth {
+            strip.scrollToVisible(selected.frame)
+            lastSelected = selected
+            lastSelectionFrame = selected.frame
+            lastViewportWidth = visible
+        }
+        add.frame = NSRect(x:scroll.frame.maxX+3,y:yCenter-14,width:28,height:28)
+        alignTrafficLights()
+    }
+
+    func alignTrafficLights() {
+        guard bounds.height > 0, let window, !window.styleMask.contains(.fullScreen) else { return }
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let light = window.standardWindowButton(kind), let parent = light.superview else { continue }
+            let center = parent.convert(NSPoint(x: 0, y: bounds.midY), from: self)
+            let y = center.y - light.frame.height / 2
+            if abs(y - light.frame.minY) > 0.1 { light.setFrameOrigin(NSPoint(x: light.frame.minX, y: y)) }
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsLayout = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        chromeBackground.setFill(); bounds.fill()
+        chromeRule.setFill()
+        NSRect(x:0,y:bounds.maxY-1,width:bounds.width,height:1).fill()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { window?.performZoom(nil) }
+        else { window?.performDrag(with: event) }
+    }
+}

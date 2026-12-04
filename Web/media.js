@@ -1,0 +1,395 @@
+"use strict";
+
+// Show sized images and explicit table-cell line breaks as editable elements.
+function installInlineHtmlRendering(lute) {
+  const permitted = new Set(["src", "alt", "title", "width"]);
+  function visualize(html) {
+    if (!html.includes("html-inline") && !html.includes("html-block")) return html;
+    const fragment = document.createElement("template");
+    fragment.innerHTML = html;
+    let changed = false;
+    for (const node of fragment.content.querySelectorAll('code[data-type="html-inline"], div[data-type="html-block"]')) {
+      const block = node.tagName === "DIV";
+      const source = (block ? node.querySelector("pre > code") : node)?.textContent.replace(/^\u200b/, "").trim();
+      if (!block && /^<br\s*\/?\s*>$/i.test(source) && node.closest("th,td")) {
+        node.replaceWith(document.createElement("br"));
+        changed = true;
+        continue;
+      }
+      if (!source || !/^<img\s/i.test(source)) continue;
+      const parsed = document.createElement("template");
+      parsed.innerHTML = source;
+      const img = parsed.content.firstChild;
+      if (parsed.content.childNodes.length !== 1 || img?.nodeName !== "IMG" ||
+          !img.getAttribute("src") || !/^\d+$/.test(img.getAttribute("width") || "") ||
+          img.getAttributeNames().some(name => !permitted.has(name))) continue;
+      if (block) {
+        const p = document.createElement("p");
+        p.dataset.block = "0";
+        p.append(img);
+        node.replaceWith(p);
+      } else { node.replaceWith(img); }
+      changed = true;
+    }
+    return changed ? fragment.innerHTML : html;
+  }
+  function serialize(html) {
+    if (!html.includes("width=") || !html.includes("<img")) return html;
+    const fragment = document.createElement("template");
+    fragment.innerHTML = html;
+    let changed = false;
+    for (const img of fragment.content.querySelectorAll("img[width]")) {
+      if (img.closest(".vditor-wysiwyg__block") || !/^\d+$/.test(img.getAttribute("width"))) continue;
+      const clean = document.createElement("img");
+      for (const attr of permitted) if (img.hasAttribute(attr)) clean.setAttribute(attr, img.getAttribute(attr));
+      const code = document.createElement("code");
+      code.dataset.type = "html-inline";
+      code.textContent = clean.outerHTML;
+      img.replaceWith(code);
+      changed = true;
+    }
+    return changed ? fragment.innerHTML : html;
+  }
+  const parse = lute.Md2VditorDOM.bind(lute);
+  const toMarkdown = lute.VditorDOM2Md.bind(lute);
+  const normalize = lute.SpinVditorDOM.bind(lute);
+  lute.Md2VditorDOM = value => visualize(parse(value));
+  lute.VditorDOM2Md = html => toMarkdown(serialize(html));
+  lute.SpinVditorDOM = html => visualize(normalize(serialize(html)));
+}
+
+function tableCell() {
+  const node = getSelection().anchorNode;
+  return (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("td,th");
+}
+
+function handleTableBackspace(event) {
+  if (event.key !== "Backspace" || event.isComposing || composing || event.defaultPrevented ||
+      event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
+  const cell = tableCell();
+  if (!cell || !event.currentTarget.contains(cell) || !cell.closest("table")?.hasAttribute("data-block")) return;
+  const range = getSelection().getRangeAt(0);
+  if (range.startOffset !== 0 || !cell.contains(range.commonAncestorContainer)) return;
+
+  // Vditor navigates to the previous cell at offset zero of *any* text node.
+  // Let WebKit delete within the cell so selections, line breaks and undo work normally.
+  event.stopPropagation();
+  if (!range.collapsed) return;
+  const before = range.cloneRange();
+  before.setStart(cell, 0);
+  if (!before.toString().replace(/\u200b/g, "") && !before.cloneContents().querySelector("br,img,[contenteditable=false]")) {
+    event.preventDefault();
+  }
+}
+
+function installMediaTools(editor, publish, pickImage) {
+  const internal = editor.vditor;
+  const body = internal.wysiwyg.element;
+  body.addEventListener("keydown", handleTableBackspace, true);
+  installInlineHtmlRendering(internal.lute);
+  const el = id => document.getElementById(id);
+  const tableDialog = el("table-picker"), imageDialog = el("image-settings");
+  const grid = el("table-grid"), rows = el("table-rows"), cols = el("table-cols");
+  const width = el("image-width"), url = el("image-url"), alt = el("image-alt"), title = el("image-title");
+  let tableRange, activeImage, epoch = 0;
+  let pending = Promise.resolve();
+  let embeddedSource = "";
+
+  function selectionRange() {
+    const sel = getSelection();
+    const range = sel.rangeCount ? sel.getRangeAt(0) : null;
+    if (range && body.contains(range.commonAncestorContainer)) return range.cloneRange();
+    const stored = internal.wysiwyg.range;
+    if (stored && body.contains(stored.commonAncestorContainer)) return stored.cloneRange();
+    const end = document.createRange();
+    end.selectNodeContents(body);
+    end.collapse(false);
+    return end;
+  }
+
+  function restore(range) {
+    if (!range || !body.contains(range.commonAncestorContainer)) return false;
+    body.focus({preventScroll: true});
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    return true;
+  }
+  function checkpoint() { internal.undo.addToUndoStack(internal); }
+
+  function highlightGrid(r, c) {
+    el("table-size").textContent = r > 0 && c > 0 ? r + " 行 × " + c + " 列" : "";
+    for (const cell of grid.children) {
+      cell.classList.toggle("chosen", Number(cell.dataset.rows) <= r && Number(cell.dataset.cols) <= c);
+    }
+  }
+  function insertTable(r, c) {
+    if (!Number.isSafeInteger(r) || !Number.isSafeInteger(c) || r < 1 || c < 1 || r * c > 10000) {
+      rows.setCustomValidity("请选择总数不超过 10000 的单元格。");
+      rows.reportValidity();
+      return;
+    }
+    tableDialog.close();
+    if (!restore(tableRange)) return;
+    const previous = new Set(body.querySelectorAll("table"));
+    const line = cells => "| " + cells.join(" | ") + " |";
+    const header = line(Array.from({length:c}, (_, i) => "列 " + (i + 1)));
+    const divider = line(Array(c).fill("---")), blank = line(Array(c).fill(""));
+    checkpoint();
+    editor.insertMD([header, divider, ...Array(r - 1).fill(blank)].join("\n"));
+    const table = [...body.querySelectorAll("table")].find(item => !previous.has(item));
+    if (table?.rows[0]?.cells[0]) {
+      const range = document.createRange();
+      range.selectNodeContents(table.rows[0].cells[0]);
+      restore(range);
+      table.rows[0].cells[0].dispatchEvent(new MouseEvent("click", {bubbles:true}));
+    }
+    checkpoint();
+    publish();
+  }
+  for (let r = 1; r <= 6; r++) {
+    for (let c = 1; c <= 8; c++) {
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.dataset.rows = r;
+      cell.dataset.cols = c;
+      cell.setAttribute("aria-label", r + " 行 × " + c + " 列");
+      cell.tabIndex = -1;
+      grid.append(cell);
+    }
+  }
+  function syncGrid() {
+    rows.setCustomValidity("");
+    const r = rows.valueAsNumber, c = cols.valueAsNumber;
+    highlightGrid(r, c);
+    const tabStop = grid.querySelector('[data-rows="' + r + '"][data-cols="' + c + '"]') || grid.firstElementChild;
+    for (const cell of grid.children) cell.tabIndex = cell === tabStop ? 0 : -1;
+  }
+  rows.oninput = cols.oninput = syncGrid;
+  grid.onpointerover = e => {
+    const cell = e.target.closest("button");
+    if (cell) highlightGrid(Number(cell.dataset.rows), Number(cell.dataset.cols));
+  };
+  grid.onpointerleave = () => highlightGrid(rows.valueAsNumber, cols.valueAsNumber);
+  grid.onkeydown = e => {
+    const cell = e.target.closest("button");
+    const step = {ArrowUp:[-1,0], ArrowDown:[1,0], ArrowLeft:[0,-1], ArrowRight:[0,1]}[e.key];
+    if (!cell || !step) return;
+    e.preventDefault();
+    rows.value = Math.max(1, Math.min(6, Number(cell.dataset.rows) + step[0]));
+    cols.value = Math.max(1, Math.min(8, Number(cell.dataset.cols) + step[1]));
+    syncGrid();
+    grid.querySelector('[tabindex="0"]').focus({preventScroll:true});
+  };
+  grid.onclick = e => {
+    const cell = e.target.closest("button");
+    if (cell) insertTable(Number(cell.dataset.rows), Number(cell.dataset.cols));
+  };
+  tableDialog.querySelector("form").onsubmit = e => { e.preventDefault(); insertTable(rows.valueAsNumber, cols.valueAsNumber); };
+  const tableButton = document.querySelector('.vditor-toolbar button[data-type="table"]');
+  tableButton.setAttribute("aria-haspopup", "dialog");
+  tableButton.setAttribute("aria-controls", tableDialog.id);
+  function positionTablePicker() {
+    if (!tableDialog.open) return;
+    const rect = tableButton.getBoundingClientRect();
+    tableDialog.style.left = Math.max(6, Math.min(rect.left, innerWidth - tableDialog.offsetWidth - 6)) + "px";
+    tableDialog.style.top = Math.max(6, Math.min(rect.bottom + 6, innerHeight - tableDialog.offsetHeight - 6)) + "px";
+  }
+  function cancelTablePicker() { tableDialog.close(); restore(tableRange); }
+  tableDialog.addEventListener("cancel", e => { e.preventDefault(); cancelTablePicker(); });
+  tableDialog.addEventListener("pointerdown", e => {
+    if (e.target !== tableDialog) return;
+    const rect = tableDialog.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) cancelTablePicker();
+  });
+  window.addEventListener("resize", positionTablePicker);
+  tableButton.addEventListener("mousedown", e => e.preventDefault());
+  tableButton.addEventListener("click", e => {
+    if (composing || tableButton.classList.contains("vditor-menu--disabled")) return;
+    const range = selectionRange();
+    if (range.toString().trim()) return; // Keep Vditor's selected CSV/TSV-to-table command.
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    tableRange = range;
+    rows.value = cols.value = 3;
+    syncGrid();
+    tableDialog.showModal();
+    positionTablePicker();
+    grid.querySelector('[tabindex="0"]').focus({preventScroll:true});
+  }, true);
+
+  function preview() {
+    const image = el("image-preview");
+    const value = url.value.trim() || embeddedSource;
+    if (value) image.setAttribute("src", value);
+    else image.removeAttribute("src");
+    if (width.valueAsNumber > 0) image.width = width.valueAsNumber;
+    else image.removeAttribute("width");
+  }
+  function editableImage(target) {
+    const image = target.closest?.("img");
+    return image && body.contains(image) && !image.closest(".vditor-wysiwyg__preview, [data-type=html-block]") ? image : null;
+  }
+  function showImage(image) {
+    activeImage = image;
+    alt.value = image.getAttribute("alt") || "";
+    title.value = image.getAttribute("title") || "";
+    width.value = image.getAttribute("width") || "";
+    const source = image.getAttribute("src") || "";
+    embeddedSource = source.startsWith("data:image/") ? source : "";
+    url.value = embeddedSource ? "" : source;
+    url.required = !embeddedSource;
+    url.placeholder = embeddedSource ? "已嵌入文档，可输入新地址替换" : "";
+    url.setCustomValidity("");
+    preview();
+    imageDialog.showModal();
+    handle.hidden = true;
+  }
+  body.addEventListener("click", e => {
+    const image = editableImage(e.target);
+    if (!image || e.metaKey) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    showImage(image);
+  }, true);
+  url.oninput = () => { url.setCustomValidity(""); preview(); };
+  width.oninput = preview;
+  el("replace-image").onclick = pickImage;
+  imageDialog.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    const src = url.value.trim() || embeddedSource;
+    let location;
+    try { location = new URL(src, document.baseURI); } catch {}
+    if (!location || !["inkdoc:", "http:", "https:", "file:"].includes(location.protocol) &&
+        !/^data:image\/[\w.+-]+;base64,/i.test(src)) {
+      url.setCustomValidity("请输入图片路径或图片网址。"); url.reportValidity(); return;
+    }
+    const image = activeImage;
+    imageDialog.close();
+    if (!image || !body.contains(image)) return;
+    const range = document.createRange();
+    range.selectNode(image);
+    restore(range);
+    checkpoint();
+    image.setAttribute("src", src);
+    image.setAttribute("alt", alt.value);
+    if (title.value) image.setAttribute("title", title.value); else image.removeAttribute("title");
+    if (width.value) image.setAttribute("width", String(width.valueAsNumber)); else image.removeAttribute("width");
+    range.collapse(false);
+    restore(range);
+    checkpoint();
+    publish();
+  };
+  tableDialog.querySelector("[data-cancel]").onclick = cancelTablePicker;
+  imageDialog.querySelector("[data-cancel]").onclick = () => imageDialog.close();
+
+  const handle = el("image-resize");
+  handle.innerHTML = inkIcon("image-resize");
+  let hovered = null, drag = null, moved = false;
+  function positionHandle() {
+    if (!hovered?.isConnected || imageDialog.open) { handle.hidden = true; return; }
+    const box = hovered.getBoundingClientRect(), viewport = body.parentElement.getBoundingClientRect();
+    handle.hidden = !drag && (box.right < viewport.left || box.right > viewport.right + 1 ||
+      box.bottom < viewport.top || box.top > viewport.bottom || !box.width);
+    handle.style.left = Math.max(viewport.left, Math.min(viewport.right, box.right) - 17) + "px";
+    handle.style.top = Math.max(viewport.top, Math.min(viewport.bottom, box.bottom) - 17) + "px";
+  }
+  document.addEventListener("pointerover", e => {
+    if (drag || e.target === handle) return;
+    hovered = editableImage(e.target);
+    positionHandle();
+  });
+  document.addEventListener("scroll", positionHandle, true);
+  window.addEventListener("resize", positionHandle);
+  body.addEventListener("load", e => { if (e.target === hovered) positionHandle(); }, true);
+  handle.onpointerdown = e => {
+    if (e.button !== 0 || !hovered) return;
+    e.preventDefault();
+    const box = hovered.getBoundingClientRect();
+    drag = {image: hovered, x: e.clientX, width: box.width, style: hovered.style.width};
+    moved = false;
+    checkpoint();
+    handle.setPointerCapture(e.pointerId);
+  };
+  handle.onpointermove = e => {
+    if (!drag || Math.abs(e.clientX - drag.x) < 2 && !moved) return;
+    moved = true;
+    const width = Math.max(1, Math.round(drag.width + e.clientX - drag.x));
+    drag.image.style.width = width + "px";
+    handle.dataset.size = Math.round(drag.image.getBoundingClientRect().width) + " px";
+    positionHandle();
+  };
+  function finishResize(commit) {
+    if (!drag) return;
+    const {image, style} = drag;
+    const pixels = Math.max(1, Math.round(image.getBoundingClientRect().width));
+    image.style.width = style;
+    delete handle.dataset.size;
+    drag = null;
+    if (commit && moved && body.contains(image)) {
+      image.setAttribute("width", pixels);
+      checkpoint();
+      publish();
+    }
+    positionHandle();
+  }
+  handle.onpointerup = () => finishResize(true);
+  handle.onlostpointercapture = handle.onpointercancel = () => finishResize(false);
+  handle.onclick = e => { if (hovered && (!moved || !e.detail)) showImage(hovered); };
+
+  function handleFiles(event) {
+    if (composing) return;
+    const transfer = event.clipboardData || event.dataTransfer;
+    const files = [...(transfer?.files || [])].filter(f => f.type.startsWith("image/"));
+    if (!files.length) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    let range = selectionRange();
+    if (event.type === "drop") {
+      const drop = document.caretRangeFromPoint(event.clientX, event.clientY);
+      if (drop && body.contains(drop.commonAncestorContainer)) range = drop;
+    }
+    const generation = epoch;
+    pending = pending.then(async () => {
+      const images = await Promise.all(files.map(file => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(reader.error);
+        reader.onload = () => {
+          const img = document.createElement("img");
+          img.setAttribute("src", reader.result);
+          img.alt = file.name.replace(/\.[^.]+$/, "") || "图片";
+          resolve(img);
+        };
+        reader.readAsDataURL(file);
+      })));
+      if (generation !== epoch || !restore(range)) return;
+      checkpoint();
+      const markup = images.map(img => img.outerHTML).join(" ");
+      document.execCommand("insertHTML", false, markup);
+      checkpoint();
+      publish();
+    }).catch(() => editor.tip("未能读取图片，请重试或使用图片按钮选择文件。"));
+  }
+  body.addEventListener("paste", handleFiles, true);
+  body.addEventListener("drop", handleFiles, true);
+  body.addEventListener("dragover", event => {
+    if ([...event.dataTransfer.items].some(item => item.kind === "file" && item.type.startsWith("image/"))) event.preventDefault();
+  }, true);
+
+  return {
+    flush: () => pending,
+    reset() { epoch++; this.dismiss(); },
+    dismiss() {
+      finishResize(false);
+      hovered = null;
+      handle.hidden = true;
+      if (tableDialog.open) tableDialog.close();
+      if (imageDialog.open) imageDialog.close();
+      activeImage = null;
+    },
+    replacedFile(path) {
+      if (!imageDialog.open || !activeImage) return false;
+      embeddedSource = ""; url.required = true; url.value = path;
+      url.setCustomValidity(""); preview(); return true;
+    }
+  };
+}

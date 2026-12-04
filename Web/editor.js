@@ -1,0 +1,342 @@
+"use strict";
+
+const get = id => document.getElementById(id);
+const root = get("editor");
+const cdn = "inkui://bundle/Vendor/vditor";
+const post = (type, payload = {}) => window.webkit.messageHandlers.leaf.postMessage({type, ...payload});
+const markdown = {footnotes: true, toc: true, mark: true, sub: true, sup: true, sanitize: true, listStyle: true};
+let original = "";
+let baseline = "";
+let lastPublished = "";
+let composing = false;
+let imageRange = null;
+let mediaTools;
+let tableLayout;
+let editHistory;
+let tableSelection;
+let outlineController;
+let countTimer = 0;
+let codeLanguagePicker;
+let slashMenu;
+let savedNoticeTimer;
+
+function hideSavedNotice() {
+  clearTimeout(savedNoticeTimer);
+  get("saved-notice").hidden = true;
+}
+
+function showSavedNotice() {
+  const notice = get("saved-notice");
+  clearTimeout(savedNoticeTimer);
+  notice.style.top = (editor.vditor.toolbar.element.getBoundingClientRect().bottom + 8) + "px";
+  notice.hidden = false;
+  notice.innerHTML = inkIcon("tick") + "已保存";
+  savedNoticeTimer = setTimeout(hideSavedNotice, 1500);
+}
+
+// Syntax highlighting and caret movement can change Vditor's history HTML
+// while the Markdown is identical. Checkpoint only pending text edits.
+function checkpointPendingEdits(editor) {
+  const state = editor.vditor, history = state.undo.wysiwyg;
+  if (!history.undoStack.length || state.lute.VditorDOM2Md(history.lastText.replace("<wbr>", "")) !== editor.getValue()) {
+    state.undo.addToUndoStack(state);
+  }
+}
+
+function snapshot() {
+  const rendered = editor.getValue();
+  return rendered === baseline ? original : rendered;
+}
+
+function updateCount() {
+  clearTimeout(countTimer);
+  countTimer = setTimeout(() => {
+    const value = editor.vditor.wysiwyg.element.innerText;
+    get("count").textContent = Array.from(value.replace(/\s/g, "")).length.toLocaleString("zh-CN") + " 字符";
+  }, 120);
+}
+
+function publish() {
+  if (!window.ink?.ready || composing) return;
+  const value = snapshot();
+  if (value !== lastPublished) {
+    lastPublished = value;
+    post("edit", {value});
+  }
+  updateCount();
+}
+
+function codeHighlightOptions() {
+  return {
+    style: "github",
+    renderMenu: renderCodeHeader
+  };
+}
+
+function installCodeCopy(area) {
+  const selector = "pre > .vditor-copy > .code-copy";
+  let feedbackTimer;
+  let lastButton;
+  area.addEventListener("mousedown", event => {
+    if (event.target.closest?.(selector)) event.preventDefault();
+  }, true);
+  for (const type of ["keydown", "keyup"]) {
+    area.addEventListener(type, event => {
+      if (event.target.matches?.(selector)) event.stopPropagation();
+    }, true);
+  }
+  // Delegate because undo and edits can recreate the entire code block.
+  area.addEventListener("click", async event => {
+    const button = event.target.closest?.(selector);
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // While typing, the highlighted preview can lag behind the editable source.
+    const block = button.closest('[data-type="code-block"]');
+    const code = block?.querySelector(":scope > .vditor-wysiwyg__pre > code") ?? button.parentElement.nextElementSibling;
+    if (!event.isTrusted || code?.tagName !== "CODE") return;
+    // The renderer adds a final line break before the closing Markdown fence.
+    const content = code.getClientRects().length && code.querySelector("br, div, p") ? code.innerText : code.textContent;
+    const text = content.replace(/\n$/, "");
+    let copied = false;
+    try { copied = await window.webkit.messageHandlers.copyCode.postMessage(text); }
+    catch { /* Show the same retry hint if the native clipboard is unavailable. */ }
+    clearTimeout(feedbackTimer);
+    lastButton?.setAttribute("aria-label", "复制");
+    lastButton = button;
+    button.setAttribute("aria-label", copied ? "已复制" : "复制失败，请重试");
+    feedbackTimer = setTimeout(() => {
+      button.setAttribute("aria-label", "复制");
+      lastButton = null;
+    }, 1500);
+  }, true);
+}
+
+async function flush() {
+  tableLayout?.flush();
+  await mediaTools?.flush();
+  if (composing) {
+    document.activeElement?.blur();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (composing) throw new Error("请先完成输入法选词，再保存文档。");
+  }
+  publish();
+  return snapshot();
+}
+
+function rememberSelection() {
+  const selection = getSelection();
+  imageRange = selection.rangeCount && root.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
+}
+function insertImage(path, alt) {
+  const safePath = path.split("/").map(part => encodeURIComponent(part).replace(/[()']/g, char =>
+    "%" + char.charCodeAt(0).toString(16))).join("/");
+  if (mediaTools?.replacedFile(safePath)) return;
+  const label = alt.replace(/[\\[\]]/g, c => "\\" + c).replace(/[\r\n]/g, " ");
+  editor.focus();
+  if (imageRange && imageRange.startContainer.isConnected) {
+    getSelection().removeAllRanges();
+    getSelection().addRange(imageRange);
+  }
+  imageRange = null;
+  editor.insertMD("![" + label + "](" + safePath + ")");
+  publish();
+}
+
+const pictureButton = {
+  name: "local-image", tip: "插入本地图片",
+  click() { rememberSelection(); post("image"); }
+};
+// The toolbar sits directly below the macOS title bar. Open tips into the document.
+const toolbar = [
+  {name: "outline", tip: "显示或收起文档大纲", tipPosition: "se"}, "|", "bold", "italic", "strike", "|",
+  "list", {name: "ordered-list", hotkey: ""}, "check", "quote", "|",
+  "link", pictureButton, {name: "table", hotkey: ""}, "code", {name:"diagram", tip:"插入流程图"}, "inline-code", "line", "undo", {name: "redo", hotkey: "⇧⌘Z", tipPosition: "sw"}
+].map(item => {
+  if (item === "|") return item;
+  const button = typeof item === "string" ? {name: item} : item;
+  return {tipPosition: "s", ...button, icon: inkIcon(button.name === "outline" ? "sidebar" : button.name)};
+});
+const editor = new Vditor("editor", {
+  cdn, mode: "wysiwyg", lang: "zh_CN", icon: "ant", theme: "classic",
+  outline: {enable: false, position: "left"},
+  height: "100%", cache: {enable: false}, undoDelay: 180,
+  placeholder: "开始写作，或按 ⌘O 打开 Markdown 文件…",
+  toolbar,
+  customWysiwygToolbar(type, panel) {
+    panel.dataset.context = type;
+    if (type === "code-block") panel.querySelector("input")?.setAttribute("disabled", "");
+    for (const command of panel.querySelectorAll('button:is([data-type="up"],[data-type="down"],[data-type="remove"])')) {
+      command.remove();
+    }
+    tableSelection?.controls();
+  },
+  toolbarConfig: {pin: false}, link: {isOpen: false},
+  preview: {maxWidth: 760, markdown, render: {media: {enable: false}},
+    hljs: codeHighlightOptions(),
+    theme: {current: "light", path: cdn + "/dist/css/content-theme"}},
+  input: publish,
+  after() {
+    editor.vditor.lute.SetHeadingID(true);
+    editor.vditor.wysiwyg.element.setAttribute("aria-label", "Markdown 正文");
+    codeLanguagePicker = installCodeLanguages(editor, publish);
+    installCodeHighlighting(editor);
+    installDiagramLayout(editor);
+    installCodeFormatting(editor, publish);
+    window.ink.selectCodeContents = installCodeSelection(editor, publish);
+    installParagraphStyles(editor, publish);
+    installTextColor(editor, publish);
+    const outlineItem = editor.vditor.toolbar.elements.outline;
+    editor.vditor.toolbar.element.prepend(outlineItem);
+    outlineItem.classList.add("outline-control");
+    const brand = document.createElement("span");
+    brand.className = "outline-brand";
+    brand.innerHTML = '<img src="inkui://bundle/Web/icons/lightpage.png" alt="">轻页';
+    outlineItem.append(brand);
+    outlineController = installDocumentOutline(editor);
+    tableSelection = installTableSelection(editor, publish);
+    installTableFormatting(editor, publish, tableSelection);
+    mediaTools = installMediaTools(editor, publish, () => post("image"));
+    tableLayout = installTableLayout(editor, publish);
+    installTableNavigation(editor);
+    editHistory = installEditHistory(editor);
+    slashMenu = installSlashMenu(editor, publish);
+    window.ink.readingPosition = installReadingPosition(editor);
+    window.ink.folds = installReadingTools(editor);
+    window.ink.find = installDocumentFind(editor, publish);
+    post("boot");
+  }
+});
+
+window.ink = {
+  ready: false, snapshot, flush, insertImage, showSavedNotice,
+  setDocumentInfo(name, saved, zoomPercent) {
+    get("document-name").textContent = name;
+    get("document-name").title = name;
+    get("document-state").dataset.state = saved === true ? "saved" : "pending";
+    get("status").textContent = saved === null ? "新文档" : saved ? "已保存" : "未保存";
+    const zoom = get("view-zoom");
+    zoom.querySelector('[data-zoom="zoomReset"]').textContent = zoomPercent + "%";
+    zoom.querySelector('[data-zoom="zoomOut"]').disabled = zoomPercent <= 50;
+    zoom.querySelector('[data-zoom="zoomIn"]').disabled = zoomPercent >= 200;
+  },
+  load(value, position = null, session = 0) {
+    this.ready = false;
+    this.find.reset();
+    this.folds.reset();
+    hideSavedNotice();
+    codeLanguagePicker.close();
+    slashMenu.close();
+    mediaTools.reset();
+    editHistory.reset();
+    tableLayout.reset();
+    tableSelection.reset();
+    original = lastPublished = value;
+    const {wysiwyg, toolbar} = editor.vditor;
+    // setValue replaces the page but retains the previous selection toolbar
+    // and its popover. The new document starts with a fresh editing context.
+    clearTimeout(wysiwyg.hlToolbarTimeoutId);
+    wysiwyg.range = null;
+    wysiwyg.popover.style.display = "none";
+    wysiwyg.popover.replaceChildren();
+    delete wysiwyg.popover.dataset.context;
+    editor.setValue(value, true);
+    toolbar.element.querySelectorAll('.vditor-menu--current:not([data-type="outline"])')
+      .forEach(button => button.classList.remove("vditor-menu--current"));
+    editor.enable(); // Vditor derives Undo/Redo availability from the new stack.
+    baseline = editor.getValue();
+    this.ready = true;
+    outlineController.refresh();
+    if (!value) editor.focus();
+    this.readingPosition.load(position, session);
+    updateCount();
+  },
+  history(action) {
+    tableSelection.reset();
+    editor.vditor.undo[action](editor.vditor);
+    publish();
+  }
+};
+
+get("document-state").querySelector(".status-symbol").innerHTML = inkIcon("tick");
+get("document-location").insertAdjacentHTML("afterbegin", inkIcon("outline"));
+get("view-zoom").querySelector('[data-zoom="zoomIn"]').innerHTML = contextIcon("append");
+get("view-zoom").querySelector('[data-zoom="zoomOut"]').innerHTML = inkIcon("minus");
+get("view-zoom").addEventListener("mousedown", event => event.preventDefault());
+get("view-zoom").addEventListener("click", event => {
+  const control = event.target.closest("button[data-zoom]");
+  if (event.isTrusted && control) post(control.dataset.zoom);
+});
+installCodeCopy(root);
+document.addEventListener("keydown", event => {
+  if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.isTrusted && !event.repeat) post("save");
+  }
+}, true);
+root.addEventListener("input", () => queueMicrotask(publish));
+// Vditor also registers its own shortcuts for its alternate editor panes.
+root.addEventListener("keydown", event => {
+  if (event.metaKey && event.altKey && !event.shiftKey && /^Digit[7-9]$/.test(event.code)) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, true);
+document.addEventListener("compositionstart", () => { composing = true; }, true);
+document.addEventListener("compositionend", () => { composing = false; setTimeout(publish, 0); }, true);
+
+function documentAnchor(body, id) {
+  if (!id) return null;
+  const direct = body.querySelector("#" + CSS.escape(id));
+  if (direct) return direct;
+
+  const headings = [...body.querySelectorAll(":is(h1,h2,h3,h4,h5,h6)[data-block]")];
+  const explicit = heading => heading.dataset.id?.replace(/^#/, "");
+  const named = headings.find(heading => explicit(heading) === id);
+  if (named) return named;
+  // The outline adds "_<block index>" to Lute's ID. The preceding slug still
+  // distinguishes repeated headings ("标题", "标题-", "标题--").
+  const slug = heading => explicit(heading)?.replace(/_/g, "-") ??
+    heading.id.replace(/^wysiwyg-/, "").replace(/_\d+$/, "");
+  const normalized = id.replace(/\s/g, "-");
+  const exact = headings.find(heading => slug(heading) === normalized);
+  if (exact) return exact;
+  const matches = headings.filter(heading => !explicit(heading) && slug(heading).toLowerCase() === normalized.toLowerCase());
+  return matches.length === 1 ? matches[0] : null;
+}
+
+document.addEventListener("click", event => {
+  const body = editor.vditor.wysiwyg.element;
+  if (!body.contains(event.target)) return;
+  const anchor = event.target.closest?.("a[href]");
+  if (!anchor) {
+    const ref = event.target.closest?.('sup[data-type="footnotes-ref"]');
+    if (ref && event.metaKey) {
+      const label = CSS.escape(ref.dataset.footnotesLabel);
+      const definition = body.querySelector('li[data-type="footnotes-li"][data-marker="' + label + '"]');
+      if (definition) {
+        event.preventDefault();
+        event.stopPropagation();
+        window.ink.folds.reveal(definition);
+        definition.scrollIntoView({block: "center"});
+      }
+    }
+    return;
+  }
+  event.preventDefault();
+  if (!event.metaKey) return;
+  event.stopPropagation();
+  const href = anchor.getAttribute("href");
+  if (href.startsWith("#")) {
+    let id = href.slice(1);
+    try { id = decodeURIComponent(id); } catch {}
+    const target = documentAnchor(body, id);
+    if (target) {
+      window.ink.folds.reveal(target);
+      target.scrollIntoView({block: "start"});
+    }
+  } else if (event.isTrusted) {
+    try { post("link", {url: new URL(href, document.URL).href}); } catch {}
+  }
+}, true);

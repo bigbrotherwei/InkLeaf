@@ -1,0 +1,75 @@
+const body = document.querySelector(".vditor-wysiwyg [contenteditable=true]");
+const sel = getSelection();
+const check = (ok, reason) => { if (!ok) throw new Error(reason); };
+const tick = () => new Promise(done => setTimeout(done, 300));
+window.ink.load("前言\n\n# 1.1 **为什么**需要\n\n第三段\n\n结束");
+body.focus();
+const title = body.querySelector("h1");
+const word = title.querySelector("strong").firstChild;
+sel.setBaseAndExtent(word, 3, word, 0);
+title.dispatchEvent(new MouseEvent("click", {bubbles:true}));
+await tick();
+
+const oldBox = document.querySelector('.vditor-panel input[placeholder^="ID"]')?.closest(".vditor-panel");
+check(!oldBox?.getClientRects().length, "框选标题时移动、删除和 ID 浮框仍会自动弹出");
+const picker = document.querySelector('.vditor-toolbar select[aria-label="段落样式"]');
+check(picker?.value === "h1", "工具栏没有显示所选文字的标题级别");
+function choose(style) {
+  picker.dispatchEvent(new MouseEvent("mousedown", {bubbles:true}));
+  picker.focus();
+  picker.value = style;
+  picker.dispatchEvent(new Event("change", {bubbles:true}));
+}
+choose("h2");
+check(body.querySelector("h2 strong")?.textContent === "为什么" && sel.toString() === "为什么",
+  "标题 1 改成标题 2 后选区或加粗丢失");
+check(body.firstElementChild.matches("p") && body.firstElementChild.textContent === "前言",
+  "反向框选标题后，样式菜单改动了首段");
+choose("p");
+check(body.children[1].tagName === "P" && sel.toString() === "为什么", "同一个选区不能继续改回正文");
+sel.setBaseAndExtent(body.children[2].firstChild, 2, body.children[1].firstChild, 1);
+await tick();
+const selected = sel.toString();
+choose("h2");
+check([...body.children].slice(0,4).map(e=>e.tagName).join() === "P,H2,H2,P", "跨段框选没有只修改所选的两段");
+check(sel.toString() === selected, "应用跨段样式后选区内容改变");
+window.ink.history("undo");
+check(body.children[1].tagName === "P" && body.children[2].tagName === "P", "一次撤销没有恢复两段样式");
+window.ink.history("redo");
+check(body.children[1].tagName === "H2" && body.children[2].tagName === "H2", "重做没有恢复两段标题");
+const saved = await window.ink.flush();
+window.ink.load(saved);
+body.focus();
+const heading = body.querySelector("h2");
+sel.setBaseAndExtent(heading.firstChild, 2, heading.firstChild, 2);
+await tick();
+choose("actions");
+await tick();
+const headingPanel = document.querySelector('.vditor-panel[data-context=heading]');
+check(headingPanel?.getClientRects().length > 0 && headingPanel.querySelector('input'), "标题锚点不能按需打开");
+check(!headingPanel.querySelector('button:is([data-type=up],[data-type=down],[data-type=remove])'), "标题仍包含上移、下移、删除按钮");
+heading.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true}));
+choose("h1");
+check(body.querySelector("h1")?.textContent.includes("1.1") && sel.isCollapsed, "只放光标时不能修改当前段落");
+window.ink.load("甲\n\n乙\n\n丙");
+sel.setBaseAndExtent(body.firstElementChild.firstChild, 0, body.lastElementChild.firstChild, 0);
+await tick();
+choose("h3");
+check([...body.children].map(e=>e.tagName).join() === "H3,H3,P", "拖到第三段开头时误改了第三段");
+window.ink.load("- 父项\n  - 子项");
+const item = body.querySelector("li");
+sel.setBaseAndExtent(item.firstChild, 0, item.firstChild, 2);
+await tick();
+choose("h2");
+check(item.querySelector(":scope > h2")?.textContent === "父项" && item.querySelector("li").textContent === "子项",
+  "调整列表项文字时改变了嵌套列表");
+choose("p");
+check(!item.querySelector("h2") && item.textContent === "父项子项", "列表项恢复正文失败");
+window.ink.load("");
+sel.setBaseAndExtent(body, 0, body, 0);
+await tick();
+choose("h2");
+document.execCommand("insertText", false, "新标题");
+check((await window.ink.flush()).includes("## 新标题"), "新建空白文档无法先选标题再打字");
+window.ink.load(saved);
+return true;
