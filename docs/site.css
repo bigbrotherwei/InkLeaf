@@ -51,6 +51,10 @@ h1 {
 }
 .intro { font-size: clamp(15px, 1.35vw, 22px); margin-top: clamp(16px, 2vw, 32px); text-wrap: pretty; }
 .release { margin-top: clamp(23px, 3vw, 49px); }
+.downloads, .release-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.release-meta { gap: 4px 14px; margin-top: 8px; color: var(--quiet); font-size: 13px; }
+.release-history { text-decoration: underline; text-decoration-color: #b8c3d1; text-underline-offset: 3px; }
+.release-history:hover { color: var(--blue-dark); }
 .primary {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   min-height: 37px; padding: 0 15px; border-radius: 8px;
@@ -59,10 +63,10 @@ h1 {
 }
 .primary svg { flex: none; fill: currentColor; }
 .primary:hover { background: var(--blue-dark); }
+.primary.secondary { border: 1px solid #b9cce1; background: white; color: #255780; }
+.primary.secondary:hover { background: #f2f7fc; border-color: #86aacd; }
 .primary:active { transform: translateY(1px); }
-#release-note { margin-top: 8px; font-size: 13px; color: var(--quiet); }
-.requirements { color: var(--quiet); font-size: clamp(12px, 1.03vw, 16px); margin-top: clamp(16px, 1.7vw, 26px); }
-.requirements span { padding-inline: .42em; }
+.requirements { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--quiet); font-size: clamp(12px, 1vw, 14px); margin-top: 10px; }
 .hero-visual {
   aspect-ratio: 1.755; position: relative; overflow: hidden; isolation: isolate;
   display: grid; place-items: center; background: #a6d6e9;
@@ -188,7 +192,7 @@ kbd { padding: 0 .24em; border: 1px solid var(--line); border-radius: 4px; color
   h1 { font-size: clamp(34px, 6.55vw, 46px); letter-spacing: -.042em; line-height: 1.23; }
   .intro { margin-top: 10px; font-size: clamp(14px, 2.8vw, 18px); }
   .release { margin-top: 14px; }
-  #release-note { margin-top: 6px; font-size: 12px; }.requirements { margin-top: 5px; font-size: 12px; }
+  .release-meta { margin-top: 6px; font-size: 12px; }.requirements { margin-top: 5px; font-size: 12px; }
   .hero-visual { border-radius: 6px; }
   .window-link { width: 74%; border-radius: 4px; }
   .feature, .feature:nth-child(even) {

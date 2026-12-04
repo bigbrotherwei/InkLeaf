@@ -29,10 +29,10 @@ sdk_dir=$(./Dependencies/fetch-sparkle.sh)
 
 ## 制作 macOS 正式更新包
 
-以下以 `1.0.1`、构建号 `22` 为例。每次发行应选择大于线上已有版本的构建号，并在构建发行包前提交该版本的源码。
+以下以 `1.0.1`、构建号 `25` 为例。每次发行应选择大于线上已有版本的构建号，并在构建发行包前提交该版本的源码。
 
 ```zsh
-export INKLEAF_VERSION=1.0.1 INKLEAF_BUILD_NUMBER=22
+export INKLEAF_VERSION=1.0.1 INKLEAF_BUILD_NUMBER=25
 export INKLEAF_FEED_URL='https://bigbrotherwei.github.io/InkLeaf/appcast.xml'
 export INKLEAF_OUTPUT_DIR="$PWD/.build/distribution"
 export INKLEAF_SIGN_IDENTITY='Developer ID Application: 此处填写签名身份全名'

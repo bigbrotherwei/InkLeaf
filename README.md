@@ -1,75 +1,69 @@
-# 轻页
+<p align="center"><img src="docs/assets/lightpage.png" width="76" height="76" alt="轻页图标"></p>
 
-轻页是一款可以直接在排版好的正文里阅读和编辑的本地 Markdown 编辑器，支持 Apple 芯片和 Intel，最低系统版本为 macOS 13。可以从源码构建，双击生成的 **轻页.app**，或把文档拖到应用图标上打开。
+<h1 align="center">轻页 · InkLeaf</h1>
+<p align="center">直接在正文里写 Markdown。改一格表格、贴一张照片，或把几行 Mermaid 画成流程图。</p>
 
-[轻页官网](https://bigbrotherwei.github.io/InkLeaf/) · [下载 Mac 版 DMG（1.0，构建 23）](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-23/InkLeaf-1.0-23.dmg) · [版本记录](https://github.com/bigbrotherwei/InkLeaf/releases)
+<p align="center">
+  <a href="https://bigbrotherwei.github.io/InkLeaf/">官网与最新版下载</a> ·
+  <a href="#下载与安装">下载与安装</a> ·
+  <a href="https://github.com/bigbrotherwei/InkLeaf/releases">历史版本</a>
+</p>
 
-打开下载的 DMG，将「轻页」拖到「应用程序」，然后从「应用程序」启动。Apple 芯片与 Intel Mac 使用同一个安装包。
+[![轻页 Mac 实机界面，左侧显示海岸笔记大纲，右侧正在编辑待办和表格](docs/assets/editor.webp)](https://bigbrotherwei.github.io/InkLeaf/#features)
 
-| 操作 | 快捷键 |
-| --- | --- |
-| 新建 / 打开 | ⌘N / ⌘O |
-| 保存 / 另存为 | ⌘S 或 Ctrl+S / ⇧⌘S |
-| 关闭当前文档 | ⌘W |
-| 打开链接 | ⌘ 点击 |
-| 查找 / 查找与替换 | ⌘F / ⌥⌘F |
+## 下载与安装
 
-文档打开后即可阅读，点击文字或单元格即可在原处编辑。正文支持标题、段落、表格、链接、图片、嵌套列表、任务项、引用、代码块、脚注、KaTeX 公式与 Mermaid 图表。首次启动会打开可编辑的使用示例，「帮助」菜单可再次打开。
+| 平台 | 下载 1.0（构建 24） | 第一次打开 |
+| --- | --- | --- |
+| macOS 13 及以上，Apple 芯片和 Intel 通用 | [下载 Mac 版 DMG](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-24/InkLeaf-1.0-24.dmg) | 打开 DMG，把「轻页」拖入「应用程序」，再从访达启动。 |
+| Windows 10 / 11，x64 | [下载 Windows 版 ZIP](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-24/InkLeaf-1.0-24-windows-x64.zip) | 先解压整个文件夹，再双击里面的 `InkLeaf.exe`。 |
 
-正文和代码按窗口的可用宽度自动折行，表格文字按列宽折行。拉宽窗口后，放得下的文字会重新显示在同一行。Markdown 文件和复制的代码都保留原文的换行。
+Windows 版每份文档使用独立窗口，运行时使用 .NET Framework 4.8 和 Microsoft Edge WebView2。如果应用提示缺少组件，可以从 Microsoft 安装。[Windows 使用说明](Windows/使用说明.txt) · [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) · [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)
 
-按 ⌘F 可以搜索正文、表格和代码。按回车或 ⇧回车查看后一处或前一处，按 Esc 返回查找前的阅读位置。按 ⌥⌘F 可以替换当前匹配或一次替换全部匹配，全部替换可一次撤销。
+<details>
+<summary>Mac 第一次提示「Apple 无法验证是否包含恶意软件」，如何打开？</summary>
 
-重新打开同一路径的文件时，轻页会回到上次阅读的段落或表格行。阅读位置保存在本机。点标题左侧的小箭头可折叠该章节，点代码块左侧的小箭头可收起代码。点击 Mermaid 图表可放大查看，支持拖动平移、触控板捏合缩放，按 Esc 返回正文。
+确认安装包来自轻页官网或本仓库的 Releases，且文件完整。先尝试从「应用程序」打开轻页，在提示里点「完成」。再到 **系统设置 → 隐私与安全性**，找到「轻页」，点 **仍要打开**，按提示确认。这项许可只适用于轻页。安装包内的《安装说明.txt》也有完整步骤。[Apple 图文说明](https://support.apple.com/zh-cn/102445)
 
-编辑时，把光标放进段落或拖选文字，然后在工具栏最左侧切换「正文」和「标题 1」到「标题 6」。选区跨越多段时可一起修改。要设置标题的链接目标，在同一菜单里选择「编辑标题锚点…」。
+</details>
 
-在正文输入 `/` 会在光标旁显示快捷插入菜单。输入「图片」「链接」等关键词可以筛选，用 ↑、↓ 选择，按回车插入，按 Esc 保留输入的文字。
+## 用一份笔记试试
 
-选中文字，点工具栏带色线的 A 可设置文字颜色。色板按色系分列，第一排是鲜亮色。可以点色块、输入十六进制色值，或选「默认字色」清除。文字颜色保存在 Markdown 的行内 HTML 中。
+打开一份 `.md`，或新建空白文档。选中一段文字，在左上角把「正文」改为「标题 1」，左侧大纲就会出现这一节。保存时，Mac 按 <kbd>⌘</kbd> + <kbd>S</kbd>，Windows 按 <kbd>Ctrl</kbd> + <kbd>S</kbd>。
 
-在工具栏点表格按钮，可从网格选定行列数，也可以直接输入数字。点表格底边的「+」追加一行，点右边的「+」追加一列。要在中间插入，点行左边或列上方的把手，再选插入位置。可以连续点同一个插入按钮，或直接在新格里输入。选中行、列或整表后，对齐按钮和背景色块会一起出现在选区旁。点「居中」会让所选区域的每个单元格居中。
+### 用表格排本周的工作
 
-鼠标靠近表格左边缘或上边缘时，会出现对应的行或列把手；移到左上角可以选中整张表。选区可直接使用工具栏里的加粗、斜体、删除线、行内代码和文字颜色。看清高亮范围后按 ⌫ 删除，按 Esc 取消选择，按 ⌘Z 或 Ctrl+Z 撤销编辑。编辑单元格时，按 ↑ 或 ↓ 可以在格内逐行移动，越过格内文字的首行或末行时移到同一列的相邻单元格。
+从 Excel 或 Numbers 复制几行任务，点轻页表格的起始格粘贴。按住鼠标从「负责人」栏拖到「截止日」栏，再选一个底色，就能把即将到期的项目一起标出来。单元格内也可以直接选中文字、加粗或换色。[观看表格演示](https://bigbrotherwei.github.io/InkLeaf/#table-heading)
 
-按住行左侧的圆点上下拖动，可连续选中多行。按住列上方的圆点左右拖动，可连续选中多列。松开后，在选区旁的面板点对齐按钮或背景色块，或用顶部工具栏给选区里的文字加粗、换色。也可以点第一个把手，再按住 Shift 点最后一个把手。按住 ⌘ 点把手可逐个增减。
+### 边改步骤，边看流程图
 
-表格背景色默认分蓝、绿、橙三行，每行四格，从左到右由浅到深。点「更多颜色」可展开全部预设或自选颜色，点「清除填色」可恢复白底。单元格底色和单行对齐随 Markdown 表格保存在相邻的 HTML 注释里。
+在空白段落输入 `/流程图` 并按回车。点图表左上角的「编辑代码」，例如把「检查」改成「评审」，预览中的节点会同步变化。宽窗口里，源码和图左右排列。[观看流程图演示](https://bigbrotherwei.github.io/InkLeaf/#flow-heading)
 
-单击单元格可以放置光标。在同一个格子里拖动会选中文字，可以复制或设置字色。按住鼠标继续拖到另一格时，文字高亮会清除，选区随即变为两格之间的矩形。例如从第一行第三列拖到第三行第四列会选中 6 格。可以给这 6 格统一填色、对齐或设置文字格式，按 ⌘C 复制区域，按删除键清空其中的内容。按 Esc 取消选区。
+[![轻页中的 Mermaid 发布流程，编辑器和实时预览并排显示](docs/assets/demos/diagram.webp)](https://bigbrotherwei.github.io/InkLeaf/#flow-heading)
 
-从 Excel 或 Numbers 复制一块数据，再点轻页中的起始单元格按 ⌘V，会按原来的行列分布粘贴；位置不足时自动补行或补列。要调整次序，先通过行或列把手选中要移动的行列，再拖动选区面板中的移动手柄到目标分隔线。粘贴和换序都可以一次撤销。
+### 查一段代码，给笔记配图
 
-拖动两列间的竖线可调整左侧列宽，拖动最右侧竖线可按比例缩放整张表。表格比窗口宽时，可在表内水平滚动。改完单元格后滚到别处，再撤销或重做，画面会停在当前阅读位置。按 Esc 取消正在进行的拖动，按 ⌘Z 撤销已完成的调整。轻页将自定义列宽存在表格后的 HTML 注释中，其他 Markdown 编辑器仍能读取普通表格。
+- **查找** · 在长文档里搜索「缓存策略」，按回车逐处查看，再按 <kbd>Esc</kbd> 回到原阅读位置。[观看查找演示](https://bigbrotherwei.github.io/InkLeaf/#search-heading)
+- **写代码** · 插入代码块，把左上角语言设为 C++。点「复制」可将整段代码带回 IDE，保留缩进和换行。[观看代码演示](https://bigbrotherwei.github.io/InkLeaf/#code-heading)
+- **图文笔记** · 把现场照片拖入正文，拖动右下角调整大小；输入 `/链接` 补上资料的名称和网址。[观看图文演示](https://bigbrotherwei.github.io/InkLeaf/#notes-heading)
 
-点工具栏的「代码块」插入代码，点代码块左上角的语言名可选 C++、C 等语言，也可以输入名称搜索。阅读和输入时都会按所选语言给关键字、字符串和注释着色。选择「纯文本」可关闭高亮。编辑代码时，按 ⌥Return 打开语言菜单，用方向键和回车选择，按 Esc 回到原来的编辑位置。
+更多操作，包括表格换列、章节折叠、文字颜色和查找替换，见 [macOS 使用手册](Documentation/mac-guide.md)。
 
-光标在代码里时，⌘A 或 Ctrl+A 选中当前块的代码，接着按 ⌫ 可以清空并继续输入。语言和代码块都会保留，⌘Z 可恢复刚删除的内容。
+## 本地构建
 
-点工具栏的「插入流程图」或输入 `/流程图` 可插入一张 Mermaid 示例图。图表左上角可选择绘图类型。点击「编辑代码」即可在同一处修改源码并查看实时预览。正文区域够宽时图在右侧，窄窗时图在代码下方。「收起代码」可回到只看图的状态。ECharts 和 WaveDrom 图表使用标准 JSON 配置，键名和字符串需要加双引号。
+**macOS** · 安装 Xcode Command Line Tools，在仓库根目录运行以下命令。
 
-新开文档默认展开左侧大纲。未命名文档也会显示大纲栏，写下第一个标题就会出现第一条目录。点击目录标题可跳转，也可以用 Tab 选中标题、按回车跳转。拖动大纲右边缘可调整栏宽，点工具栏左端的按钮可随时收起或展开。
+```sh
+./build.sh
+./Tests/verify.sh
+```
 
-把图片拖进正文，或按 ⌘V 粘贴截图，图片会直接嵌入 Markdown 文件。工具栏的图片按钮也可以引用磁盘上的文件。已保存的文档使用相对路径，新文档首次保存前插入的图片使用绝对路径。拖动图片右下角可等比例缩放，点击图片可替换文件、修改说明或输入宽度。自定义宽度写为 HTML 的 `<img width="…">`，清空宽度后恢复 Markdown 图片语法。
+构建产物为仓库根目录的 `轻页.app`。Mac 发行版使用系统 WebKit，内置 Sparkle 检查更新。
 
-远程图片需要网络。正文修改可能按编辑器规则重新排版 Markdown 标记。
+**Windows** · 安装 .NET SDK 和 PowerShell 7 后，在仓库根目录运行以下命令。便携版 ZIP 会生成在 `dist` 目录。Windows 用户可从官网或历史版本页下载新版 ZIP。
 
-在访达一次打开多个 Markdown 文件时，每份文档会出现在同一窗口顶部的一排标签里。点击文件名或按 Ctrl+Tab 切换，点 + 新建，点文件名旁的 × 关闭。未保存的文档会询问是否保存。右上角的「查找」会搜索当前标签里的正文。
+```powershell
+pwsh ./Windows/build.ps1 -Version 1.0 -Build 24 -OutputDir dist
+```
 
-底栏显示保存状态、文件名和当前章节。右下角的 − 和 ＋ 可以调整缩放，点百分比可恢复 100%。
-
-应用可读写 UTF-8（含 BOM）及带 BOM 的 UTF-16/32，保存时沿用打开文件的编码和换行风格。
-
-## 构建与验证
-
-应用图标的原始尺寸文件在 `Artwork/LightPage.iconset`。可用 `iconutil -c icns Artwork/LightPage.iconset -o Resources/LightPage.icns` 重新打包。
-
-安装 Apple Command Line Tools，在本目录执行 `./build.sh`。脚本生成包含两种架构的本地签名应用。构建后运行 `./Tests/verify.sh`，以系统 WebKit 验证文档编辑、渲染和保存。
-
-发行包随附离线图表、代码高亮、KaTeX 和数学字体。第三方脚本与样式以 LZFSE 压缩保存，打开文档时按需在内存里解压。构建和测试的编译器模块缓存在脚本退出时清理。
-
-Markdown 渲染和正文编辑使用随应用分发的 [Vditor 4.0.1](https://github.com/Vanessa219/vditor)。发行资源来自同版本的 npm 官方包，许可证见 Vendor/vditor/LICENSE。
-
-## 软件更新
-
-发行构建内置 Sparkle，可在轻页菜单打开「检查更新…」，或勾选自动检查。普通源码构建可以离线完成。正式安装包会随 GitHub Release 提供；发布者的构建、签名、更新清单和官网发布步骤见 [发布指南](RELEASING.md)。
+Markdown 编辑器基于 [Vditor 4.0.1](https://github.com/Vanessa219/vditor)。图表引擎、代码高亮和 KaTeX 字体随应用分发，便于离线编辑；文档引用的远程图片需要联网。[Vditor 许可证](Vendor/vditor/LICENSE) · [构建与发布指南](RELEASING.md)

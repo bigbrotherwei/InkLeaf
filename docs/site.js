@@ -2,8 +2,7 @@
 
 const byId = id => document.getElementById(id);
 
-async function showAvailableRelease() {
-  if (!["http:", "https:"].includes(location.protocol)) return;
+async function signedMacUpdate() {
   const ns = "http://www.andymatuschak.org/xml-namespaces/sparkle";
   try {
     const response = await fetch(new URL("appcast.xml", document.baseURI), {credentials:"omit", cache:"no-cache"});
@@ -23,13 +22,53 @@ async function showAvailableRelease() {
       if (file.getAttribute("url") !== url || (newest && Number(build) <= newest.build)) continue;
       newest = {url, version, build:Number(build)};
     }
-    if (newest) {
-      const link = byId("main-action");
-      link.href = newest.url;
-      byId("release-note").textContent = "正式版 " + newest.version + " · 构建 " + newest.build;
-    }
+    return newest;
   } catch {
-    // Keep the published DMG link when the feed is unavailable.
+    return null;
+  }
+}
+
+async function latestPairedRelease() {
+  const repository = "bigbrotherwei/InkLeaf";
+  const endpoint = "https://api.github.com/repos/" + repository + "/releases?per_page=30";
+  try {
+    const response = await fetch(endpoint, {credentials: "omit"});
+    if (!response.ok) return null;
+    let newest;
+    for (const release of await response.json()) {
+      const match = /^v(\d+(?:\.\d+)*)-(\d+)$/.exec(release.tag_name);
+      if (release.draft || !match || !Array.isArray(release.assets)) continue;
+      const [, version, number] = match, build = Number(number);
+      if (!Number.isSafeInteger(build) || (newest && build <= newest.build)) continue;
+      const base = "https://github.com/" + repository + "/releases/download/" + match[0] + "/InkLeaf-" + version + "-" + number;
+      const mac = base + ".dmg", windows = base + "-windows-x64.zip";
+      const files = new Set(release.assets.filter(asset => asset.state === "uploaded" && asset.size > 0)
+        .map(asset => asset.browser_download_url));
+      if (files.has(mac) && files.has(windows)) newest = {version, build, mac, windows, preview: release.prerelease};
+    }
+    return newest;
+  } catch {
+    return null;
+  }
+}
+
+async function showAvailableRelease() {
+  if (!["http:", "https:"].includes(location.protocol)) return;
+  const mac = byId("main-action"), windows = byId("windows-action"), note = byId("release-note");
+  const fallback = /\/v([\d.]+)-(\d+)\//.exec(mac.pathname);
+  const [pair, signed] = await Promise.all([latestPairedRelease(), signedMacUpdate()]);
+  if (!fallback) return;
+  let version = fallback[1], build = Number(fallback[2]);
+  if (pair && pair.build >= build) {
+    ({version, build} = pair);
+    mac.href = pair.mac;
+    windows.href = pair.windows;
+    note.textContent = (pair.preview ? "测试版 " : "正式版 ") + version + " · 构建 " + build;
+  }
+  // Use the Sparkle archive only when it belongs to the same published pair.
+  if (signed && signed.version === version && signed.build === build) {
+    mac.href = signed.url;
+    note.textContent = "正式版 " + version + " · 构建 " + build;
   }
 }
 

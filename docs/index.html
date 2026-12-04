@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="轻页是一款 macOS 本地 Markdown 编辑器。直接在正文里编辑表格、整理笔记、预览流程图，支持 Apple 芯片与 Intel。">
+  <meta name="description" content="轻页是一款适用于 Mac 和 Windows 的本地 Markdown 编辑器。直接在正文里编辑表格、整理笔记、预览流程图。">
   <title>轻页 · 直接在正文里写 Markdown</title>
   <link rel="icon" type="image/png" href="assets/lightpage.png">
   <link rel="stylesheet" href="site.css">
@@ -25,13 +25,22 @@
         <h1 id="hero-title">直接在正文里<br>写 Markdown。</h1>
         <p class="intro">编辑表格、整理笔记，在同一页预览流程图。</p>
         <div class="release">
-          <a id="main-action" class="primary" href="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-23/InkLeaf-1.0-23.dmg" aria-describedby="release-note">
-            <svg aria-hidden="true" focusable="false" viewBox="0 12 14 17" width="15" height="18"><path d="m13.0729 17.6825a3.61 3.61 0 0 0 -1.7248 3.0365 3.5132 3.5132 0 0 0 2.1379 3.2223 8.394 8.394 0 0 1 -1.0948 2.2618c-.6816.9812-1.3943 1.9623-2.4787 1.9623s-1.3633-.63-2.613-.63c-1.2187 0-1.6525.6507-2.644.6507s-1.6834-.9089-2.4787-2.0243a9.7842 9.7842 0 0 1 -1.6628-5.2776c0-3.0984 2.014-4.7405 3.9969-4.7405 1.0535 0 1.9314.6919 2.5924.6919.63 0 1.6112-.7333 2.8092-.7333a3.7579 3.7579 0 0 1 3.1604 1.5802zm-3.7284-2.8918a3.5615 3.5615 0 0 0 .8469-2.22 1.5353 1.5353 0 0 0 -.031-.32 3.5686 3.5686 0 0 0 -2.3445 1.2084 3.4629 3.4629 0 0 0 -.8779 2.1585 1.419 1.419 0 0 0 .031.2892 1.19 1.19 0 0 0 .2169.0207 3.0935 3.0935 0 0 0 2.1586-1.1368z"/></svg>
-            <span>下载 Mac 版</span>
-          </a>
-          <p id="release-note" role="status">测试版 1.0 · 构建 23</p>
+          <div class="downloads">
+            <a id="main-action" class="primary" href="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-24/InkLeaf-1.0-24.dmg" aria-describedby="mac-requirements">
+              <svg aria-hidden="true" focusable="false" viewBox="0 12 14 17" width="15" height="18"><path d="m13.0729 17.6825a3.61 3.61 0 0 0 -1.7248 3.0365 3.5132 3.5132 0 0 0 2.1379 3.2223 8.394 8.394 0 0 1 -1.0948 2.2618c-.6816.9812-1.3943 1.9623-2.4787 1.9623s-1.3633-.63-2.613-.63c-1.2187 0-1.6525.6507-2.644.6507s-1.6834-.9089-2.4787-2.0243a9.7842 9.7842 0 0 1 -1.6628-5.2776c0-3.0984 2.014-4.7405 3.9969-4.7405 1.0535 0 1.9314.6919 2.5924.6919.63 0 1.6112-.7333 2.8092-.7333a3.7579 3.7579 0 0 1 3.1604 1.5802zm-3.7284-2.8918a3.5615 3.5615 0 0 0 .8469-2.22 1.5353 1.5353 0 0 0 -.031-.32 3.5686 3.5686 0 0 0 -2.3445 1.2084 3.4629 3.4629 0 0 0 -.8779 2.1585 1.419 1.419 0 0 0 .031.2892 1.19 1.19 0 0 0 .2169.0207 3.0935 3.0935 0 0 0 2.1586-1.1368z"/></svg>
+              <span>下载 Mac 版</span>
+            </a>
+            <a id="windows-action" class="primary secondary" href="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-24/InkLeaf-1.0-24-windows-x64.zip" aria-describedby="windows-requirements">
+              <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="15" height="15"><path d="M0 0h7.4v7.4H0zM8.6 0H16v7.4H8.6zM0 8.6h7.4V16H0zM8.6 8.6H16V16H8.6z"/></svg>
+              <span>下载 Windows 版</span>
+            </a>
+          </div>
+          <div class="release-meta">
+            <span id="release-note" role="status">测试版 1.0 · 构建 24</span>
+            <a class="release-history" href="https://github.com/bigbrotherwei/InkLeaf/releases">历史版本下载</a>
+          </div>
         </div>
-        <p class="requirements">macOS 13+ <span aria-hidden="true">·</span> Apple 芯片与 Intel</p>
+        <p class="requirements"><span id="mac-requirements">macOS 13+（Apple 芯片与 Intel）</span><span id="windows-requirements">Windows 10 / 11（x64）</span></p>
       </div>
       <figure class="hero-visual">
         <img class="coast" src="assets/coast.jpg" alt="" fetchpriority="high" width="1672" height="941">
@@ -114,7 +123,7 @@
       <article class="feature" aria-labelledby="search-heading">
         <div class="feature-copy">
           <h2 id="search-heading">在长文档里找到那一段</h2>
-          <p id="search-example">在设计笔记里按 <kbd>⌘F</kbd> 搜索「缓存策略」，就能依次查看两处匹配。正文和代码都能查，读完按 <kbd>Esc</kbd> 回到刚才的位置。</p>
+          <p id="search-example">在设计笔记里搜索「缓存策略」，依次查看两处匹配。Mac 按 <kbd>⌘F</kbd>，Windows 按 <kbd>Ctrl+F</kbd>，正文和代码都能查。读完按 <kbd>Esc</kbd> 回到刚才的位置。</p>
         </div>
         <div class="feature-media">
           <video controls muted playsinline preload="none" loading="lazy" width="960" height="540"
@@ -174,7 +183,7 @@
     <span>轻页 · 本地 Markdown 编辑器</span>
     <nav aria-label="相关链接">
       <a href="https://github.com/bigbrotherwei/InkLeaf">查看源码 <span aria-hidden="true">↗</span></a>
-      <a href="https://github.com/bigbrotherwei/InkLeaf/releases">版本记录 <span aria-hidden="true">↗</span></a>
+      <a href="https://github.com/bigbrotherwei/InkLeaf/releases">历史版本下载 <span aria-hidden="true">↗</span></a>
     </nav>
   </footer>
   <dialog id="viewer" aria-labelledby="viewer-title"><div class="viewer-heading"><strong id="viewer-title">轻页实机界面</strong><button type="button" id="close-viewer" aria-label="关闭截图">关闭 <span aria-hidden="true">×</span></button></div>
