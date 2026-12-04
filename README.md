@@ -2,6 +2,8 @@
 
 轻页是一款可以直接在排版好的正文里阅读和编辑的本地 Markdown 编辑器，支持 Apple 芯片和 Intel，最低系统版本为 macOS 13。可以从源码构建，双击生成的 **轻页.app**，或把文档拖到应用图标上打开。
 
+[轻页官网](https://bigbrotherwei.github.io/InkLeaf/) · [版本记录](https://github.com/bigbrotherwei/InkLeaf/releases)
+
 | 操作 | 快捷键 |
 | --- | --- |
 | 新建 / 打开 | ⌘N / ⌘O |
