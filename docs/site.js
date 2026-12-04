@@ -26,8 +26,6 @@ async function showAvailableRelease() {
     if (newest) {
       const link = byId("main-action");
       link.href = newest.url;
-      link.firstElementChild.textContent = "下载 Mac 版 · ZIP";
-      link.lastElementChild.textContent = "↓";
       byId("release-note").textContent = "正式版 " + newest.version + " · 构建 " + newest.build;
     }
   } catch {
@@ -124,6 +122,112 @@ function installFlowDemo() {
   input.addEventListener("keydown", e => {if (e.key === "Escape") { toggle.click(); toggle.focus(); }});
 }
 
+function installExampleButtons() {
+  for (const button of document.querySelectorAll(".try-action")) {
+    const example = byId(button.getAttribute("aria-controls"));
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      example.hidden = !example.hidden;
+      button.setAttribute("aria-expanded", String(!example.hidden));
+      if (!example.hidden) {
+        const firstControl = example.querySelector('[tabindex="0"], select');
+        firstControl?.focus({preventScroll: true});
+        example.scrollIntoView({block: "nearest"});
+      }
+    });
+  }
+}
+
+function installFilms() {
+  if (!("IntersectionObserver" in window)) return;
+  const videos = [...document.querySelectorAll(".feature-media video")];
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const started = new WeakSet();
+  const visible = new Map();
+  const play = video => video.play().catch(() => {
+    // Browsers may require a user's gesture before starting muted media.
+  });
+
+  function pauseAll() {
+    for (const video of videos) video.pause();
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const video = entry.target;
+      visible.set(video, entry.intersectionRatio);
+      if (!entry.isIntersecting) video.pause();
+    }
+    if (motion.matches || navigator.connection?.saveData || document.hidden ||
+        videos.some(video => !video.paused)) return;
+    const next = videos.filter(video => visible.get(video) >= 0.6 && !started.has(video))
+      .sort((a, b) => visible.get(b) - visible.get(a))[0];
+    if (next) {
+      started.add(next);
+      play(next);
+    }
+  }, {threshold: [0, 0.6, 1]});
+
+  for (const video of videos) {
+    const controls = byId("film-controls").content.firstElementChild.cloneNode(true);
+    const toggle = controls.querySelector(".film-toggle");
+    const label = toggle.querySelector("span");
+    const fill = controls.querySelector(".film-timeline i");
+    const fullscreen = controls.querySelector(".film-fullscreen");
+    const subject = video.getAttribute("aria-label");
+    function updateButton() {
+      toggle.dataset.state = video.ended ? "replay" : video.paused ? "play" : "pause";
+      label.textContent = video.ended ? "重新播放" : video.paused ? "播放演示" : "暂停演示";
+      toggle.setAttribute("aria-label", label.textContent + "：" + subject);
+    }
+    function togglePlayback() {
+      started.add(video);
+      if (video.paused) play(video);
+      else video.pause();
+    }
+    toggle.addEventListener("click", togglePlayback);
+    video.addEventListener("click", () => {
+      if (!video.controls) togglePlayback();
+    });
+    video.addEventListener("play", () => {
+      started.add(video);
+      for (const other of videos) if (other !== video && !other.paused) other.pause();
+      updateButton();
+    });
+    video.addEventListener("pause", updateButton);
+    video.addEventListener("ended", updateButton);
+    video.addEventListener("timeupdate", () => {
+      if (video.duration > 0) fill.style.transform = "scaleX(" + (video.currentTime / video.duration) + ")";
+    });
+    if ((document.fullscreenEnabled && video.requestFullscreen) || video.webkitEnterFullscreen) {
+      fullscreen.hidden = false;
+      fullscreen.setAttribute("aria-label", "全屏观看：" + subject);
+      fullscreen.addEventListener("click", async () => {
+        // On iOS the system player needs metadata to enter native fullscreen.
+        if (!video.readyState) await play(video);
+        try {
+          if (document.fullscreenEnabled && video.requestFullscreen) await video.requestFullscreen();
+          else video.webkitEnterFullscreen();
+        } catch {
+          video.controls = true;
+        }
+      });
+      video.addEventListener("fullscreenchange", () => {
+        video.controls = document.fullscreenElement === video;
+      });
+    }
+    video.addEventListener("error", () => {
+      controls.hidden = true;
+      video.controls = true;
+    }, {once: true});
+    updateButton();
+    video.after(controls);
+    video.controls = false;
+    observer.observe(video);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pauseAll(); });
+  motion.addEventListener("change", () => { if (motion.matches) pauseAll(); });
+}
+
 function installViewer() {
   const dialog = byId("viewer"), picture = byId("full-image");
   if (typeof dialog.showModal !== "function") return;
@@ -149,5 +253,7 @@ function installViewer() {
 }
 installTableDemo();
 installFlowDemo();
+installExampleButtons();
+installFilms();
 installViewer();
 showAvailableRelease();

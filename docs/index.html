@@ -25,7 +25,10 @@
         <h1 id="hero-title">直接在正文里<br>写 Markdown。</h1>
         <p class="intro">编辑表格、整理笔记，在同一页预览流程图。</p>
         <div class="release">
-          <a id="main-action" class="primary" href="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-23/InkLeaf-1.0-23.dmg" aria-describedby="release-note"><span>下载 Mac 版 · DMG</span> <span class="arrow" aria-hidden="true">↓</span></a>
+          <a id="main-action" class="primary" href="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-23/InkLeaf-1.0-23.dmg" aria-describedby="release-note">
+            <svg aria-hidden="true" focusable="false" viewBox="0 12 14 17" width="15" height="18"><path d="m13.0729 17.6825a3.61 3.61 0 0 0 -1.7248 3.0365 3.5132 3.5132 0 0 0 2.1379 3.2223 8.394 8.394 0 0 1 -1.0948 2.2618c-.6816.9812-1.3943 1.9623-2.4787 1.9623s-1.3633-.63-2.613-.63c-1.2187 0-1.6525.6507-2.644.6507s-1.6834-.9089-2.4787-2.0243a9.7842 9.7842 0 0 1 -1.6628-5.2776c0-3.0984 2.014-4.7405 3.9969-4.7405 1.0535 0 1.9314.6919 2.5924.6919.63 0 1.6112-.7333 2.8092-.7333a3.7579 3.7579 0 0 1 3.1604 1.5802zm-3.7284-2.8918a3.5615 3.5615 0 0 0 .8469-2.22 1.5353 1.5353 0 0 0 -.031-.32 3.5686 3.5686 0 0 0 -2.3445 1.2084 3.4629 3.4629 0 0 0 -.8779 2.1585 1.419 1.419 0 0 0 .031.2892 1.19 1.19 0 0 0 .2169.0207 3.0935 3.0935 0 0 0 2.1586-1.1368z"/></svg>
+            <span>下载 Mac 版</span>
+          </a>
           <p id="release-note" role="status">测试版 1.0 · 构建 23</p>
         </div>
         <p class="requirements">macOS 13+ <span aria-hidden="true">·</span> Apple 芯片与 Intel</p>
@@ -37,63 +40,136 @@
     </section>
 
     <section id="features" class="features" aria-label="轻页功能演示">
-      <article class="feature table-feature" aria-labelledby="table-heading">
-        <h2 id="table-heading">直接选中一片表格</h2>
-        <p class="sr-only" id="table-help">拖动或点选单元格可改变选区。键盘使用方向键移动，按住 Shift 扩展选区。</p>
-        <div class="table-frame">
-          <table id="demo-table" role="grid" aria-multiselectable="true" aria-describedby="table-help" aria-label="海岸观察表格，可拖动选择单元格">
-            <colgroup><col class="place"><col class="observation"><col class="record"></colgroup>
-            <thead><tr><th scope="col">观察点</th><th scope="col">看到了什么</th><th scope="col">记录方式</th></tr></thead>
-            <tbody>
-              <tr><td>旧码头</td><td class="selected">系船柱旁聚集的小螃蟹</td><td class="selected">文字记录</td></tr>
-              <tr><td>潮池</td><td class="selected">透明的水里有小鱼游动</td><td class="selected">近景照片</td></tr>
-              <tr><td>白色灯塔</td><td>风从西南方向吹来</td><td>环境录音</td></tr>
-            </tbody>
-          </table>
-          <div class="selection-outline" aria-hidden="true"></div>
+      <article class="feature" aria-labelledby="table-heading">
+        <div class="feature-copy">
+          <h2 id="table-heading">拖选表格，一起填色</h2>
+          <p id="table-example">写周报时，把 Numbers 里的任务、负责人和截止日粘进表格。拖过几格，选一种底色，本周到期的任务就标好了。</p>
+          <div class="feature-actions">
+            <button class="try-action" type="button" hidden aria-expanded="false" aria-controls="try-table">试试拖选单元格<span class="disclosure" aria-hidden="true"></span></button>
+            <a class="detail-link" href="assets/table.webp" data-screenshot="table">查看表格面板</a>
+          </div>
         </div>
-        <p class="sr-only" id="table-status" role="status"></p>
-        <p class="feature-note">写周报时，从 Numbers 复制「任务、负责人、截止日」三列，点起始格按 <kbd>⌘V</kbd> 粘贴。拖选本周到期的几行，就能一起填色。</p>
-        <a class="detail-link" href="assets/table.webp" data-screenshot="table">查看表格操作面板 <span aria-hidden="true">↗</span></a>
-      </article>
-      <article class="feature flow-feature" aria-labelledby="flow-heading">
-        <h2 id="flow-heading">边写边看流程图</h2>
-        <div class="flow-tools">
-          <label class="select-wrap"><span class="sr-only">流程图示例类型</span>
-            <select id="flow-type"><option value="mermaid">Mermaid</option><option value="flowchart">Flowchart.js</option></select>
-            <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 6 5 5 5-5"/></svg>
-          </label>
-          <span class="separator" aria-hidden="true"></span>
-          <button id="edit-flow" type="button" aria-controls="flow-code" aria-expanded="false">编辑代码</button>
+        <div class="feature-media">
+          <video controls muted playsinline preload="none" loading="lazy" width="960" height="540"
+            aria-label="拖过多个单元格，然后给选中的区域填色" aria-describedby="table-example"
+            poster="assets/demos/table.webp" src="assets/demos/table.mp4">
+            <a href="assets/demos/table.mp4">观看演示</a>
+          </video>
         </div>
-        <div id="flow-code" hidden>
-          <label for="flow-source">示例源码</label>
-          <textarea id="flow-source" rows="4" spellcheck="false" aria-describedby="flow-hint"></textarea>
-          <p id="flow-hint">改写三个步骤的名称，图形会随输入更新。</p>
-          <p id="flow-error" role="status"></p>
+        <div class="interactive-example" id="try-table" role="region" aria-label="试试拖选单元格" hidden>
+          <p class="sr-only" id="table-help">拖动或点选单元格可改变选区。键盘使用方向键移动，按住 Shift 扩展选区。</p>
+          <div class="table-frame">
+            <table id="demo-table" role="grid" aria-multiselectable="true" aria-describedby="table-help" aria-label="海岸观察表格，可拖动选择单元格">
+              <colgroup><col class="place"><col class="observation"><col class="record"></colgroup>
+              <thead><tr><th scope="col">观察点</th><th scope="col">看到了什么</th><th scope="col">记录方式</th></tr></thead>
+              <tbody>
+                <tr><td>旧码头</td><td class="selected">系船柱旁聚集的小螃蟹</td><td class="selected">文字记录</td></tr>
+                <tr><td>潮池</td><td class="selected">透明的水里有小鱼游动</td><td class="selected">近景照片</td></tr>
+                <tr><td>白色灯塔</td><td>风从西南方向吹来</td><td>环境录音</td></tr>
+              </tbody>
+            </table>
+            <div class="selection-outline" aria-hidden="true"></div>
+          </div>
+          <p class="sr-only" id="table-status" role="status"></p>
         </div>
-        <div class="flow-preview" aria-label="流程图预览">
-          <ol class="flow-path"><li>草稿</li><li>评审</li><li>发布</li></ol>
+      </article>
+
+      <article class="feature" aria-labelledby="flow-heading">
+        <div class="feature-copy">
+          <h2 id="flow-heading">边改流程，边看图</h2>
+          <p id="flow-example">把「草稿、评审、发布」画成流程图。点「编辑代码」改一个步骤，旁边的预览也会更新。</p>
+          <div class="feature-actions">
+            <button class="try-action" type="button" hidden aria-expanded="false" aria-controls="try-diagram">试着改一个步骤<span class="disclosure" aria-hidden="true"></span></button>
+            <a class="detail-link" href="assets/diagram.webp" data-screenshot="diagram">查看编辑窗口</a>
+          </div>
         </div>
-        <p class="feature-note">给团队写发布流程时，输入 <code>/流程图</code> 插入示例，点「编辑代码」改写各个步骤。图形随输入更新，窄窗下会移到代码下方。</p>
-        <a class="detail-link" href="assets/diagram.webp" data-screenshot="diagram">查看流程图编辑窗口 <span aria-hidden="true">↗</span></a>
+        <div class="feature-media">
+          <video controls muted playsinline preload="none" loading="lazy" width="960" height="540"
+            aria-label="编辑流程图中的步骤并查看预览" aria-describedby="flow-example"
+            poster="assets/demos/diagram.webp" src="assets/demos/diagram.mp4">
+            <a href="assets/demos/diagram.mp4">观看演示</a>
+          </video>
+        </div>
+        <div class="interactive-example" id="try-diagram" role="region" aria-label="试着改一个步骤" hidden>
+          <div class="flow-tools">
+            <label class="select-wrap"><span class="sr-only">流程图示例类型</span>
+              <select id="flow-type"><option value="mermaid">Mermaid</option><option value="flowchart">Flowchart.js</option></select>
+              <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 6 5 5 5-5"/></svg>
+            </label>
+            <span class="separator" aria-hidden="true"></span>
+            <button id="edit-flow" type="button" aria-controls="flow-code" aria-expanded="false">编辑代码</button>
+          </div>
+          <div id="flow-code" hidden>
+            <label for="flow-source">示例源码</label>
+            <textarea id="flow-source" rows="4" spellcheck="false" aria-describedby="flow-hint"></textarea>
+            <p id="flow-hint">改写三个步骤的名称，图形会随输入更新。</p>
+            <p id="flow-error" role="status"></p>
+          </div>
+          <div class="flow-preview" aria-label="流程图预览">
+            <ol class="flow-path"><li>草稿</li><li>评审</li><li>发布</li></ol>
+          </div>
+        </div>
       </article>
-    </section>
-    <section class="workflows" aria-label="更多常用操作">
-      <article>
-        <h2>在长文档中找一段话</h2>
-        <p>翻阅设计笔记时，点大纲里的章节标题即可跳转。只记得函数名时，按 <kbd>⌘F</kbd> 搜索正文和代码，按 <kbd>Esc</kbd> 回到原处。</p>
+
+      <article class="feature" aria-labelledby="search-heading">
+        <div class="feature-copy">
+          <h2 id="search-heading">在长文档里找到那一段</h2>
+          <p id="search-example">在设计笔记里按 <kbd>⌘F</kbd> 搜索「缓存策略」，就能依次查看两处匹配。正文和代码都能查，读完按 <kbd>Esc</kbd> 回到刚才的位置。</p>
+        </div>
+        <div class="feature-media">
+          <video controls muted playsinline preload="none" loading="lazy" width="960" height="540"
+            aria-label="查找文档里的关键词并回到阅读位置" aria-describedby="search-example"
+            poster="assets/demos/search.webp" src="assets/demos/search.mp4">
+            <a href="assets/demos/search.mp4">观看演示</a>
+          </video>
+        </div>
       </article>
-      <article>
-        <h2>整理和复制代码</h2>
-        <p>把示例函数贴进代码块，在左上角选 C++ 即可查看语法高亮。点「复制」把整段带回 IDE，缩进和换行都保留。</p>
+
+      <article class="feature" aria-labelledby="code-heading">
+        <div class="feature-copy">
+          <h2 id="code-heading">让示例代码清楚易读</h2>
+          <p id="code-example">将示例函数贴进代码块，选 C++ 显示语法高亮。点「复制」把整段带回 IDE，缩进和换行都能保留。</p>
+        </div>
+        <div class="feature-media">
+          <video controls muted playsinline preload="none" loading="lazy" width="960" height="540"
+            aria-label="选择 C++ 语言并复制完整代码块" aria-describedby="code-example"
+            poster="assets/demos/code.webp" src="assets/demos/code.mp4">
+            <a href="assets/demos/code.mp4">观看演示</a>
+          </video>
+        </div>
       </article>
-      <article>
-        <h2>给笔记配图、加链接</h2>
-        <p>记会议纪要时，按 <kbd>⌘V</kbd> 贴入白板截图，拖动右下角调整大小。再输入 <code>/链接</code> 并按回车，就能附上原始资料。</p>
+
+      <article class="feature" aria-labelledby="notes-heading">
+        <div class="feature-copy">
+          <h2 id="notes-heading">把图片和链接写进笔记</h2>
+          <p id="notes-example">写海岸踏勘笔记时，把现场照片贴进正文，再用 <code>/链接</code> 附上步道资料。下次翻阅，照片和出处都找得到。</p>
+        </div>
+        <div class="feature-media">
+          <video controls muted playsinline preload="none" loading="lazy" width="960" height="540"
+            aria-label="在笔记里配图并插入资料链接" aria-describedby="notes-example"
+            poster="assets/demos/notes.webp" src="assets/demos/notes.mp4">
+            <a href="assets/demos/notes.mp4">观看演示</a>
+          </video>
+        </div>
       </article>
     </section>
   </main>
+  <template id="film-controls">
+    <div class="film-controls">
+      <button type="button" class="film-toggle">
+        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+          <path data-state="play" fill="currentColor" d="M5.5 3.8a.75.75 0 0 1 1.12-.65l9.4 6.2a.78.78 0 0 1 0 1.3l-9.4 6.2a.75.75 0 0 1-1.12-.65z"/>
+          <path data-state="pause" fill="currentColor" d="M5 4h3.5v12H5zm6.5 0H15v12h-3.5z"/>
+          <path data-state="replay" d="M4 8a6.2 6.2 0 1 1 .4 5M4 3.5V8h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>播放演示</span>
+      </button>
+      <div class="film-timeline" aria-hidden="true"><i></i></div>
+      <button type="button" class="film-fullscreen" aria-label="全屏观看" title="全屏观看" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3.5 7.5v-4h4m5 0h4v4m0 5v4h-4m-5 0h-4v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </template>
   <footer class="site-footer">
     <span>轻页 · 本地 Markdown 编辑器</span>
     <nav aria-label="相关链接">
