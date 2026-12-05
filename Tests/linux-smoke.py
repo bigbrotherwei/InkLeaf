@@ -81,7 +81,39 @@ for label in ("编辑代码", "收起代码"):
     check = diagram_position + "(" + json.dumps(label) + ")"
     wait_for(lambda: evaluate(window, check), "diagram toolbar placement: " + label)
     evaluate(window, "document.querySelector('.diagram-edit-toggle').click(); true")
-wait_for(lambda: evaluate(window, "!!document.querySelector('.language-mermaid > svg')"), "rendered Mermaid SVG")
+try:
+    wait_for(lambda: evaluate(window, "!!document.querySelector('.language-mermaid > svg')"), "rendered Mermaid SVG")
+except AssertionError:
+    probe = Path(__file__).with_name("linux-web-diagnostics.js").read_text()
+    window.web.get_user_content_manager().add_script(WebKit2.UserScript.new(
+        probe, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
+    window.web.get_settings().set_enable_write_console_messages_to_stdout(True)
+    window.web.reload()
+    wait_for(lambda: evaluate(window, "!!window.inkWebDiagnostics && !!window.ink?.ready"), "renderer diagnostic reload")
+    try:
+        wait_for(lambda: evaluate(window, "!!window.inkWebDiagnostics.errors.length || !!window.mermaid"), "Mermaid module", 8)
+    except AssertionError:
+        pass
+    evaluate(window, """(() => {
+      const report = window.inkWebDiagnostics;
+      report.preview = document.querySelector('.vditor-wysiwyg__preview')?.outerHTML.slice(0,2000);
+      report.module = typeof window.mermaid;
+      report.scripts = [...document.scripts].filter(s => /mermaid/.test(s.src)).map(s => s.src);
+      report.features = {clone:typeof window.structuredClone, has:CSS.supports('selector(:has(*))'),
+        container:CSS.supports('container-type','inline-size'), crypto:typeof window.crypto?.randomUUID,
+        random:typeof window.crypto?.getRandomValues, replaceAll:typeof String.prototype.replaceAll};
+      if (report.module === 'object') {
+        Promise.resolve().then(() => window.mermaid.render('mermaidInkTest', 'flowchart LR\\nA --> B')).then(
+          value => {report.direct = 'SVG length ' + value.svg.length},
+          error => {report.direct = String(error) + ' ' + error.stack});
+      } else report.direct = 'module unavailable';
+      return true;
+    })()""")
+    try:
+        wait_for(lambda: evaluate(window, "!!window.inkWebDiagnostics.direct"), "direct Mermaid rendering", 6)
+    finally:
+        print("WebKit diagram diagnostics:", evaluate(window, "window.inkWebDiagnostics"), flush=True)
+    raise
 report = evaluate(window, Path(__file__).with_name("linux-web.js").read_text())
 print("WebKit web QA:", report, flush=True)
 assert not report["failures"], report
