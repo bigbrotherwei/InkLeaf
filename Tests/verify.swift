@@ -189,7 +189,8 @@ enum Verify {
         try await wc.flush()
         try await doc.save(to: file, ofType: "Markdown", for: .saveOperation)
         try reopened.read(from: file, ofType: "Markdown")
-        try check(reopened.text.contains("data:image/png;base64,") && reopened.text.contains("width=\"216\""),
+        try check(reopened.text.contains("data:image/png;base64,") && reopened.text.contains("width=\"120\"") &&
+                  reopened.text.contains("目标段落"),
                   "保存到磁盘后丢失嵌入图片或自定义宽度")
         try await checkHeadingDrag(in: wc.web)
         try await runEditorChecks("paragraph-styles")
