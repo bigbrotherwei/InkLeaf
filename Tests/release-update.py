@@ -85,15 +85,29 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
         env["INKLEAF_UPDATE_PUBLIC_KEY"] = run("/usr/bin/swift", "-e", keygen, keyfile,
             capture_output=True, text=True).stdout.strip()
         previous_feed = None
-        for build in ("101", "102"):
+        notes_dir = work / "ReleaseNotes"
+        notes_dir.mkdir()
+        summaries = {"101": ("功能更新", "支持在表格中拖选多个单元格。"),
+                     "102": ("问题修复", "修复撤销编辑后跳到文档顶部的问题。")}
+        for build, (heading, summary) in summaries.items():
+            (notes_dir / f"v1.9-{build}.md").write_text(f"## {heading}\n- {summary}\n", encoding="utf-8")
             output = work / ("build-" + build)
             env.update(INKLEAF_OUTPUT_DIR=str(output), INKLEAF_BUILD_NUMBER=build)
             run("./build.sh", "--release")
             assets = work / ("assets-" + build)
             params = [ROOT / "Scripts/prepare-release.py", "--repository", REPO, "--app", output / "轻页.app",
-                      "--ed-key-file", keyfile, "--sparkle-bin", sdk / "bin", "--test-build", "--output", assets]
+                      "--ed-key-file", keyfile, "--sparkle-bin", sdk / "bin", "--notes-dir", notes_dir,
+                      "--test-build", "--output", assets]
             run(*params, *(["--previous-appcast", previous_feed] if previous_feed else ["--first-release"]))
             previous_feed = assets / "appcast.xml"
+        entries = ET.parse(previous_feed).findall("./channel/item")
+        if [entry.findtext(NS + "version") for entry in entries] != ["102", "101"]:
+            raise RuntimeError("Missing ZIP release history in merged appcast.")
+        for entry in entries:
+            heading, summary = summaries[entry.findtext(NS + "version")]
+            description = entry.findtext("description", "")
+            if heading not in description or summary not in description or entry.find(NS + "releaseNotesLink") is not None:
+                raise RuntimeError(f"Release notes missing from the ZIP update window: {summary}")
         repeated = subprocess.run([*map(str, params[:-2]), "--output", str(work / "duplicate"),
                                    "--previous-appcast", str(previous_feed)], env=env, capture_output=True, text=True)
         if repeated.returncode == 0 or "must exceed" not in repeated.stderr:

@@ -3,6 +3,7 @@
 set -euo pipefail
 : "${VERSION:?}" "${BUILD_NUMBER:?}" "${GITHUB_SHA:?}" "${GITHUB_REPOSITORY:?}"
 tag="v$VERSION-$BUILD_NUMBER"
+changes=$(python3 Scripts/release_notes.py "$tag")
 mac="InkLeaf-$VERSION-$BUILD_NUMBER.dmg"
 windows="InkLeaf-$VERSION-$BUILD_NUMBER-windows-x64.zip"
 linux="InkLeaf-$VERSION-$BUILD_NUMBER-linux-amd64.deb"
@@ -25,6 +26,10 @@ if [[ -z "$release" ]]; then
   trap 'rm -f "$notes"' EXIT
   cat > "$notes" <<EOF
 轻页 ${VERSION}（构建 ${BUILD_NUMBER}）
+
+$changes
+
+## 首次安装
 
 - macOS 13 及以上：下载 \`$mac\`，打开后按「安装说明.txt」将轻页拖入「应用程序」。
 - Windows x64：下载 \`$windows\`，完整解压后运行 \`InkLeaf.exe\`。

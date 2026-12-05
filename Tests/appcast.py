@@ -32,7 +32,7 @@ def fixture(build, minimum="13.0"):
 
 
 def manual(build, minimum="13.0"):
-    return generator.release_item(*fixture(build, minimum))
+    return generator.release_item(*fixture(build, minimum), notes={"功能更新": ["改进表格编辑体验。"]})
 
 
 def signed(build):
@@ -57,8 +57,10 @@ class AppcastTests(unittest.TestCase):
             plist.write_bytes(plistlib.dumps(info))
             manifest.write_text(json.dumps(release))
             signing.write_text(json.dumps(proof))
+            (base / "v1.0-32.md").write_text("## 功能更新\n\n- 改进表格编辑体验。\n", encoding="utf-8")
             command = [sys.executable, str(scripts / "update-appcast.py"), "--repository", repository,
-                       "--appcast", str(index), "--release-json", str(manifest), "--info-plist", str(plist)]
+                       "--appcast", str(index), "--release-json", str(manifest), "--info-plist", str(plist),
+                       "--notes-dir", str(base)]
             signed_command = [*command, "--signature-file", str(signing)]
 
             def invoke(args, succeeds):
@@ -78,6 +80,14 @@ class AppcastTests(unittest.TestCase):
             for args in ([*signed_command, "--check"], signed_command, command):
                 invoke(args, True)
                 self.assertEqual(index.read_bytes(), original)
+            stale = Appcast(original)
+            description, = elements(stale.items[0], "description")
+            description.firstChild.replaceWholeText("旧版说明")
+            index.write_bytes(stale.xml())
+            invoke([*signed_command, "--check"], False)
+            self.assertEqual(index.read_bytes(), stale.xml())
+            invoke(signed_command, True)
+            self.assertEqual(index.read_bytes(), original)
             for invalid in (None, {}, {**proof, "sha256": None}, {**proof, "length": True},
                             {**proof, "sha256": "cd" * 32}, {**proof, "length": 101},
                             {**proof, "signature": "not base64"}, {**proof, "signature": "YQ=="},
@@ -123,14 +133,45 @@ class AppcastTests(unittest.TestCase):
         self.assertEqual(result.items[-1].toxml(), signed(24).toxml())
         self.assertEqual(result.items[0].toxml(), signed(32).toxml())
 
+    def test_signed_description_refresh_preserves_other_metadata(self):
+        feed = Appcast(empty)
+        older = signed(31)
+        feed.put(older)
+        published = signed(32)
+        published.setAttribute("data-inkleaf", "signed-dmg")
+        feed.put(published)
+        revision = published.cloneNode(True)
+        revision.removeChild(elements(revision, "deltas", SPARKLE)[0])
+        notes, = elements(revision, "description")
+        notes.setAttributeNS(SPARKLE, "sparkle:descriptionFormat", "html")
+        notes.replaceChild(revision.ownerDocument.createCDATASection("<ul><li>新增格式</li></ul>"), notes.firstChild)
+        self.assertTrue(feed.put(revision))
+        current = Appcast(feed.xml()).items[0]
+        self.assertEqual(elements(current, "description")[0].toxml(), notes.toxml())
+        self.assertEqual(elements(current, "deltas", SPARKLE)[0].toxml(), elements(published, "deltas", SPARKLE)[0].toxml())
+        self.assertEqual(elements(current, "enclosure")[0].toxml(), elements(published, "enclosure")[0].toxml())
+        self.assertEqual(feed.items[1].toxml(), older.toxml())
+        self.assertFalse(feed.put(revision))
+
+    def test_manual_refresh_updates_description_format(self):
+        feed = Appcast(empty)
+        notice = manual(30)
+        feed.put(notice)
+        description, = elements(notice, "description")
+        description.setAttributeNS(SPARKLE, "sparkle:descriptionFormat",
+                                   "html" if description.getAttributeNS(SPARKLE, "descriptionFormat") == "plain-text" else "plain-text")
+        self.assertTrue(feed.put(notice))
+        self.assertEqual(elements(feed.items[0], "description")[0].toxml(), description.toxml())
+        self.assertFalse(feed.put(notice))
+
     def test_unpublished_or_mismatched_archive_rejected(self):
         for change in ({"draft": True}, {"tag_name": "v1.0-29"}, {"assets": []}, {"html_url": "https://other.test/"}):
             release, info, repository = fixture(30)
-            self.assertRaises(ValueError, generator.release_item, {**release, **change}, info, repository)
+            self.assertRaises(ValueError, generator.release_item, {**release, **change}, info, repository, notes={"功能更新": ["改进表格。"]})
         for change in ({"browser_download_url": "https://other.test/"}, {"state": "new"}, {"size": 0}):
             release, info, repository = fixture(30)
             release["assets"][0].update(change)
-            self.assertRaises(ValueError, generator.release_item, release, info, repository)
+            self.assertRaises(ValueError, generator.release_item, release, info, repository, notes={"功能更新": ["改进表格。"]})
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ import tempfile
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 from appcast import Appcast, build_of, elements
+from release_notes import NOTES_DIR, notes_html, read_notes
 
 ROOT = Path(__file__).resolve().parents[1]
 SPARKLE_NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
@@ -111,6 +112,7 @@ def prepare(args):
         require(build >= previous and build > signed, f"Build {build} must exceed the last downloadable build ({signed}) and cannot precede build {previous}.")
 
     tag = f"v{version}-{build}"
+    description = notes_html(read_notes(tag, args.notes_dir))
     archive_name = f"InkLeaf-{version}-{build}.zip"
     prefix = f"https://github.com/{repo}/releases/download/{tag}/"
     out = (args.output or ROOT / ".build" / "releases" / tag).resolve()
@@ -122,6 +124,7 @@ def prepare(args):
         archives = stage / "archives"
         archives.mkdir()
         archive = archives / archive_name
+        archive.with_suffix(".html").write_text(description, encoding="utf-8")
         run("/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, archive)
         sdk_bin = args.sparkle_bin
         if sdk_bin is None:
@@ -129,12 +132,14 @@ def prepare(args):
             sdk_bin = Path(sdk) / "bin"
         signer = sdk_bin / "generate_appcast"
         credentials = ["--ed-key-file", args.ed_key_file] if args.ed_key_file else ["--account", args.account]
-        run(signer, *credentials, "--maximum-deltas", "0", "--download-url-prefix", prefix,
+        run(signer, *credentials, "--maximum-deltas", "0", "--embed-release-notes", "--download-url-prefix", prefix,
             "-o", archives / "appcast.xml", archives)
         feed_path = archives / "appcast.xml"
         items = read_items(feed_path)
         require(len(items) == 1 and item_value(items[0], "version") == str(build) and
                 item_value(items[0], "shortVersionString") == version, "Generated feed version differs from the app.")
+        require(items[0].findtext("description", "").strip() == description and
+                items[0].find(SPARKLE_NS + "releaseNotesLink") is None, "Release notes were not embedded in the feed.")
         enclosure = items[0].find("enclosure")
         require(enclosure is not None and enclosure.get("url") == prefix + archive_name and
                 enclosure.get("length") == str(archive.stat().st_size), "Generated enclosure URL or length is incorrect.")
@@ -160,6 +165,7 @@ def main():
     parser.add_argument("--repository", required=True, help="GitHub OWNER/REPOSITORY")
     parser.add_argument("--feed-url", help="Published HTTPS feed URL; defaults to this repository's GitHub Pages.")
     parser.add_argument("--output", type=Path, help="New or empty asset directory; defaults to .build/releases/TAG.")
+    parser.add_argument("--notes-dir", type=Path, default=NOTES_DIR, help="Directory of per-version release notes.")
     parser.add_argument("--sparkle-bin", type=Path, help="Override the official Sparkle tools pinned by this project.")
     auth = parser.add_mutually_exclusive_group()
     auth.add_argument("--ed-key-file", help="Sparkle private key file, or - for stdin.")

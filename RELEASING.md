@@ -4,7 +4,7 @@
 
 ## 发布三个平台的测试版
 
-1. 更新 `Info.plist` 中的 `CFBundleShortVersionString` 和 `CFBundleVersion`。保留版本号时也要递增构建号。提交改动并推送到默认分支。
+1. 更新 `Info.plist` 中的 `CFBundleShortVersionString` 和 `CFBundleVersion`。在 `ReleaseNotes/v版本-构建号.md` 中按 `## 功能更新` 和 `## 问题修复` 分组，用 `- ` 开头的短句说明每项变化，只写有内容的分组。Mac 更新窗口和 GitHub 发布页共用这份说明。提交改动并推送到默认分支。
 2. 打开 GitHub Actions 的 **Build desktop releases**，点 **Run workflow**。保留默认选项可演练三个平台，勾选发布选项会在构建和测试成功后公开测试版。也可以推送形如 `v1.0-32` 的标签触发同一流程。标签内版本号和构建号必须与该次提交一致。
 3. 在 Release 确认 `InkLeaf-1.0-32.dmg`、`InkLeaf-1.0-32-windows-x64.zip` 和 `InkLeaf-1.0-32-linux-amd64.deb` 可以下载，再检查官网的三个下载入口。Windows 用户解压整个 ZIP 后运行 `InkLeaf.exe`，macOS 用户打开 DMG 里的「安装说明.txt」。
 

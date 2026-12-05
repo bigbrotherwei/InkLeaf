@@ -23,7 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify Sparkle feed merging and signed updates
-        run: python3 Tests/appcast.py
+        run: |
+          python3 Tests/appcast.py
+          python3 Tests/release-notes.py
       - id: info
         env:
           WILL_PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
@@ -45,6 +47,9 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"version={version}\nbuild={build}\ntag={tag}", file=out)
           PY
+      - name: Check the release notes before publishing
+        if: github.event_name == 'push' || inputs.publish
+        run: python3 Scripts/release_notes.py "${{ steps.info.outputs.tag }}"
 
   mac:
     needs: version

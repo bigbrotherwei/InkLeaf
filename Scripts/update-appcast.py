@@ -11,6 +11,7 @@ import re
 from xml.dom import minidom
 
 from appcast import Appcast, SPARKLE
+from release_notes import NOTES_DIR, read_notes, set_description
 
 
 def signed_enclosure(doc, asset, proof_path):
@@ -37,7 +38,7 @@ def signed_enclosure(doc, asset, proof_path):
     return enclosure
 
 
-def release_item(release, info, repository, signature_file=None):
+def release_item(release, info, repository, signature_file=None, *, notes=None):
     version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
     minimum = info["LSMinimumSystemVersion"]
     if not re.fullmatch(r"\d+(?:\.\d+){1,2}", version) or not re.fullmatch(r"[1-9][0-9]*", build) or not re.fullmatch(r"\d+(?:\.\d+)*", minimum):
@@ -63,16 +64,16 @@ def release_item(release, info, repository, signature_file=None):
     doc = minidom.Document()
     item = doc.createElement("item")
     item.setAttribute("data-inkleaf", "signed-dmg" if signature_file else "manual-download")
-    description = ("点击安装更新，轻页会下载新版本并在原位置更新。"
-                   if signature_file else "打开下载链接获取此版本的 Mac 安装包，然后将轻页拖入「应用程序」。")
     for key, value in (("title", f"轻页 {version}（构建 {build}）"), ("sparkle:version", build),
                        ("sparkle:shortVersionString", version), ("sparkle:minimumSystemVersion", minimum),
                        ("pubDate", format_datetime(date.astimezone(datetime.timezone.utc), usegmt=True)),
-                       ("description", description), ("link", download)):
+                       ("link", download)):
         item.appendChild(doc.createTextNode("\n      "))
         node = doc.createElementNS(SPARKLE, key) if key.startswith("sparkle:") else doc.createElement(key)
         node.appendChild(doc.createTextNode(value))
         item.appendChild(node)
+    item.appendChild(doc.createTextNode("\n      "))
+    set_description(item, read_notes(tag) if notes is None else notes)
     if signature_file:
         item.appendChild(doc.createTextNode("\n      "))
         item.appendChild(signed_enclosure(doc, asset, signature_file))
@@ -84,13 +85,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--release-json", required=True, type=Path)
+    parser.add_argument("--notes-dir", type=Path, default=NOTES_DIR)
     parser.add_argument("--signature-file", type=Path, help="JSON proof for the signed DMG with signature, length, sha256")
     parser.add_argument("--info-plist", type=Path, default=Path("Info.plist"))
     parser.add_argument("--appcast", required=True, type=Path)
     parser.add_argument("--check", action="store_true", help="Verify the item in an existing feed without writing it")
     args = parser.parse_args()
-    item = release_item(json.loads(args.release_json.read_bytes()), plistlib.loads(args.info_plist.read_bytes()),
-                        args.repository, args.signature_file)
+    release = json.loads(args.release_json.read_bytes())
+    item = release_item(release, plistlib.loads(args.info_plist.read_bytes()), args.repository, args.signature_file,
+                        notes=read_notes(release["tag_name"], args.notes_dir))
     feed = Appcast(args.appcast.read_bytes())
     if feed.put(item):
         if args.check:

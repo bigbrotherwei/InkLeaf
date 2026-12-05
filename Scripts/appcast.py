@@ -27,6 +27,23 @@ def build_of(item):
     return int(build)
 
 
+def refresh_description(existing, incoming):
+    current = elements(existing, "description")
+    desired = elements(incoming, "description")
+    if not desired:
+        return False
+    if len(desired) != 1 or len(current) > 1:
+        raise ValueError("Expected one release description per update")
+    if current and current[0].toxml() == desired[0].toxml():
+        return False
+    replacement = existing.ownerDocument.importNode(desired[0], deep=True)
+    if current:
+        existing.replaceChild(replacement, current[0])
+    else:
+        existing.appendChild(replacement)
+    return True
+
+
 class Appcast:
     def __init__(self, raw):
         self.document = minidom.parseString(raw)
@@ -58,7 +75,7 @@ class Appcast:
                     and dict(archives[0].attributes.items()) == dict(old_archives[0].attributes.items())
                     and all(field(item, key, ns) == field(same[0], key, ns) for key, ns in
                             (("link", None), ("minimumSystemVersion", SPARKLE), ("shortVersionString", SPARKLE)))):
-                return False
+                return refresh_description(same[0], item)
             raise ValueError("A different downloadable update already exists for this build")
         # A late-finishing release cannot replace a more recent notice for the same
         # macOS floor. Different minimum versions remain useful to older machines.
@@ -75,7 +92,7 @@ class Appcast:
         if same:
             if not elements(item, "enclosure") and all(field(same[0], name, namespace) == field(item, name, namespace)
                     for name, namespace in (("link", None), ("shortVersionString", SPARKLE), ("minimumSystemVersion", SPARKLE))):
-                return False
+                return refresh_description(same[0], item)
             self.channel.replaceChild(entry, same[0])
         else:
             before = next((old for old in self.items if build_of(old) < build_of(entry)), None)
