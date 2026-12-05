@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -45,6 +46,8 @@ namespace InkLeaf.Windows {
             Add(edit,"重做","Ctrl+Y",() => Run(() => Script("window.ink.history('redo')")));
             Add(edit,"查找…","Ctrl+F",() => Run(() => Script("window.ink.find.open(false)")));
             Add(edit,"替换…","Ctrl+H",() => Run(() => Script("window.ink.find.open(true)")));
+            edit.DropDownItems.Add(new ToolStripSeparator());
+            Add(edit,"设置…","Ctrl+,",() => Run(() => Script("window.ink?.settings?.open()")));
             var help = new ToolStripMenuItem("帮助(&H)");
             Add(help,"打开使用指南","",() => {
                 open(null,File.ReadAllText(Path.Combine(resources.Assets,"Windows","快速上手.md")));
@@ -137,6 +140,20 @@ namespace InkLeaf.Windows {
                         if (before!=(current!=file.Saved)) UpdateInfo();
                     }
                     break;
+                case "settingsGet": await RefreshSettings(); break;
+                case "settingsSave":
+                    if (data.TryGetValue("value", out var prefs) && prefs is Dictionary<string,object>) {
+                        string serialized=json.Serialize(prefs);
+                        if (serialized.Length > 1024) break;
+                        using (var key=Registry.CurrentUser.CreateSubKey(@"Software\InkLeaf")) {
+                            key.SetValue("EditorPreferences",serialized,RegistryValueKind.String);
+                        }
+                        foreach (var window in Application.OpenForms.OfType<EditorWindow>().ToArray()) {
+                            if (window.booted && !window.IsDisposed) await window.RefreshSettings();
+                        }
+                    }
+                    break;
+                case "settingsCheckUpdates": External(new Uri("https://github.com/bigbrotherwei/InkLeaf/releases")); break;
                 case "new": open(null,null); break;
                 case "open": OpenDialog(); break;
                 case "close": Close(); break;
@@ -155,6 +172,19 @@ namespace InkLeaf.Windows {
                     var factor=view.ZoomFactor;
                     view.ZoomFactor=Equals(kind,"zoomReset") ? 1 : Math.Max(.5,Math.Min(2,Math.Round(factor + (Equals(kind,"zoomIn")?.1:-.1),1)));
                     UpdateInfo(); break;
+            }
+        }
+        private async Task RefreshSettings() {
+            using (var key=Registry.CurrentUser.OpenSubKey(@"Software\InkLeaf")) {
+                string stored=key?.GetValue("EditorPreferences") as string;
+                var prefs=new Dictionary<string,object>();
+                if (!String.IsNullOrEmpty(stored) && stored.Length <= 1024) {
+                    try { prefs=json.Deserialize<Dictionary<string,object>>(stored) ?? prefs; }
+                    catch (ArgumentException) { /* An invalid preference falls back to the editor defaults. */ }
+                    catch (InvalidOperationException) { }
+                }
+                var host=new {version=Application.ProductVersion.Split('+')[0],updates="releases"};
+                await Script("window.ink?.settings?.apply("+json.Serialize(prefs)+","+json.Serialize(host)+")");
             }
         }
         private static void External(Uri url) {

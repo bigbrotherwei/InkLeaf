@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=InkLeaf
+Name[zh_CN]=轻页
+Comment=Read and edit Markdown documents
+Comment[zh_CN]=阅读和编辑 Markdown 文档
+Exec=inkleaf %F
+Icon=inkleaf
+Terminal=false
+Categories=Office;TextEditor;
+MimeType=text/markdown;text/x-markdown;
+StartupNotify=true

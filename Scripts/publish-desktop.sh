@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Called after macOS and Windows have independently tested their downloadable packages.
+# Called after all three desktop platforms have independently tested their downloadable packages.
 set -euo pipefail
 : "${VERSION:?}" "${BUILD_NUMBER:?}" "${GITHUB_SHA:?}" "${GITHUB_REPOSITORY:?}"
 tag="v$VERSION-$BUILD_NUMBER"
 mac="InkLeaf-$VERSION-$BUILD_NUMBER.dmg"
 windows="InkLeaf-$VERSION-$BUILD_NUMBER-windows-x64.zip"
+linux="InkLeaf-$VERSION-$BUILD_NUMBER-linux-amd64.deb"
+assets=("$mac" "$windows" "$linux")
 marker="<!-- inkleaf-desktop:$GITHUB_SHA -->"
-for name in "$mac" "$windows"; do test -s "dist/$name"; done
+for name in "${assets[@]}"; do test -s "dist/$name"; done
 
 # A manual run on main may precede the tag. Never attach this commit's build to a different tag.
 refs=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
@@ -26,6 +28,7 @@ if [[ -z "$release" ]]; then
 
 - macOS 13 及以上：下载 \`$mac\`，打开后按「安装说明.txt」将轻页拖入「应用程序」。
 - Windows x64：下载 \`$windows\`，完整解压后运行 \`InkLeaf.exe\`。
+- Ubuntu 24.04（x86_64）：下载 \`$linux\`，在下载目录运行 \`sudo apt install ./$linux\`，然后从应用菜单打开轻页。
 
 $marker
 EOF
@@ -38,7 +41,7 @@ if ! jq -e --arg marker "$marker" '.draft and (.body | contains($marker))' <<<"$
   exit 1
 fi
 id=$(jq -r .id <<<"$release")
-for name in "$mac" "$windows"; do
+for name in "${assets[@]}"; do
   if ! jq -e --arg name "$name" '.assets[] | select(.name == $name)' <<<"$release" >/dev/null; then
     curl --fail-with-body --silent --show-error --output /dev/null \
       --header "Authorization: Bearer $GH_TOKEN" --header 'Content-Type: application/octet-stream' \
@@ -48,8 +51,8 @@ done
 
 # Retries can encounter a new local build with different bytes. Preserve the old draft for review.
 release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id")
-jq -e '.draft and (.assets | length == 2)' <<<"$release" >/dev/null
-for name in "$mac" "$windows"; do
+jq -e '.draft and (.assets | length == 3)' <<<"$release" >/dev/null
+for name in "${assets[@]}"; do
   hash=$(sha256sum "dist/$name" | cut -d' ' -f1)
   jq -e --arg n "$name" --arg d "sha256:$hash" \
     '.assets[] | select(.name == $n and .state == "uploaded" and .digest == $d)' <<<"$release" >/dev/null

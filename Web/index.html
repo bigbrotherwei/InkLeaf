@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="inkui://bundle/Web/slash-menu.css">
   <link rel="stylesheet" href="inkui://bundle/Web/document-find.css">
   <link rel="stylesheet" href="inkui://bundle/Web/reading-tools.css">
+  <link rel="stylesheet" href="inkui://bundle/Web/settings.css">
   <title>轻页</title>
 </head>
 <body>
@@ -69,7 +70,42 @@
     </form>
   </dialog>
   <div id="slash-menu" role="listbox" aria-label="快捷插入" hidden></div>
+  <dialog id="app-settings" aria-labelledby="settings-title">
+    <header class="settings-header"><h2 id="settings-title">轻页设置</h2><button type="button" data-settings-close aria-label="关闭设置" title="关闭设置">×</button></header>
+    <div role="tablist" class="settings-tabs" aria-label="设置分类">
+      <button type="button" id="settings-tab-general" data-settings-tab="general" role="tab" aria-selected="true" aria-controls="settings-general">通用</button>
+      <button type="button" id="settings-tab-shortcuts" data-settings-tab="shortcuts" role="tab" aria-selected="false" tabindex="-1" aria-controls="settings-shortcuts">快捷键</button>
+      <button type="button" id="settings-tab-updates" data-settings-tab="updates" role="tab" aria-selected="false" tabindex="-1" aria-controls="settings-updates">软件更新</button>
+    </div>
+    <section id="settings-general" role="tabpanel" aria-labelledby="settings-tab-general" class="settings-content">
+      <h3>正文排版</h3>
+      <div class="settings-group">
+        <label>正文字体<select id="setting-font-family" data-preference-control disabled><option value="reading">轻页阅读字体</option><option value="system">系统字体</option><option value="mono">等宽字体</option></select></label>
+        <label>字号<select id="setting-font-size" data-preference-control disabled><option value="13">13 px</option><option value="14">14 px</option><option value="15">15 px</option><option value="16">16 px</option><option value="17">17 px</option><option value="18">18 px</option><option value="20">20 px</option><option value="22">22 px</option><option value="24">24 px</option></select></label>
+        <label>行距<select id="setting-line-height" data-preference-control disabled><option value="1.3">紧凑 · 1.3</option><option value="1.48">标准 · 1.48</option><option value="1.65">舒展 · 1.65</option><option value="1.85">宽松 · 1.85</option><option value="2">双倍 · 2.0</option></select></label>
+      </div>
+      <div class="settings-preview">阅读与写作<br>文字随窗口自然换行，Markdown 保留原有排版。</div>
+      <button type="button" class="settings-reset" data-reset-layout data-preference-control disabled>恢复默认排版</button>
+    </section>
+    <section id="settings-shortcuts" role="tabpanel" aria-labelledby="settings-tab-shortcuts" class="settings-content" hidden>
+      <p id="setting-shortcut-hint" role="status" aria-live="polite">点击要更改的按键，按下新的快捷键。</p>
+      <div class="settings-group">
+        <div><span id="label-outline-key">展开或收起大纲</span><button type="button" data-shortcut="outlineKey" aria-describedby="label-outline-key" data-preference-control disabled>F6</button></div>
+        <div><span id="label-find-key">打开文内查找</span><button type="button" data-shortcut="findKey" aria-describedby="label-find-key" data-preference-control disabled>F7</button></div>
+      </div>
+      <button type="button" class="settings-reset" data-reset-keys data-preference-control disabled>恢复默认快捷键</button>
+    </section>
+    <section id="settings-updates" role="tabpanel" aria-labelledby="settings-tab-updates" class="settings-content" hidden>
+      <div class="settings-app"><img src="inkui://bundle/Web/icons/lightpage.png" width="44" height="44" alt=""><div><h3>轻页</h3><span id="settings-version"></span></div></div>
+      <p id="settings-update-description"></p>
+      <button type="button" id="settings-check" data-preference-control disabled>查看最新版本</button>
+    </section>
+  </dialog>
   <footer aria-label="文档状态">
+    <button type="button" id="open-settings" title="打开轻页设置" aria-haspopup="dialog" aria-controls="app-settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.7 3 .6-1h3.4l.6 1 .4 1.8 1.4.8 1.8-.5 1.2.3 1.7 2.9-.3 1.2-1.4 1.3v1.7l1.4 1.3.3 1.2-1.7 2.9-1.2.3-1.8-.5-1.4.8-.4 1.8-.6 1h-3.4l-.6-1-.4-1.8-1.4-.8-1.8.5-1.2-.3-1.7-2.9.3-1.2 1.4-1.3v-1.7L3.5 9.5l-.3-1.2 1.7-2.9 1.2-.3 1.8.5 1.4-.8Z"/><circle cx="12" cy="11.7" r="3.2"/></svg>
+      设置
+    </button>
     <span id="document-state"><span class="status-symbol" aria-hidden="true"></span><span id="status">正在打开…</span></span>
     <span id="document-location"><span id="document-name"></span><span id="current-section"></span></span>
     <span id="count"></span>
@@ -110,6 +146,7 @@
   <script src="inkui://bundle/Web/slash-menu.js"></script>
   <script src="inkui://bundle/Web/document-find.js"></script>
   <script src="inkui://bundle/Web/reading-tools.js"></script>
+  <script src="inkui://bundle/Web/settings.js"></script>
   <script src="inkui://bundle/Web/editor.js"></script>
 </body>
 </html>

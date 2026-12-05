@@ -426,6 +426,9 @@ async function dragSelectionChecks() {
     }
     const menu = document.querySelector('.table-axis-menu');
     await until(() => menu.getClientRects().length && same(highlight(), expected), '松开把手后多选丢失');
+    const box = menu.getBoundingClientRect(), [x,y] = to(end);
+    const gap = Math.hypot(Math.max(0, box.left-x, x-box.right), Math.max(0, box.top-y, y-box.bottom));
+    check(gap > 0 && gap <= 14, axis + ' 拖选操作面板距离松手位置 ' + gap + 'px');
     let fill;
     if (isRow) {
       const swatch = [...menu.querySelectorAll('[data-color^="#"]')].find(item => item.getClientRects().length);

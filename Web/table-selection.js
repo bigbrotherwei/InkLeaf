@@ -193,8 +193,9 @@ function installTableSelection(editor, publish) {
     if (indexes.size && !indexes.has(index)) cell = cellAt(cell, axis, [...indexes].pop());
     applySelection({cell, axis, anchor, indexes});
   }
-  function applySelection(scope) {
+  function applySelection(scope, release) {
     const {cell, indexes} = scope;
+    if (release) scope.menuAnchor = captureMenuAnchor(cell, release);
     const caret = caretIn(cell);
     clear();
     focusAt(cell, caret);
@@ -391,6 +392,20 @@ function installTableSelection(editor, publish) {
   }
 
   const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+  function captureMenuAnchor(cell, release) {
+    const table = cell.closest("table"), grid = table.getBoundingClientRect(), area = body.parentElement.getBoundingClientRect();
+    const x = clamp(release.clientX, Math.max(area.left,grid.left-16), Math.min(area.right,grid.right+16)-1);
+    const y = clamp(release.clientY, Math.max(area.top,grid.top-17), Math.min(area.bottom,grid.bottom+19)-1);
+    // Axis handles can finish over a different column/row from the one where
+    // the gesture began. Attach the point to the cell actually underneath.
+    const hit = document.elementFromPoint(
+      clamp(x, Math.max(grid.left, area.left)+1, Math.min(grid.right, area.right)-1),
+      clamp(y, Math.max(grid.top, area.top)+1, Math.min(grid.bottom, area.bottom)-1)
+    )?.closest("td,th");
+    const target = hit?.closest("table") === table ? hit : cell;
+    const box = target.getBoundingClientRect();
+    return {cell:target, u:(x-box.left)/box.width, v:(y-box.top)/box.height};
+  }
   function place(el, x, y) {
     el.style.left = Math.round(x) + "px";
     el.style.top = Math.round(y) + "px";
@@ -464,23 +479,31 @@ function installTableSelection(editor, publish) {
   function placeMenu(cell, scope, grid, area) {
     const axis = scope.axis;
     const box = cell.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight, gap = 4;
-    if (axis === "rect") {
-      const table = cell.closest("table");
-      const first = table.rows[scope.firstRow].cells[scope.firstCol].getBoundingClientRect();
-      const last = table.rows[scope.lastRow].cells[scope.lastCol].getBoundingClientRect();
-      const l = Math.max(first.left, grid.left, area.left), r = Math.min(last.right, grid.right, area.right);
-      const t = Math.max(first.top, area.top), b = Math.min(last.bottom, area.bottom);
-      let best, overlap = Infinity;
-      const positions = [];
-      if (grid.bottom - b < 56 && grid.bottom + gap + h <= area.bottom) positions.push([r-w,grid.bottom+gap]);
-      positions.push([r-w,b+gap], [r-w,t-h-gap], [r+gap,t], [l-w-gap,t]);
-      for (const [x,y] of positions) {
-        const left = clamp(x,area.left+gap,area.right-w-gap), top = clamp(y,area.top+gap,area.bottom-h-gap);
-        const covered = Math.max(0,Math.min(r,left+w)-Math.max(l,left)) * Math.max(0,Math.min(b,top+h)-Math.max(t,top));
-        if (covered < overlap) { best = [left,top]; overlap = covered; }
-        if (!covered) break;
+    if (scope.menuAnchor?.cell.isConnected) {
+      const pin = scope.menuAnchor, hit = pin.cell.getBoundingClientRect();
+      const x = hit.left + pin.u*hit.width, y = hit.top + pin.v*hit.height;
+      if (x < Math.max(area.left, grid.left-16) || x > Math.min(area.right, grid.right+16) ||
+          y < Math.max(area.top, grid.top-17) || y > Math.min(area.bottom, grid.bottom+19)) {
+        menu.hidden = true;
+        return;
       }
-      place(menu,...best);
+      const margin = 8;
+      const maxX = area.right - w - gap, maxY = area.bottom - h - gap;
+      const below = y + margin, above = y - margin - h;
+      let left = x - 16, top = below;
+      if (below > maxY && above >= area.top + gap) top = above;
+      else if (below > maxY && (x-w-margin >= area.left+gap || x+margin <= maxX)) {
+        left = x - area.left > area.right - x ? x - w - margin : x + margin;
+        top = y - h/2;
+      } else if (below > maxY) {
+        // At minimum window size keep every action reachable by scrolling
+        // the panel on the roomier side of the release point.
+        const roomBelow = area.bottom-gap-below, roomAbove = y-margin-area.top-gap;
+        menu.style.maxHeight = Math.max(1, roomBelow, roomAbove) + "px";
+        place(menu, clamp(left, area.left+gap, maxX), roomBelow >= roomAbove ? below : y-margin-menu.offsetHeight);
+        return;
+      }
+      place(menu, clamp(left, area.left+gap, maxX), clamp(top, area.top+gap, maxY));
       return;
     }
     const cellLeft = Math.max(box.left, grid.left, area.left);
@@ -608,12 +631,12 @@ function installTableSelection(editor, publish) {
         updateSelectionStyle(dragPreview);
         draw();
       },
-      onEnd(cancelled) {
+      onEnd(cancelled, release) {
         const scope = dragPreview;
         dragPreview = null;
         if (!cancelled && scope?.cell.isConnected) {
           hover = scope.cell;
-          applySelection(scope);
+          applySelection(scope, release);
         } else {
           if (selection?.cell.isConnected) updateSelectionStyle(selection);
           else {
@@ -631,10 +654,10 @@ function installTableSelection(editor, publish) {
       updateSelectionStyle(scope);
       draw();
     },
-    finish(cancelled, start) {
+    finish(cancelled, start, release) {
       const scope = dragPreview;
       dragPreview = null;
-      if (scope?.cell.isConnected && !cancelled) { hover = scope.cell; applySelection(scope); }
+      if (scope?.cell.isConnected && !cancelled) { hover = scope.cell; applySelection(scope, release); }
       else {
         paint.textContent = "";
         delete panel.dataset.tableAxisSelected;
@@ -836,6 +859,7 @@ function installTableSelection(editor, publish) {
   }
   document.addEventListener("scroll", viewportChanged, true);
   window.addEventListener("resize", viewportChanged);
+  new ResizeObserver(viewportChanged).observe(body.parentElement);
   chrome.hidden = true;
   return {controls: () => queueMicrotask(draw), reset, cells, focus};
 }

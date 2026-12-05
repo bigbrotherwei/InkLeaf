@@ -1,4 +1,4 @@
-name: Build macOS and Windows
+name: Build desktop releases
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: '将两个验证通过的下载包发布到同一个测试版 Release'
+        description: '将三个验证通过的下载包发布到同一个测试版 Release'
         type: boolean
         default: false
 
@@ -112,9 +112,32 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD_NUMBER: ${{ needs.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Debian package and install its runtime dependencies
+        run: |
+          python3 Linux/build.py --version "$VERSION" --build "$BUILD_NUMBER" --output dist
+          sudo apt-get update
+          sudo apt-get install -y "./dist/InkLeaf-$VERSION-$BUILD_NUMBER-linux-amd64.deb" xvfb xauth xdotool dbus-x11
+      - name: Open, edit, save and reopen a document in the installed GTK app
+        run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ needs.version.outputs.tag }}
+          path: dist/*-linux-amd64.deb
+          if-no-files-found: error
+          compression-level: 0
+
   publish:
     if: github.event_name == 'push' || inputs.publish
-    needs: [version, mac, windows]
+    needs: [version, mac, windows, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -129,7 +152,7 @@ jobs:
           pattern: '*-${{ needs.version.outputs.tag }}'
           path: dist
           merge-multiple: true
-      - name: Stage and verify both assets, then publish
+      - name: Stage and verify all three assets, then publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}

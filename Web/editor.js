@@ -205,7 +205,9 @@ const editor = new Vditor("editor", {
     window.ink.readingPosition = installReadingPosition(editor);
     window.ink.folds = installReadingTools(editor);
     window.ink.find = installDocumentFind(editor, publish);
+    window.ink.settings = installSettings(post, () => outlineItem.querySelector("button").click(), () => window.ink.find.open(false));
     post("boot");
+    post("settingsGet");
   }
 });
 
@@ -311,7 +313,7 @@ document.addEventListener("click", event => {
   const body = editor.vditor.wysiwyg.element;
   if (!body.contains(event.target)) return;
   const anchor = event.target.closest?.("a[href]");
-  const followLink = window.chrome?.webview ? event.ctrlKey : event.metaKey;
+  const followLink = /Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
   if (!anchor) {
     const ref = event.target.closest?.('sup[data-type="footnotes-ref"]');
     if (ref && followLink) {

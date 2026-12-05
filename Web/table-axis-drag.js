@@ -77,14 +77,14 @@ function installTableAxisDrag(grip, axis, body, {onStart, onRange, onPosition, o
 
   function finish(cancelled) {
     if (!drag) return;
-    const {pointerId, active} = drag;
+    const {pointerId, active, event} = drag;
     drag = null;
     if (usesTimer) clearTimeout(frame);
     else cancelAnimationFrame(frame);
     frame = 0;
     if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
     suppressClick = active || cancelled;
-    if (active) onEnd(cancelled);
+    if (active) onEnd(cancelled, event);
   }
 
   grip.addEventListener("pointerdown", event => {

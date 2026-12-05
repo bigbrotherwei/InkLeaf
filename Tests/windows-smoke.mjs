@@ -113,7 +113,19 @@ try {
   await writeFile(documentPath, source);
   await writeFile(path.join(work, 'sample.png'), Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGPccuIOAwMDEwMYAAAcIgJc9antpQAAAABJRU5ErkJggg==', 'base64'));
+  let originalSize, changedSize;
   await launchAndCheck(1, async (send, evaluate) => {
+    await evaluate("document.querySelector('#open-settings').click()");
+    assert(await evaluate("document.querySelector('#app-settings').open"), 'Settings did not open from the footer');
+    await until('Settings did not load', () => evaluate("!document.querySelector('#setting-font-size').disabled"));
+    originalSize = await evaluate("document.querySelector('#setting-font-size').value");
+    changedSize = originalSize === '18' ? '16' : '18';
+    await evaluate(`(() => {
+      const field = document.querySelector('#setting-font-size');
+      field.value = ${JSON.stringify(changedSize)};
+      field.dispatchEvent(new Event('change', {bubbles:true}));
+      document.querySelector('#app-settings').close();
+    })()`);
     assert.deepEqual(await readFile(documentPath), source, 'Opening changed the document');
     await evaluate(`(() => {
       const area = document.querySelector('.vditor-wysiwyg [contenteditable=true]') || document.querySelector('.vditor-wysiwyg[contenteditable=true]');
@@ -133,6 +145,15 @@ try {
     for (const part of ['中文工作记录', '已打开', 'sample.png', '测试目标段落' + marker]) assert(saved.includes(part), part);
   });
   await launchAndCheck(2, async (_, evaluate) => {
+    await evaluate("document.querySelector('#open-settings').click()");
+    await until('Preferences did not survive relaunch', () => evaluate(
+      "document.querySelector('#setting-font-size').value === " + JSON.stringify(changedSize)));
+    await evaluate(`(() => {
+      const field = document.querySelector('#setting-font-size');
+      field.value = ${JSON.stringify(originalSize)};
+      field.dispatchEvent(new Event('change', {bubbles:true}));
+      document.querySelector('#app-settings').close();
+    })()`);
     assert(await evaluate('window.ink.snapshot().includes(' + JSON.stringify(marker) + ')'));
   });
   console.log('PASS: packaged Windows x64 EXE opened, rendered, edited, saved, closed and reopened the Markdown file');

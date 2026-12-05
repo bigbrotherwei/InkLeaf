@@ -31,3 +31,6 @@ run_suite .build/verify-close
 swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
     Tests/finder-open.swift -o .build/verify-finder-open
 run_suite .build/verify-finder-open
+swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
+    "${sources[@]}" Tests/settings-window.swift -o .build/verify-settings
+run_suite .build/verify-settings

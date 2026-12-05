@@ -37,12 +37,12 @@ for (const reverse of [false,true]) {
   const expected = [...table().rows].flatMap((row,r) => [...row.cells].filter((td,c) => chosen(r,c+1)));
   check(expected.length === 6 && expected.every((td,i) => tableSelection.cells()[i] === td) &&
     tableSelection.cells().length === 6, '矩形范围或反向拖选边界有误');
-  const first = expected[0].getBoundingClientRect(), last = expected.at(-1).getBoundingClientRect();
-  const panel = menu.getBoundingClientRect(), frame = body.getBoundingClientRect();
-  if (frame.right - last.right >= panel.width + 8 || frame.bottom - last.bottom >= panel.height + 8) {
-    check(panel.right <= first.left || panel.left >= last.right || panel.top >= last.bottom || panel.bottom <= first.top,
-      '选区外有足够空间时操作面板遮住了矩形选区');
-  }
+  const [x, y] = reverse ? start : end;
+  const panel = menu.getBoundingClientRect(), frame = body.parentElement.getBoundingClientRect();
+  const distance = Math.hypot(Math.max(0, panel.left-x, x-panel.right), Math.max(0, panel.top-y, y-panel.bottom));
+  check(distance > 0 && distance <= 14, '矩形选区操作面板距离松手位置 ' + distance + 'px，反向拖选 ' + reverse);
+  check(panel.left >= frame.left && panel.right <= frame.right && panel.top >= frame.top && panel.bottom <= frame.bottom,
+    '矩形选区操作面板超出编辑区域');
   const clipboard = new DataTransfer();
   body.dispatchEvent(new ClipboardEvent('copy', {bubbles:true, cancelable:true, clipboardData:clipboard}));
   const tsv = [1,2,3].map(r=>'R'+r+'C3Text\tR'+r+'C4Text').join('\n');
@@ -156,4 +156,22 @@ for (const action of ['row-after', 'col-after', 'rect-clear']) {
   window.ink.history('undo');
   check((await window.ink.flush()) === before, '矩形选区操作未能一次撤销 ' + action);
 }
+window.ink.load(fixture + '\n\n' + Array.from({length:40}, (_,i) => '段落 ' + i).join('\n\n'));
+await pause(180);
+const from = cellPoint(cell(1,2),1), drop = cellPoint(cell(4,3),4);
+await drag(from, drop);
+const pinned = document.querySelector('.table-axis-menu');
+const initial = pinned.getBoundingClientRect(), oldScroll = body.scrollTop;
+body.scrollTop += 35;
+await pause(80);
+const movement = body.scrollTop - oldScroll;
+check(movement > 0 && Math.abs(pinned.getBoundingClientRect().top - initial.top + movement) <= 1,
+  '滚动后操作面板没有跟随松手的单元格');
+body.scrollTop += body.clientHeight;
+await pause(80);
+check(!pinned.getClientRects().length && tableSelection.cells().length === 8, '选区离开视口后面板悬浮在正文上或选区丢失');
+body.scrollTop = oldScroll;
+await pause(80);
+check(pinned.getClientRects().length && Math.abs(pinned.getBoundingClientRect().top - initial.top) <= 1,
+  '滚回选区后操作面板没有回到原位');
 return true;

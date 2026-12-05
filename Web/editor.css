@@ -127,7 +127,7 @@ main { flex: 1; min-height: 0; }
   max-width: none; width: 100%; min-height: 100%; margin: 0;
   padding: 32px var(--page-gutter) 80px !important;
   color: var(--reading-ink); background: var(--paper); caret-color: var(--accent);
-  font: 350 15px/1.48 var(--reading-font); letter-spacing: .015em;
+  font: 350 var(--document-size, 15px)/var(--document-leading, 1.48) var(--document-font, var(--reading-font)); letter-spacing: .015em;
   font-variant-ligatures: none;
   /* WebKit wraps to the available width without adding breaks to the editable text. */
   white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; overflow: auto;

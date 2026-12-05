@@ -1,0 +1,37 @@
+#open-settings {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 24px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 4px;
+  color: var(--chrome-label); background: transparent; font: inherit; cursor: pointer;
+}
+#open-settings:hover { color: var(--heading); background: var(--rule); }
+#open-settings:focus-visible, #app-settings :is(button,select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#app-settings { width: min(490px, calc(100vw - 32px)); color: var(--heading); font: 13px/1.5 var(--ui-font); }
+.settings-header { display: flex; align-items: center; justify-content: space-between; min-height: 47px; padding: 0 17px 0 22px; border-bottom: 1px solid var(--chrome-line); }
+.settings-header h2 { margin: 0; font: 600 16px/1.4 var(--ui-font); }
+#app-settings button, #app-settings select { font-family: inherit; cursor: pointer; }
+#app-settings :disabled { cursor: wait; }
+.settings-header button { border: 0; border-radius: 5px; background: transparent; color: var(--muted); width: 28px; height: 28px; font-size: 22px; line-height: 24px; }
+.settings-header button:hover { background: var(--rule); color: var(--heading); }
+.settings-tabs { display: flex; width: fit-content; max-width: 100%; gap: 2px; margin: 17px auto 0; padding: 3px; background: #f2f3f6; border-radius: 7px; }
+.settings-tabs button { border: 1px solid transparent; border-radius: 5px; padding: 4px 13px; background: transparent; color: var(--muted); font-size: 12px; }
+.settings-tabs button[aria-selected="true"] { background: var(--paper); color: var(--heading); box-shadow: 0 1px 3px #202b461a; border-color: #dedfe5; }
+.settings-content { padding: 18px 22px; min-height: 228px; }
+.settings-content h3, .settings-content p { margin: 0 0 9px; }
+.settings-content h3 { font: 550 13px/1.5 var(--ui-font); }
+.settings-content p, #settings-version { font-size: 12px; color: var(--muted); }
+.settings-group { overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.settings-group > :is(label,div) { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 39px; padding: 5px 11px; }
+.settings-group > :is(label,div) + :is(label,div) { border-top: 1px solid var(--rule); }
+.settings-group :is(button,select), #settings-check {
+  color: var(--heading); background: var(--paper); border: 1px solid var(--line); border-radius: 5px;
+  min-height: 26px; padding: 2px 7px; font-size: 12px;
+}
+.settings-group [data-shortcut] { min-width: 70px; font-variant-numeric: tabular-nums; }
+.settings-group [aria-pressed="true"] { color: var(--accent); background: var(--soft); border-color: var(--accent); }
+.settings-preview { margin: 10px 0 0; padding: 11px 13px; background: var(--bar); border-radius: 6px; color: var(--reading-ink); font: 350 var(--document-size,15px)/var(--document-leading,1.48) var(--document-font,var(--reading-font)); }
+.settings-reset { display: block; margin: 11px 0 0 auto; padding: 3px 0; background: transparent; border: 0; color: var(--muted); font-size: 12px; }
+.settings-reset:hover { color: var(--accent); }
+.settings-app { display: flex; gap: 12px; align-items: center; margin: 5px 0 17px; }
+.settings-app h3 { margin: 0; font-size: 17px; }
+#settings-check { margin-top: 4px; }
+#settings-check:hover, .settings-group [data-shortcut]:hover { background: var(--bar); }

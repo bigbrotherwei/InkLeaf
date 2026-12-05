@@ -52,7 +52,7 @@ function installTableRectangle(body, {preview, finish}) {
   }
   function stop(cancelled) {
     if (!drag) return;
-    const {active, pointerId, start} = drag;
+    const {active, pointerId, start, x, y} = drag;
     drag = null;
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
@@ -60,7 +60,7 @@ function installTableRectangle(body, {preview, finish}) {
     if (pointerId !== null && body.hasPointerCapture(pointerId)) body.releasePointerCapture(pointerId);
     document.body.classList.remove("ink-table-dragging");
     suppressClick = true;
-    finish(cancelled, start);
+    finish(cancelled, start, {clientX:x, clientY:y});
   }
   // Gutter and resize grips claim their pointer at document capture. Only
   // arm rectangular selection if that same press reaches the editable body.

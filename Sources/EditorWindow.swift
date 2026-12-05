@@ -54,6 +54,8 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         let zoom: Int
     }
     private weak var model: MarkdownDocument?
+    private static let settingsKey = "editor.preferences.v1"
+    private static let settingsChanged = Notification.Name("InkLeafEditorPreferencesChanged")
     private var booted = false
     private var hydrated = false
     private var page: URL
@@ -97,6 +99,8 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init(window: window)
         relay.owner = self
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsDidChange),
+                                               name: Self.settingsChanged, object: readingDefaults)
         document.editorWindow = self
         window.minSize = NSSize(width: 570, height: 400)
         window.appearance = NSAppearance(named: .aqua)
@@ -272,6 +276,23 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
             chromeState = nil
             loadText()
             refreshDocumentInfo()
+        case "settingsGet":
+            refreshSettings()
+        case "settingsSave":
+            if let value = message["value"] as? [String: Any],
+               JSONSerialization.isValidJSONObject(value),
+               let data = try? JSONSerialization.data(withJSONObject: value), data.count <= 1024 {
+                readingDefaults.set(data, forKey: Self.settingsKey)
+                NotificationCenter.default.post(name: Self.settingsChanged, object: readingDefaults)
+            }
+        case "settingsCheckUpdates":
+            #if INKLEAF_UPDATES
+            if AppUpdater.shared.isConfigured {
+                AppUpdater.shared.checkForUpdates(nil)
+                break
+            }
+            #endif
+            NSWorkspace.shared.open(URL(string: "https://github.com/bigbrotherwei/InkLeaf/releases")!)
         case "edit":
             if hydrated, let value = message["value"] as? String { model?.accept(value) }
         case "readingPosition":
@@ -303,6 +324,27 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
             if let error = message["message"] as? String { NSLog("轻页 · %@", error) }
         default: break
         }
+    }
+
+    @objc func showEditorSettings(_ sender: Any?) {
+        web.evaluateJavaScript("window.ink?.settings?.open()")
+    }
+
+    @objc private func settingsDidChange(_ notification: Notification) { refreshSettings() }
+
+    private func refreshSettings() {
+        guard booted else { return }
+        let data = readingDefaults.data(forKey: Self.settingsKey) ?? Data()
+        let values = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? ""
+        let build = info["CFBundleVersion"] as? String ?? ""
+        var host = ["version": build.isEmpty ? version : "\(version) (\(build))", "updates": "releases"]
+        #if INKLEAF_UPDATES
+        if AppUpdater.shared.isConfigured { host["updates"] = "sparkle" }
+        #endif
+        web.callAsyncJavaScript("window.ink?.settings?.apply(values, host); return true",
+                                arguments: ["values": values, "host": host], in: nil, in: .page, completionHandler: nil)
     }
 
     func loadText() {
