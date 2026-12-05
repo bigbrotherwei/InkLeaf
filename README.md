@@ -9,17 +9,17 @@
   <a href="https://github.com/bigbrotherwei/InkLeaf/releases">历史版本</a>
 </p>
 
-[![轻页 Mac 实机界面，左侧显示海岸笔记大纲，右侧正在编辑待办和表格](docs/assets/editor.webp)](https://bigbrotherwei.github.io/InkLeaf/#features)
+[![轻页 Mac 实机界面，品牌与三个文档标签齐平，左侧是大纲，正文中有踏勘表格、引用和待办](docs/assets/editor.webp)](https://bigbrotherwei.github.io/InkLeaf/#features)
 
 ## 下载与安装
 
-| 平台 | 下载 1.0.33 | 第一次打开 |
+| 平台 | 下载 1.0.34 | 第一次打开 |
 | --- | --- | --- |
-| macOS 13 及以上，Apple 芯片和 Intel 通用 | [下载 Mac 版 DMG](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0.33/InkLeaf-1.0.33.dmg) | 打开 DMG，把「轻页」拖入「应用程序」，再从访达启动。 |
-| Windows 10 / 11，x64 | [下载 Windows 版 ZIP](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0.33/InkLeaf-1.0.33-windows-x64.zip) | 先解压整个文件夹，再双击里面的 `InkLeaf.exe`。 |
-| Linux，Ubuntu 20.04 / 22.04 / 24.04（x86_64） | [下载 Linux 版 DEB](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0.33/InkLeaf-1.0.33-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.0.33-linux-amd64.deb`，然后在应用菜单搜索「轻页」。 |
+| macOS 13 及以上，Apple 芯片和 Intel 通用 | [下载 Mac 版 DMG](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0.34/InkLeaf-1.0.34.dmg) | 打开 DMG，把「轻页」拖入「应用程序」，再从访达启动。 |
+| Windows 10 / 11，x64 | [下载 Windows 版 ZIP](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0.34/InkLeaf-1.0.34-windows-x64.zip) | 先解压整个文件夹，再双击里面的 `InkLeaf.exe`。 |
+| Linux，Ubuntu 20.04 / 22.04 / 24.04（x86_64） | [下载 Linux 版 DEB](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0.34/InkLeaf-1.0.34-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.0.34-linux-amd64.deb`，然后在应用菜单搜索「轻页」。 |
 
-Mac 后续更新可在「应用程序」里的轻页中完成。从「轻页 → 检查更新」进入更新窗口，点「安装更新」。下载完成后点「安装并重启应用」。新版会替换原位置的轻页。首次安装后，可以从访达推出名为「轻页 1.0.33」的安装盘。
+Mac 后续更新可在「应用程序」里的轻页中完成。从「轻页 → 检查更新」进入更新窗口，点「安装更新」。下载完成后点「安装并重启应用」。新版会替换原位置的轻页。首次安装后，可以从访达推出名为「轻页 1.0.34」的安装盘。
 
 Windows 版每份文档使用独立窗口，运行时使用 .NET Framework 4.8 和 Microsoft Edge WebView2。如果应用提示缺少组件，可以从 Microsoft 安装。[Windows 使用说明](Windows/使用说明.txt) · [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) · [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)
 
@@ -70,14 +70,14 @@ Linux 版使用系统的 GTK 3 和 WebKitGTK。当前安装包已在 Ubuntu 20.0
 **Windows** · 安装 .NET SDK 和 PowerShell 7 后，在仓库根目录运行以下命令。便携版 ZIP 会生成在 `dist` 目录。Windows 用户可从官网或历史版本页下载新版 ZIP。
 
 ```powershell
-pwsh ./Windows/build.ps1 -Version 1.0.33 -Build 34 -OutputDir dist
+pwsh ./Windows/build.ps1 -Version 1.0.34 -Build 35 -OutputDir dist
 ```
 
 **Linux** · 在 Ubuntu 20.04 / 22.04 / 24.04（x86_64）仓库根目录运行以下命令构建并安装，之后可以用 `inkleaf 笔记.md` 打开文件。
 
 ```sh
-python3 Linux/build.py --version 1.0.33 --build 34 --output dist
-sudo apt install ./dist/InkLeaf-1.0.33-linux-amd64.deb
+python3 Linux/build.py --version 1.0.34 --build 35 --output dist
+sudo apt install ./dist/InkLeaf-1.0.34-linux-amd64.deb
 ```
 
 Markdown 编辑器基于 [Vditor 4.0.1](https://github.com/Vanessa219/vditor)。图表引擎、代码高亮和 KaTeX 字体随应用分发，便于离线编辑；文档引用的远程图片需要联网。[Vditor 许可证](Vendor/vditor/LICENSE) · [构建与发布指南](RELEASING.md)
