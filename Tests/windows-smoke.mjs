@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
+import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
@@ -97,9 +98,9 @@ async function launchAndCheck(round, verify) {
       document.querySelector('.vditor-wysiwyg table td')?.textContent.includes('记录') &&
       [...document.querySelectorAll('.vditor-wysiwyg img')].some(img => img.alt === '相对图片' && img.naturalWidth > 0)
     `));
-    await verify(send, evaluate, app.pid, port, page.id);
+    const quitThroughTest = await verify(send, evaluate, app.pid, port, page.id);
     socket.close();
-    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    if (!quitThroughTest) execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       'if (-not (Get-Process -Id ' + app.pid + ').CloseMainWindow()) { exit 1 }']);
     await until('Application did not close its clean window', () => app.exitCode !== null, 12000);
     assert.equal(app.exitCode, 0);
@@ -214,33 +215,89 @@ public class SaveDialog {
   }
 }
 
-async function checkFileDrop(send, port, originalId) {
-  const names = ['Drop A.md', 'Drop B.markdown'];
-  const files = names.map(name => path.join(work, name));
-  await Promise.all(files.map((file, i) => writeFile(file, '# ' + names[i] + '\n')));
-  const data = {items:[], files, dragOperationsMask:1};
-  for (const type of ['dragEnter', 'dragOver', 'drop']) await send('Input.dispatchDragEvent', {type, x:510, y:260, data});
-  const pages = await until('Two dragged files did not open', async () => {
-    const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
-    const fresh = list.filter(p => p.id !== originalId && p.type === 'page' && p.url.startsWith('https://document.inkleaf.invalid/'));
-    return fresh.length === 2 ? fresh : null;
+function workspace(pid, action='state', decisions='') {
+  const args = ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',
+    path.join(path.dirname(fileURLToPath(import.meta.url)),'windows-workspace.ps1'), '-ProcessId',String(pid),'-Action',action];
+  if (decisions) args.push('-Decisions',decisions);
+  const output = execFileSync('powershell.exe', args, {encoding:'utf8', timeout:45000});
+  return action === 'state' ? JSON.parse(output.trim()) : undefined;
+}
+
+async function shortcut(send, key, code, vk, modifiers=2) {
+  const event = {key,code,windowsVirtualKeyCode:vk,modifiers};
+  await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...event});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',...event});
+}
+
+async function checkWorkspace(send, pid, port, originalId) {
+  const names = ['Drop A.md','Drop B.markdown'];
+  const files = names.map(name => path.join(work,name));
+  await Promise.all(files.map((file,i) => writeFile(file,'# ' + names[i] + '\n')));
+  const listPages = async () => (await (await fetch('http://127.0.0.1:'+port+'/json/list')).json())
+    .filter(p => p.type === 'page' && p.url.startsWith('https://document.inkleaf.invalid/'));
+  const data = {items:[],files,dragOperationsMask:1};
+  for (const type of ['dragEnter','dragOver','drop']) await send('Input.dispatchDragEvent',{type,x:510,y:260,data});
+  const pages = await until('Dragging two files did not create two tabs', async () => {
+    const pages = (await listPages()).filter(p => p.id !== originalId);
+    return pages.length === 2 && pages;
   });
-  const titles = [];
-  for (const page of pages) {
-    const ws = new WebSocket(page.webSocketDebuggerUrl);
-    await once(ws, 'open');
-    try {
-      const rpc = cdpConnection(ws);
-      titles.push(await until('Dragged Markdown heading did not render', async () =>
-        (await rpc('Runtime.evaluate', {expression:"document.querySelector('.vditor-wysiwyg h1')?.textContent", returnByValue:true})).result.value));
-      await rpc('Runtime.evaluate', {expression:"window.webkit.messageHandlers.leaf.postMessage({type:'close'})"});
-    } finally { ws.close(); }
+  const sockets = [];
+  async function attach(page) {
+    const socket = new WebSocket(page.webSocketDebuggerUrl);
+    sockets.push(socket); await once(socket,'open');
+    return cdpConnection(socket);
   }
-  assert.deepEqual(titles.sort(), names);
-  await until('Dragged document windows did not close', async () => {
-    const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
-    return pages.every(closed => !list.some(p => p.id === closed.id));
-  });
+  const evaluate = async (rpc,expression) => (await rpc('Runtime.evaluate',{expression,returnByValue:true})).result.value;
+  const assertActive = async name => {
+    await until('The one native window did not select '+name, () => {
+      const titles = workspace(pid);
+      return titles.length === 1 && titles[0].includes(name);
+    });
+  };
+  const selectFromExplorer = file => execFileSync(exe,[file],{timeout:15000});
+  try {
+    const tabs = new Map();
+    for (const page of pages) {
+      const rpc = await attach(page);
+      const title = await until('Dragged file did not render', () => evaluate(rpc,"document.querySelector('.vditor-wysiwyg h1')?.textContent"));
+      tabs.set(title,rpc);
+    }
+    assert(tabs.has(names[0]) && tabs.has(names[1]));
+    await assertActive(names[1]);
+    selectFromExplorer(files[0]);
+    await assertActive(names[0]);
+    assert.equal((await listPages()).length,3,'Opening an existing file duplicated a tab');
+    await shortcut(tabs.get(names[0]),'Tab','Tab',9);
+    await assertActive(names[1]);
+    await shortcut(tabs.get(names[1]),'w','KeyW',87);
+    await until('Ctrl+W must close only the selected tab',async () => (await listPages()).length === 2);
+    await assertActive(names[0]);
+    selectFromExplorer(files[1]);
+    await assertActive(names[1]);
+    const reopened = await until('Closed document could not reopen',async () => {
+      const current=await listPages();
+      return current.find(p => p.id!==originalId && !pages.some(old => old.id===p.id));
+    });
+    tabs.set(names[1],await attach(reopened));
+    for (let i=0;i<2;i++) {
+      selectFromExplorer(files[i]);
+      await assertActive(names[i]);
+      const rpc=tabs.get(names[i]);
+      await until('Cannot edit reopened tab', () => evaluate(rpc,"window.ink?.ready && !!document.querySelector('.vditor-wysiwyg h1')"));
+      await evaluate(rpc,`(() => { const h=document.querySelector('.vditor-wysiwyg h1'), area=h.closest('[contenteditable=true]');
+        area.focus(); const range=document.createRange(); range.selectNodeContents(h); range.collapse(false);
+        const sel=getSelection(); sel.removeAllRanges(); sel.addRange(range); return true; })()`);
+      await rpc('Input.insertText',{text:' pending'});
+      await until('Unsaved edit missing from tab', () => evaluate(rpc,"window.ink.snapshot().includes(' pending')"));
+    }
+    workspace(pid,'close','no,cancel');
+    await until('Cancelling exit must preserve all three documents', async () => (await listPages()).length === 3);
+    assert(await evaluate(tabs.get(names[0]),"window.ink.snapshot().includes(' pending')"),'Falsely discarded an earlier tab before exit completed');
+    assert(!(await readFile(files[0],'utf8')).includes(' pending'));
+    workspace(pid,'close','yes,no');
+    await until('App exit did not save the chosen document',async () => (await readFile(files[0],'utf8')).includes(' pending'));
+    assert(!(await readFile(files[1],'utf8')).includes(' pending'));
+  } finally { for (const socket of sockets) socket.close(); }
 }
 
 try {
@@ -302,7 +359,8 @@ try {
     assert(await evaluate('window.ink.snapshot().includes(' + JSON.stringify(marker) + ')'));
     assert(await evaluate("document.querySelector('.vditor-wysiwyg table').scrollWidth > document.querySelector('.vditor-wysiwyg table').clientWidth + 20"), 'Wider table did not survive save and reopen');
     await scrollOnTableDivider(send, evaluate);
-    await checkFileDrop(send, port, originalId);
+    await checkWorkspace(send, pid, port, originalId);
+    return true;
   });
   console.log('PASS: packaged Windows x64 EXE opened, rendered, edited, saved, closed and reopened the Markdown file');
 } finally {

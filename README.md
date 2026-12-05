@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://bigbrotherwei.github.io/InkLeaf/"><strong>官网与演示</strong></a> &nbsp;·&nbsp;
-  <a href="#下载与安装">下载 1.1.2</a> &nbsp;·&nbsp;
+  <a href="#下载与安装">下载 1.1.3</a> &nbsp;·&nbsp;
   <a href="https://bigbrotherwei.github.io/InkLeaf/guide/">使用指南</a> &nbsp;·&nbsp;
   <a href="#已支持的功能">功能清单</a> &nbsp;·&nbsp;
   <a href="#下一阶段">下一阶段</a> &nbsp;·&nbsp;
@@ -15,13 +15,13 @@
 
 ## 下载与安装
 
-| 平台 | 1.1.2 安装包 | 第一次打开 |
+| 平台 | 1.1.3 安装包 | 第一次打开 |
 | --- | --- | --- |
-| macOS 13 及以上 · Apple 芯片和 Intel | [下载 Mac 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.2/InkLeaf-1.1.2.dmg) | 约 5 MiB。打开磁盘映像，把「轻页」拖进「应用程序」，从访达启动。 |
-| Windows 10 / 11 · x64 | [下载 Windows 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.2/InkLeaf-1.1.2-windows-x64.zip) | 解压整个文件夹，再双击 `InkLeaf.exe`。 |
-| Ubuntu 20.04 / 22.04 / 24.04 · x86_64 | [下载 Linux 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.2/InkLeaf-1.1.2-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.1.2-linux-amd64.deb`。 |
+| macOS 13 及以上 · Apple 芯片和 Intel | [下载 Mac 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.3/InkLeaf-1.1.3.dmg) | 约 5 MiB。打开磁盘映像，把「轻页」拖进「应用程序」，从访达启动。 |
+| Windows 10 / 11 · x64 | [下载 Windows 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.3/InkLeaf-1.1.3-windows-x64.zip) | 解压整个文件夹，再双击 `InkLeaf.exe`。 |
+| Ubuntu 20.04 / 22.04 / 24.04 · x86_64 | [下载 Linux 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.3/InkLeaf-1.1.3-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.1.3-linux-amd64.deb`。 |
 
-已有 Mac 版？在菜单栏打开 **轻页 → 检查更新**，阅读本次更新说明，点「安装更新」，下载完成后安装并重启。
+三端都可在 **设置 → 软件更新 → 检查更新** 查看版本说明、下载并原地升级。Windows 和 Ubuntu 的 1.1.2 及更早版本需要先从上表手动升级一次。Ubuntu 使用系统安装授权，Windows 便携版请放在自己可写入的文件夹。
 
 <details>
 <summary>首次安装时，macOS 提示「Apple 无法验证是否包含恶意软件」</summary>
@@ -39,13 +39,13 @@ Windows 版使用 .NET Framework 4.8 和 Microsoft Edge WebView2。按系统提�
 
 ## 从一份笔记开始
 
-1. **打开文件。** 把一份或多份 Markdown 文档拖进轻页。Mac 会把文档排成标签，Windows 和 Linux 使用独立窗口。
+1. **打开文件。** 把一份或多份 Markdown 文档拖进轻页。每份文档会出现在同一窗口的标签栏里；再次打开同一文件会切回已有标签。
 2. **在正文里修改。** 选中一句话，在工具栏把「正文」改成「标题 2」，左侧大纲随即多出一节。在空白段落输入 `/`，可以选图片、链接、表格或流程图。
 3. **保存或分享。** 保存会写回 Markdown。想把踏勘记录发给同事，可以从「文件」菜单导出 HTML 供浏览器阅读，或导出 PDF 用于打印。
 
 同一份《海岸步道踏勘笔记》，可以在轻页里继续改、在浏览器里读，也可以拿去打印。[看 Markdown 原稿](docs/assets/examples/coastal-notes.md) · [看 HTML 网页](https://bigbrotherwei.github.io/InkLeaf/assets/examples/coastal-notes.html) · [看 PDF 打印稿](docs/assets/examples/coastal-notes.pdf)
 
-**Mac 的两种关闭操作**　点文件标签上的 × 或按 <kbd>⌘</kbd> + <kbd>W</kbd> 关闭当前文档。点窗口左上角的红色 × 退出整个轻页，有未保存的文档时可以保存或取消退出。
+**关闭文档与退出轻页**　点标签上的 × 关闭当前文档。Mac 也可按 <kbd>⌘W</kbd>，Windows 和 Ubuntu 可按 <kbd>Ctrl+W</kbd>。点窗口标题栏的关闭按钮会退出整个轻页，有未保存的文档时会逐份询问，每份都可以保存、放弃或取消退出。
 
 ## 在轻页里做什么
 
@@ -60,7 +60,7 @@ Windows 版使用 .NET Framework 4.8 和 Microsoft Edge WebView2。按系统提�
 
 - [x] **原位排版**　正文、六级标题、粗体、斜体、删除线、文字颜色、引用、嵌套列表、任务清单和脚注。
 - [x] **图片和链接**　粘贴或拖入图片，拖动调整尺寸。选中文字插入链接，可分别设置网址、显示文字和悬停提示。
-- [x] **大纲与阅读位置**　按标题跳转、折叠章节、拖动大纲宽度；重新打开同一路径的文件可回到上次阅读处。
+- [x] **大纲与阅读位置**　按标题跳转、折叠章节、拖动大纲宽度。Mac 版重新打开同一路径的文件可回到上次阅读处。
 - [x] **查找替换**　在当前文档的正文、代码和表格中查找，支持逐项替换和全部替换。[看查找演示](https://bigbrotherwei.github.io/InkLeaf/#search-heading)
 
 ### 表格、代码与图表
@@ -75,7 +75,7 @@ Windows 版使用 .NET Framework 4.8 和 Microsoft Edge WebView2。按系统提�
 - [x] **拖入打开**　可一次打开多份 Markdown 文档。把照片拖到正文则会插入图片。
 - [x] **HTML 与 PDF 导出**　将当前编辑内容输出为可阅读的网页或分页文档，保留 Markdown 原稿。
 - [x] **显示与快捷键**　在左下角设置中调整字体、字号、行距，以及大纲和查找的快捷键。
-- [x] **本地保存**　保存成功后显示提示；文档沿用原来的编码和换行风格。Mac 版支持应用内下载更新并重启。
+- [x] **本地保存**　保存成功后显示提示；文档沿用原来的编码和换行风格。三端均支持应用内检查、下载并安装更新。
 
 ## 下一阶段
 
@@ -87,3 +87,9 @@ Windows 版使用 .NET Framework 4.8 和 Microsoft Edge WebView2。按系统提�
 - [ ] **文件夹与跨文档查找**　打开一份笔记目录，按文件名或正文检索，点击结果跳到对应章节。
 
 [macOS 使用手册](Documentation/mac-guide.md) · [完整演示](https://bigbrotherwei.github.io/InkLeaf/#features) · [反馈问题或建议](https://github.com/bigbrotherwei/InkLeaf/issues)
+
+## 开源许可与原作者
+
+轻页原作者为 **bigbrotherwei**。本项目原创代码基于 **GNU Affero General Public License v3.0（AGPL-3.0-only）** 开源。分发原版或修改版时须保留适用的版权、许可和作者声明，修改版还应标注改动及日期。[许可证全文](LICENSE) · [原作者署名](NOTICE)
+
+如果你修改轻页并通过网络提供服务，且用户可通过网络与修改版交互，须向这些用户显著提供免费获取该运行版本完整对应源代码的途径。随软件分发的第三方组件遵循其各自的许可证。

@@ -67,10 +67,15 @@ function installSettings(post, toggleOutline, showFind) {
     prefs = next;
     loaded = true;
     panel.querySelectorAll("[data-preference-control]").forEach(el => { el.disabled = false; });
+    const source = document.getElementById("settings-source");
+    source.dataset.tag = /^[0-9]+(?:\.[0-9]+){2}$/.test(host.version) ? "v" + host.version : "";
     document.getElementById("settings-version").textContent = host.version ? "当前版本 " + host.version : "";
-    document.getElementById("settings-check").textContent = host.updates === "sparkle" ? "检查更新" : "查看最新版本";
-    document.getElementById("settings-update-description").textContent = host.updates === "sparkle"
-      ? "发现新版本时，可查看版本说明并前往下载。" : "在 GitHub 查看最新版本、发行说明和下载文件。";
+    const integrated = host.updates === "sparkle" || host.updates === "desktop";
+    document.getElementById("settings-check").textContent = integrated ? "检查更新" : "查看最新版本";
+    document.getElementById("settings-update-description").textContent = integrated
+      ? "查看版本说明，下载并安装新版轻页。" : "在 GitHub 查看最新版本、发行说明和下载文件。";
+    document.getElementById("settings-automatic-label").hidden = typeof host.automaticUpdates !== "boolean";
+    document.getElementById("settings-automatic").checked = host.automaticUpdates === true;
     render();
   }
   function activate(tab) {
@@ -117,6 +122,13 @@ function installSettings(post, toggleOutline, showFind) {
   panel.querySelector("[data-reset-keys]").addEventListener("click", () => {
     setRecording();
     save({...prefs, outlineKey: defaults.outlineKey, findKey: defaults.findKey});
+  });
+  document.getElementById("settings-source").addEventListener("click", event => {
+    const tag = event.currentTarget.dataset.tag;
+    post("link", {url:"https://github.com/bigbrotherwei/InkLeaf" + (tag ? "/tree/" + tag : "")});
+  });
+  document.getElementById("settings-automatic").addEventListener("change", event => {
+    post("settingsAutoUpdates", {enabled:event.target.checked});
   });
   document.getElementById("settings-check").addEventListener("click", () => { post("settingsCheckUpdates"); });
   document.addEventListener("keydown", event => {

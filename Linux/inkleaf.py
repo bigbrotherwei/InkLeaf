@@ -17,14 +17,14 @@ except ValueError:
     gi.require_version("WebKit2", "4.0")
     WEBKIT_API = "4.0"
 gi.require_version("Soup", "3.0" if WEBKIT_API == "4.1" else "2.4")
-from gi.repository import Gdk, Gio, GLib, Gtk, Soup, WebKit2
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Soup, WebKit2
 
 from document import Document, write_atomically
+from updater import DesktopUpdater
 
 
 ASSETS = Path("/usr/share/inkleaf")
 PAGE = "inkdoc://local/.inkleaf-editor.html"
-RELEASES = "https://github.com/bigbrotherwei/InkLeaf/releases"
 PREFERENCES = Path(GLib.get_user_config_dir()) / "inkleaf" / "settings.json"
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp", ".svg": "image/svg+xml"}
@@ -50,7 +50,7 @@ def serve_resource(request, _data=None):
         elif request.get_uri() == PAGE:
             path, mime = ASSETS / "Web/index.html", "text/html; charset=utf-8"
         elif url.scheme == "inkdoc" and url.netloc == "local":
-            document = request.get_web_view().get_toplevel().document
+            document = request.get_web_view().get_parent().document
             if not document.path:
                 raise ValueError("请先保存文档")
             path = child_file(document.path.parent, unquote(url.path))
@@ -83,52 +83,22 @@ def read_preferences():
         return {}
 
 
-class EditorWindow(Gtk.ApplicationWindow):
-    def __init__(self, app, document):
-        super().__init__(application=app)
+class EditorPage(Gtk.Box):
+    def __init__(self, app, document, draft_name):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.app = app
         self.document = document
+        self.draft_name = draft_name
         self.current = document.saved
         self.ready = False
         self.pending = None
+        self.saving = False
         self.export_request = None
         self.drag_files = (None, [])
         self.zoom = 100
-        self.set_default_size(1120, 780)
-        self.set_icon_name("inkleaf")
-        layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.add(layout)
-        self.accels = Gtk.AccelGroup()
-        self.add_accel_group(self.accels)
-        bar = Gtk.MenuBar()
-        menu = Gtk.Menu()
-        file_item = Gtk.MenuItem.new_with_label("文件")
-        file_item.set_submenu(menu)
-        bar.append(file_item)
-        for title, keys, action in (("新建", "<Primary>n", app.new_document),
-                                    ("打开…", "<Primary>o", self.open_file),
-                                    ("保存", "<Primary>s", lambda: self.flush("save")),
-                                    ("另存为…", "<Primary><Shift>s", lambda: self.flush("saveAs")),
-                                    ("导出为 HTML…", "<Primary><Shift>e", lambda: self.export_document("html")),
-                                    ("导出为 PDF…", "<Primary><Shift>p", lambda: self.export_document("pdf")),
-                                    ("关闭", "<Primary>w", self.close)):
-            item = Gtk.MenuItem.new_with_label(title)
-            key, mods = Gtk.accelerator_parse(keys)
-            item.add_accelerator("activate", self.accels, key, mods, Gtk.AccelFlags.VISIBLE)
-            item.connect("activate", lambda _, callback=action: callback())
-            menu.append(item)
-        edit_menu = Gtk.Menu()
-        edit_item = Gtk.MenuItem.new_with_label("编辑")
-        edit_item.set_submenu(edit_menu)
-        bar.append(edit_item)
-        for title, keys, script in (("查找…", "<Primary>f", "window.ink.find.open(false)"),
-                                    ("替换…", "<Primary>h", "window.ink.find.open(true)"),
-                                    ("设置…", "<Primary>comma", "window.ink.settings.open()")):
-            item = Gtk.MenuItem.new_with_label(title)
-            key, mods = Gtk.accelerator_parse(keys)
-            item.add_accelerator("activate", self.accels, key, mods, Gtk.AccelFlags.VISIBLE)
-            item.connect("activate", lambda _, source=script: self.ready and self.script(source))
-            edit_menu.append(item)
-        layout.pack_start(bar, False, False, 0)
+        self.caption = Gtk.Label()
+        self.caption.set_ellipsize(Pango.EllipsizeMode.END)
+        self.caption.set_max_width_chars(24)
         manager = WebKit2.UserContentManager.new()
         manager.connect("script-message-received::leaf", self.on_message)
         manager.register_script_message_handler("leaf")
@@ -141,8 +111,7 @@ class EditorWindow(Gtk.ApplicationWindow):
         self.web.connect("drag-data-received", self.read_drag_files)
         self.web.connect("drag-motion", self.drag_motion)
         self.web.connect("drag-drop", self.drop_files)
-        layout.pack_end(self.web, True, True, 0)
-        self.connect("delete-event", self.closing)
+        self.pack_start(self.web, True, True, 0)
         self.refresh()
         self.show_all()
         self.web.load_uri(PAGE)
@@ -165,10 +134,23 @@ class EditorWindow(Gtk.ApplicationWindow):
         else:
             self.web.run_javascript(source, None, finished, None)
 
+    @property
+    def title(self):
+        return self.document.path.name if self.document.path else self.draft_name
+
+    def present(self):
+        host = self.get_toplevel()
+        host.select(self)
+        host.present()
+
     def refresh(self):
-        title = self.document.path.name if self.document.path else "未命名"
+        title = self.title
         saved = self.current == self.document.saved
-        self.set_title(("" if saved else "● ") + title + " — 轻页")
+        self.caption.set_text(("" if saved else "● ") + title)
+        self.caption.set_tooltip_text(str(self.document.path or title))
+        host = self.get_toplevel()
+        if isinstance(host, DocumentWindow) and host.active_page is self:
+            host.set_title(self.caption.get_text() + " — 轻页")
         if self.ready:
             state = None if not self.document.path and saved else saved
             self.script(f"window.ink.setDocumentInfo({json.dumps(title)}, {json.dumps(state)}, {self.zoom})")
@@ -182,7 +164,8 @@ class EditorWindow(Gtk.ApplicationWindow):
 
     def web_terminated(self, web, reason):
         self.ready = False
-        self.pending = None
+        if self.pending:
+            self.complete_snapshot(False)
         if self.export_request and self.export_request[3] is not None:
             GLib.source_remove(self.export_request[3])
             self.export_request = None
@@ -218,16 +201,16 @@ class EditorWindow(Gtk.ApplicationWindow):
             return False
         self.drag_files = (None, [])
         Gtk.drag_finish(context, True, False, timestamp)
-        app = self.get_application()
+        host = self.get_toplevel()
         def open_files():
             for path in dict.fromkeys(paths):
-                app.open_document(path).present()
+                self.app.open_document(path, host)
             return False
         GLib.idle_add(open_files)
         return True
 
     def alert(self, message, choices=(("确定", Gtk.ResponseType.OK),)):
-        dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.INFO, text=message)
+        dialog = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.INFO, text=message)
         for label, response in choices:
             dialog.add_button(label, response)
         answer = dialog.run()
@@ -236,7 +219,7 @@ class EditorWindow(Gtk.ApplicationWindow):
 
     def choose(self, action, title, name=None, images=False):
         save = action == Gtk.FileChooserAction.SAVE
-        dialog = Gtk.FileChooserDialog(title=title, transient_for=self, action=action)
+        dialog = Gtk.FileChooserDialog(title=title, transient_for=self.get_toplevel(), action=action)
         dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "保存" if save else "打开", Gtk.ResponseType.OK)
         if self.document.path:
             dialog.set_current_folder(str(self.document.path.parent))
@@ -253,11 +236,6 @@ class EditorWindow(Gtk.ApplicationWindow):
         path = dialog.get_filename() if answer == Gtk.ResponseType.OK else None
         dialog.destroy()
         return Path(path).resolve() if path else None
-
-    def open_file(self):
-        path = self.choose(Gtk.FileChooserAction.OPEN, "打开 Markdown 文档")
-        if path:
-            self.get_application().open_document(path)
 
     def export_document(self, format):
         if not self.ready or self.export_request:
@@ -381,7 +359,9 @@ class EditorWindow(Gtk.ApplicationWindow):
             self.ready = True
             self.script(f"window.ink.load({json.dumps(self.current)})")
             self.refresh()
-            self.web.grab_focus()
+            host = self.get_toplevel()
+            if isinstance(host, DocumentWindow) and host.active_page is self:
+                self.web.grab_focus()
         elif kind == "edit":
             self.current = message["value"]
             self.refresh()
@@ -404,20 +384,28 @@ class EditorWindow(Gtk.ApplicationWindow):
             except (GLib.Error, OSError, ValueError) as error:
                 self.export_request = None
                 self.alert("无法导出文档。" + str(error))
-        elif kind == "flushed" and self.pending:
-            operation, self.pending = self.pending, None
-            self.current = message["value"]
-            self.finish_operation(operation)
-        elif kind == "flushError" and self.pending:
-            self.pending = None
-            self.alert("无法保存文档。" + str(message.get("message", "")))
+        elif kind in ("flushed", "flushError") and self.pending:
+            if message.get("id") != self.pending[0]:
+                return
+            ok = kind == "flushed" and isinstance(message.get("value"), str)
+            if ok:
+                self.current = message["value"]
+                self.refresh()
+            else:
+                self.alert("无法读取最新的编辑内容。" + str(message.get("message", "")))
+            self.complete_snapshot(ok)
         elif kind == "image":
             self.insert_image()
-        elif kind in ("link", "settingsCheckUpdates"):
-            url = RELEASES if kind == "settingsCheckUpdates" else message.get("url", "")
+        elif kind == "settingsCheckUpdates":
+            self.app.updater.check(self.get_toplevel())
+        elif kind == "settingsAutoUpdates" and isinstance(message.get("enabled"), bool):
+            self.app.updater.set_automatic(message["enabled"])
+            self.refresh_settings()
+        elif kind == "link":
+            url = message.get("url", "")
             if urlsplit(url).scheme in ("https", "http", "mailto"):
                 try:
-                    Gtk.show_uri_on_window(self, url, Gdk.CURRENT_TIME)
+                    Gtk.show_uri_on_window(self.get_toplevel(), url, Gdk.CURRENT_TIME)
                 except GLib.Error as error:
                     self.alert(error.message)
         elif kind in ("zoomIn", "zoomOut", "zoomReset"):
@@ -425,8 +413,7 @@ class EditorWindow(Gtk.ApplicationWindow):
             self.web.set_zoom_level(self.zoom / 100)
             self.refresh()
         elif kind == "settingsGet":
-            metadata = {"version": (ASSETS / "version").read_text().strip(), "updates": "releases"}
-            self.script(f"window.ink.settings.apply({json.dumps(read_preferences())}, {json.dumps(metadata)})")
+            self.refresh_settings()
         elif kind == "settingsSave" and isinstance(message.get("value"), dict):
             try:
                 PREFERENCES.parent.mkdir(parents=True, exist_ok=True)
@@ -434,58 +421,224 @@ class EditorWindow(Gtk.ApplicationWindow):
             except OSError as error:
                 self.alert("无法保存设置。" + str(error))
 
-    def flush(self, operation):
-        if not self.ready or self.pending:
+    def refresh_settings(self):
+        metadata = {"version": (ASSETS / "version").read_text().strip(),
+                    "updates": "desktop", "automaticUpdates": self.app.updater.automatic}
+        self.script(f"window.ink.settings.apply({json.dumps(read_preferences())}, {json.dumps(metadata)})")
+
+    def snapshot(self, completed):
+        if self.pending:
+            completed(False)
             return
-        self.pending = operation
-        self.script("""window.ink.flush().then(
-            value => window.webkit.messageHandlers.leaf.postMessage({type:'flushed', value}),
-            error => window.webkit.messageHandlers.leaf.postMessage({type:'flushError', message:String(error)}))""")
+        # Until boot, there is no editable surface. If WebKit stopped, current
+        # contains the last edit delivered by its message handler.
+        if not self.ready:
+            completed(True)
+            return
+        token = uuid.uuid4().hex
+        def timeout():
+            if self.pending and self.pending[0] == token:
+                _, _, callback = self.pending
+                self.pending = None
+                self.alert("读取编辑内容超时，请重试。")
+                callback(False)
+            return False
+        self.pending = token, GLib.timeout_add_seconds(15, timeout), completed
+        self.script(f"""window.ink.flush().then(
+            value => window.webkit.messageHandlers.leaf.postMessage({{type:'flushed', id:'{token}', value}}),
+            error => window.webkit.messageHandlers.leaf.postMessage({{type:'flushError', id:'{token}', message:String(error)}}))""")
 
-    def finish_operation(self, operation):
-        if operation == "close":
-            if self.current == self.document.saved:
-                self.destroy()
-                return
-            answer = self.alert("保存对文档的修改？", (("取消", Gtk.ResponseType.CANCEL),
-                                ("放弃修改", Gtk.ResponseType.NO), ("保存", Gtk.ResponseType.YES)))
-            if answer == Gtk.ResponseType.NO:
-                self.destroy()
-                return
-            if answer != Gtk.ResponseType.YES:
-                return
-        destination = self.document.path
-        if not destination or operation == "saveAs":
-            destination = self.choose(Gtk.FileChooserAction.SAVE, "保存 Markdown 文档",
-                                      destination.name if destination else None)
-        if destination:
+    def complete_snapshot(self, success):
+        _, timer, completed = self.pending
+        self.pending = None
+        GLib.source_remove(timer)
+        completed(success)
+
+    def flush(self, operation):
+        if self.app.reviewing or self.saving:
+            return
+        self.saving = True
+        def synced(success):
             try:
-                if self.document.externally_changed(destination):
-                    answer = self.alert("磁盘上的文件已更改。要覆盖它吗？", (("取消", Gtk.ResponseType.CANCEL),
-                                        ("覆盖", Gtk.ResponseType.YES)))
-                    if answer != Gtk.ResponseType.YES:
-                        return
-                self.document.save(destination, self.current)
-                self.refresh()
-                if operation == "close":
-                    self.destroy()
-                else:
+                if success and self.save(operation == "saveAs") and self.ready:
                     self.script("window.ink.showSavedNotice()")
-            except (OSError, UnicodeError) as error:
-                self.alert("保存失败。" + str(error))
+            finally:
+                self.saving = False
+        self.snapshot(synced)
 
-    def closing(self, *_):
-        if self.export_request:
+    def save(self, save_as=False):
+        destination = self.document.path
+        if not destination or save_as:
+            destination = self.choose(Gtk.FileChooserAction.SAVE, "保存 Markdown 文档",
+                                      self.title if self.document.path else self.title + ".md")
+        if not destination:
+            return False
+        if self.app.find_page(destination) not in (None, self):
+            self.alert("这个文件已在另一个标签中打开，请选择其他文件名。")
+            return False
+        try:
+            if self.document.externally_changed(destination):
+                answer = self.alert("磁盘上的文件已更改。要覆盖它吗？", (("取消", Gtk.ResponseType.CANCEL),
+                                    ("覆盖", Gtk.ResponseType.YES)))
+                if answer != Gtk.ResponseType.YES:
+                    return False
+            self.document.save(destination, self.current)
+            self.refresh()
             return True
-        if self.ready:
-            self.flush("close")
+        except (OSError, UnicodeError) as error:
+            self.alert("保存失败。" + str(error))
+            return False
+
+    def review_changes(self):
+        if self.current == self.document.saved:
             return True
+        self.present()
+        answer = self.alert("保存对「" + self.title + "」的修改？", (("取消", Gtk.ResponseType.CANCEL),
+                            ("放弃修改", Gtk.ResponseType.NO), ("保存", Gtk.ResponseType.YES)))
+        return answer == Gtk.ResponseType.NO or (answer == Gtk.ResponseType.YES and self.save())
+
+
+class DocumentWindow(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.set_default_size(1120, 780)
+        self.set_icon_name("inkleaf")
+        layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(layout)
+        self.notebook = Gtk.Notebook()
+        self.notebook.set_scrollable(True)
+        self.notebook.set_show_border(False)
+        self.notebook.connect("switch-page", self.switched)
+        self.connect("delete-event", self.on_close)
+        self.connect("key-press-event", self.on_key)
+
+        accel = Gtk.AccelGroup()
+        self.add_accel_group(accel)
+        bar = Gtk.MenuBar()
+        def command(menu, title, keys, action):
+            item = Gtk.MenuItem.new_with_label(title)
+            if keys:
+                key, mods = Gtk.accelerator_parse(keys)
+                item.add_accelerator("activate", accel, key, mods, Gtk.AccelFlags.VISIBLE)
+            item.connect("activate", lambda _: action())
+            menu.append(item)
+
+        def menu(title):
+            group = Gtk.Menu()
+            item = Gtk.MenuItem.new_with_label(title)
+            item.set_submenu(group)
+            bar.append(item)
+            return group
+        files = menu("文件")
+        command(files, "新建标签", "<Primary>n", lambda: app.new_document(self))
+        command(files, "打开…", "<Primary>o", self.open_files)
+        command(files, "保存", "<Primary>s", lambda: self.active_page.flush("save"))
+        command(files, "另存为…", "<Primary><Shift>s", lambda: self.active_page.flush("saveAs"))
+        command(files, "导出为 HTML…", "<Primary><Shift>e", lambda: self.active_page.export_document("html"))
+        command(files, "导出为 PDF…", "<Primary><Shift>p", lambda: self.active_page.export_document("pdf"))
+        command(files, "关闭当前标签", "<Primary>w", lambda: app.close_page(self.active_page))
+        command(files, "退出轻页", "<Primary>q", self.close)
+        edit = menu("编辑")
+        for title, keys, script in (("查找…", "<Primary>f", "window.ink.find.open(false)"),
+                                    ("替换…", "<Primary>h", "window.ink.find.open(true)"),
+                                    ("设置…", "<Primary>comma", "window.ink.settings.open()")):
+            command(edit, title, keys, lambda js=script: self.active_page.script(js))
+        windows = menu("窗口")
+        command(windows, "上一个标签", "<Primary>Page_Up", lambda: self.cycle(-1))
+        command(windows, "下一个标签", "<Primary>Page_Down", lambda: self.cycle(1))
+        command(windows, "将当前标签移到独立窗口", None, self.detach_current)
+        command(menu("帮助"), "检查更新", None, lambda: app.updater.check(self))
+        layout.pack_start(bar, False, False, 0)
+        layout.pack_start(self.notebook, True, True, 0)
+        add = Gtk.Button.new_from_icon_name("list-add-symbolic", Gtk.IconSize.MENU)
+        add.set_relief(Gtk.ReliefStyle.NONE)
+        add.set_tooltip_text("新建标签")
+        add.get_accessible().set_name("新建标签")
+        add.connect("clicked", lambda _: app.new_document(self))
+        self.notebook.set_action_widget(add, Gtk.PackType.END)
+        add.show()
+        self.show_all()
+
+    @property
+    def active_page(self):
+        return self.notebook.get_nth_page(self.notebook.get_current_page())
+
+    def on_close(self, *_):
+        self.get_application().review_quit(self)
+        return True
+
+    def on_key(self, _, event):
+        if (event.state & Gtk.accelerator_get_default_mod_mask()) in (
+                Gdk.ModifierType.CONTROL_MASK,
+                Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK):
+            if event.keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+                self.cycle(-1 if event.state & Gdk.ModifierType.SHIFT_MASK else 1)
+                return True
         return False
+
+    def cycle(self, delta):
+        n = self.notebook.get_n_pages()
+        if n:
+            self.notebook.set_current_page((self.notebook.get_current_page() + delta) % n)
+
+    def switched(self, notebook, page, index):
+        self.set_title(page.caption.get_text() + " — 轻页")
+        def focus():
+            if page.get_toplevel() is self and self.active_page is page and page.ready:
+                page.web.grab_focus()
+            return False
+        GLib.idle_add(focus)
+
+    def select(self, page):
+        self.notebook.set_current_page(self.notebook.page_num(page))
+
+    def append(self, page):
+        # Reuse the live editor on tab switches and when moving it to a window.
+        tab = Gtk.Box(spacing=5)
+        tab.pack_start(page.caption, True, True, 0)
+        close = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+        close.set_relief(Gtk.ReliefStyle.NONE)
+        close.set_focus_on_click(False)
+        close.set_tooltip_text("关闭标签")
+        close.get_accessible().set_name("关闭 " + page.title)
+        close.connect("clicked", lambda _: self.get_application().close_page(page))
+        tab.pack_end(close, False, False, 0)
+        tab.show_all()
+        self.notebook.append_page(page, tab)
+        self.notebook.set_tab_reorderable(page, True)
+        self.select(page)
+
+    def detach_current(self):
+        page = self.active_page
+        if self.notebook.get_n_pages() < 2 or self.get_application().reviewing:
+            return
+        dest = DocumentWindow(self.get_application())
+        page.caption.get_parent().remove(page.caption)
+        self.notebook.remove_page(self.notebook.page_num(page))
+        dest.append(page)
+        dest.present()
+
+    def open_files(self):
+        dialog = Gtk.FileChooserDialog(title="打开 Markdown 文档", transient_for=self,
+                                       action=Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "打开", Gtk.ResponseType.OK)
+        dialog.set_select_multiple(True)
+        active = self.active_page
+        if active and active.document.path:
+            dialog.set_current_folder(str(active.document.path.parent))
+        answer = dialog.run()
+        paths = dialog.get_filenames() if answer == Gtk.ResponseType.OK else []
+        dialog.destroy()
+        for path in paths:
+            self.get_application().open_document(path, self)
 
 
 class InkLeaf(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="io.github.bigbrotherwei.InkLeaf", flags=Gio.ApplicationFlags.HANDLES_OPEN)
+        self.reviewing = False
+        self.deferred = []
+        self.drafts = 0
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -496,28 +649,132 @@ class InkLeaf(Gtk.Application):
             security.register_uri_scheme_as_secure(scheme)
             security.register_uri_scheme_as_cors_enabled(scheme)
 
-    def new_document(self):
-        return EditorWindow(self, Document())
+        self.updater = DesktopUpdater(self, self.prepare_update)
+        GLib.timeout_add_seconds(8, self.updater.check_automatically)
 
-    def open_document(self, path):
-        for window in self.get_windows():
-            if window.document.path == Path(path).resolve():
-                window.present()
-                return window
+    def workspaces(self):
+        return [host for host in self.get_windows() if isinstance(host, DocumentWindow)]
+
+    def pages(self):
+        return [page for host in self.workspaces() for page in host.notebook.get_children()]
+
+    def find_page(self, path):
+        path = Path(path).resolve()
+        return next((page for page in self.pages() if page.document.path == path), None)
+
+    def workspace(self, host=None):
+        active = self.get_active_window()
+        if host or isinstance(active, DocumentWindow):
+            return host or active
+        hosts = self.workspaces()
+        return hosts[0] if hosts else DocumentWindow(self)
+
+    def new_document(self, host=None):
+        if self.reviewing:
+            return
+        self.drafts += 1
+        name = "未命名" if self.drafts == 1 else "未命名 " + str(self.drafts)
+        return self.add_document(Document(), name, host)
+
+    def add_document(self, document, name, host):
+        host = self.workspace(host)
+        page = EditorPage(self, document, name)
+        host.append(page)
+        host.present()
+        return page
+
+    def open_document(self, path, host=None):
+        if self.reviewing:
+            self.deferred.append(path)
+            return
+        existing = self.find_page(path)
+        if existing:
+            existing.present()
+            return existing
         try:
-            return EditorWindow(self, Document(path))
+            return self.add_document(Document(path), "", host)
         except (OSError, ValueError) as error:
-            window = self.get_active_window() or self.new_document()
-            window.alert("打开失败。" + str(error))
-            return window
+            host = self.workspace(host)
+            page = host.active_page or self.new_document(host)
+            page.alert("打开失败。" + str(error))
+            return page
+
+    def release_update_review(self):
+        self.reviewing = False
+        for host in self.workspaces():
+            host.get_child().set_sensitive(True)
+        pending, self.deferred = self.deferred, []
+        for path in pending:
+            self.open_document(path)
+
+    def review(self, pages, accepted):
+        if self.reviewing:
+            return False
+        self.reviewing = True
+        selection = [(host, host.active_page) for host in self.workspaces()]
+        for host, _ in selection:
+            host.get_child().set_sensitive(False)
+        def proceed(ok=True):
+            if not ok:
+                self.release_update_review()
+                return
+            page = next(remaining, None)
+            if page is None:
+                for host, active in selection:
+                    if active:
+                        host.select(active)
+                accepted()
+                return
+            def synced(success):
+                proceed(success and page.review_changes())
+            page.snapshot(synced)
+        remaining = iter(pages)
+
+        def start_when_idle():
+            if any(p.saving or p.export_request for p in pages):
+                return True
+            proceed()
+            return False
+
+        if start_when_idle():
+            GLib.timeout_add(100, start_when_idle)
+        return True
+
+    def close_page(self, page):
+        if not page:
+            return
+        def close():
+            host = page.get_toplevel()
+            page.destroy()
+            if not host.notebook.get_n_pages():
+                host.destroy()
+            self.release_update_review()
+        self.review([page], close)
+
+    def review_quit(self, parent):
+        def finish():
+            for host in self.workspaces():
+                host.destroy()
+            self.quit()
+        self.review(self.pages(), finish)
+
+    def prepare_update(self, parent, success_callback):
+        pages = self.pages()
+        active = parent.active_page if isinstance(parent, DocumentWindow) else None
+        def prepared():
+            reopen = [p for p in pages if p is not active]
+            if active:
+                reopen.append(active)
+            success_callback([str(p.document.path) for p in reopen if p.document.path and p.document.path.is_file()])
+        return self.review(pages, prepared)
 
     def do_activate(self):
-        self.new_document().present()
+        self.new_document()
 
     def do_open(self, files, count, hint):
         for item in files:
             if item.get_path():
-                self.open_document(item.get_path()).present()
+                self.open_document(item.get_path())
 
 
 if __name__ == "__main__":

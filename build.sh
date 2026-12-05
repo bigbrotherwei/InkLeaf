@@ -16,6 +16,7 @@ bundle="$stage/轻页.app"
 app="$bundle/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 cp Info.plist "$app/Info.plist"
+cp LICENSE NOTICE "$app/Resources/"
 [[ -z "${INKLEAF_VERSION:-}" ]] || plutil -replace CFBundleShortVersionString -string "$INKLEAF_VERSION" "$app/Info.plist"
 [[ -z "${INKLEAF_BUILD_NUMBER:-}" ]] || plutil -replace CFBundleVersion -string "$INKLEAF_BUILD_NUMBER" "$app/Info.plist"
 link_args=()

@@ -1,347 +1,248 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
-using Microsoft.Win32;
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.WinForms;
 
 namespace InkLeaf.Windows {
     internal sealed class EditorWindow : Form {
-        private readonly MarkdownFile file;
-        private readonly Action<string,string> open;
-        private readonly DocumentResources resources;
-        private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
-        private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = Int32.MaxValue };
-        private readonly SemaphoreSlim saves = new SemaphoreSlim(1);
-        private bool booted, ready, closing, mayClose, failed, wasReady;
-        private string current, flushId;
-        private TaskCompletionSource<string> pendingFlush;
-        private TaskCompletionSource<string> pendingExport;
-        private string exportId;
-        private readonly string markdownFilter = "Markdown 文档|*.md;*.markdown;*.mdown;*.mkd;*.mkdn;*.mdwn|所有文件|*.*";
-        internal EditorWindow(string path, string draft, Action<string,string> openDocument) {
-            open = openDocument;
-            file = new MarkdownFile(path);
-            resources = new DocumentResources(file);
-            current = draft ?? file.Saved;
-            Width=1150; Height=800; MinimumSize=new Size(570,400);
-            AutoScaleMode=AutoScaleMode.Dpi;
-            StartPosition=FormStartPosition.CenterScreen;
-            Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            Controls.Add(view);
-            var menu = new MenuStrip();
-            var docs = new ToolStripMenuItem("文件(&F)");
-            Add(docs,"新建","Ctrl+N",() => open(null,null));
-            Add(docs,"打开…","Ctrl+O",OpenDialog);
-            Add(docs,"保存","Ctrl+S",() => Run(() => SaveDocumentAsync(false)));
-            Add(docs,"另存为…","Ctrl+Shift+S",() => Run(() => SaveDocumentAsync(true)));
-            docs.DropDownItems.Add(new ToolStripSeparator());
-            Add(docs,"导出为 &HTML…","Ctrl+Shift+E",() => Run(() => ExportDocumentAsync(false)));
-            Add(docs,"导出为 &PDF…","Ctrl+Shift+P",() => Run(() => ExportDocumentAsync(true)));
-            docs.DropDownItems.Add(new ToolStripSeparator());
-            Add(docs,"关闭","Ctrl+W",Close);
-            var edit = new ToolStripMenuItem("编辑(&E)");
-            Add(edit,"撤销","Ctrl+Z",() => Run(() => Script("window.ink.history('undo')")));
-            Add(edit,"重做","Ctrl+Y",() => Run(() => Script("window.ink.history('redo')")));
-            Add(edit,"查找…","Ctrl+F",() => Run(() => Script("window.ink.find.open(false)")));
-            Add(edit,"替换…","Ctrl+H",() => Run(() => Script("window.ink.find.open(true)")));
-            edit.DropDownItems.Add(new ToolStripSeparator());
-            Add(edit,"设置…","Ctrl+,",() => Run(() => Script("window.ink?.settings?.open()")));
-            var help = new ToolStripMenuItem("帮助(&H)");
-            Add(help,"打开使用指南","",() => {
-                open(null,File.ReadAllText(Path.Combine(resources.Assets,"Windows","快速上手.md")));
-            });
-            Add(help,"历史版本与下载","",() => External(new Uri("https://github.com/bigbrotherwei/InkLeaf/releases")));
-            menu.Items.AddRange(new ToolStripItem[]{docs,edit,help}); Controls.Add(menu); MainMenuStrip=menu;
-            FormClosing += OnClosing; Shown += (_, __) => Run(Initialize);
-            UpdateInfo();
+        private readonly TabControl tabs = new TabControl {
+            Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed,
+            ItemSize = new Size(150, 29), ShowToolTips = true, AccessibleName = "文档标签"
+        };
+        private readonly Panel pages = new Panel { Dock = DockStyle.Fill };
+        private readonly Button addTab = new Button { Text = "+", AccessibleName = "新建文档", Dock = DockStyle.Right, Width = 40, FlatStyle = FlatStyle.Flat };
+        private readonly MenuStrip menu = new MenuStrip();
+        private readonly Timer updateTimer = new Timer { Interval = 6000 };
+        private static bool reviewing;
+        private bool allowClose;
+        internal EditorPage ActiveDocument => tabs.SelectedTab?.Tag as EditorPage;
+        private IEnumerable<EditorPage> Members => tabs.TabPages.Cast<TabPage>().Select(tab => (EditorPage)tab.Tag);
+        private static EditorWindow[] Windows => Application.OpenForms.OfType<EditorWindow>().Where(w => !w.IsDisposed).ToArray();
+        internal static IEnumerable<EditorPage> Documents => Windows.SelectMany(window => window.Members);
+
+        internal EditorWindow() {
+            Text = "轻页";
+            Width = 1150; Height = 800; MinimumSize = new Size(570,400);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            StartPosition = FormStartPosition.CenterScreen;
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            addTab.FlatAppearance.BorderSize = 0;
+            addTab.Click += (_, __) => Open(null);
+            var header = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = SystemColors.Window };
+            header.Controls.Add(tabs); header.Controls.Add(addTab);
+            Controls.Add(pages); Controls.Add(header); Controls.Add(menu);
+            MainMenuStrip = menu;
+            BuildMenu();
+            tabs.DrawItem += DrawTab;
+            tabs.SelectedIndexChanged += (_, __) => PresentActive();
+            tabs.MouseDown += TabMouseDown;
+            AllowDrop = true;
+            DragEnter += (_, e) => { if (DroppedFiles(e) != null) e.Effect = DragDropEffects.Copy; };
+            DragDrop += (_, e) => { var files = DroppedFiles(e); if (files != null) foreach (var file in files) Open(file); };
+            FormClosing += (_, e) => {
+                if (allowClose) return;
+                e.Cancel = true;
+                // Finish this WM_CLOSE before closing any Form (including the sender).
+                if (!reviewing) BeginInvoke((Action)(() => Run(() => QuitForUpdateAsync(null))));
+            };
+            Shown += (_, __) => updateTimer.Start();
+            updateTimer.Tick += (_, __) => {
+                updateTimer.Interval = 24 * 60 * 60 * 1000;
+                if (!reviewing) Run(() => DesktopUpdater.CheckAsync(this, automatic:true));
+            };
+            FormClosed += (_, __) => updateTimer.Dispose();
         }
-        private static void Add(ToolStripMenuItem group,string label,string shortcut,Action invoke) {
-            var item = new ToolStripMenuItem(label) { ShortcutKeyDisplayString = shortcut };
-            item.Click += (_, __) => invoke(); group.DropDownItems.Add(item);
+
+        private static string[] DroppedFiles(DragEventArgs e) {
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            return files != null && files.Length > 0 && files.All(path => File.Exists(path) && EditorPage.IsMarkdown(path)) ? files : null;
+        }
+        private void BuildMenu() {
+            var file = new ToolStripMenuItem("文件(&F)");
+            var edit = new ToolStripMenuItem("编辑(&E)");
+            var window = new ToolStripMenuItem("窗口(&W)");
+            var help = new ToolStripMenuItem("帮助(&H)");
+            Add(file,"新建","Ctrl+N",() => Open(null));
+            Add(file,"打开…","Ctrl+O",() => ActiveDocument?.OpenDialog());
+            Add(file,"保存","Ctrl+S",() => OnPage(p => p.SaveDocumentAsync(false)));
+            Add(file,"另存为…","Ctrl+Shift+S",() => OnPage(p => p.SaveDocumentAsync(true)));
+            file.DropDownItems.Add(new ToolStripSeparator());
+            Add(file,"导出为 &HTML…","Ctrl+Shift+E",() => OnPage(p => p.ExportDocumentAsync(false)));
+            Add(file,"导出为 &PDF…","Ctrl+Shift+P",() => OnPage(p => p.ExportDocumentAsync(true)));
+            file.DropDownItems.Add(new ToolStripSeparator());
+            Add(file,"关闭当前文档","Ctrl+W",() => CloseDocument(ActiveDocument));
+            Add(file,"退出轻页","Alt+F4",Close);
+            Add(edit,"撤销","Ctrl+Z",() => OnPage(p => p.Script("window.ink.history('undo')")));
+            Add(edit,"重做","Ctrl+Shift+Z",() => OnPage(p => p.Script("window.ink.history('redo')")));
+            Add(edit,"查找…","Ctrl+F",() => OnPage(p => p.Script("window.ink.find.open(false)")));
+            Add(edit,"替换…","Ctrl+H",() => OnPage(p => p.Script("window.ink.find.open(true)")));
+            edit.DropDownItems.Add(new ToolStripSeparator());
+            Add(edit,"设置…","Ctrl+,",() => OnPage(p => p.Script("window.ink.settings.open()")));
+            Add(window,"上一个标签","Ctrl+Shift+Tab",() => Cycle(-1));
+            Add(window,"下一个标签","Ctrl+Tab",() => Cycle(1));
+            var detach = Add(window,"移到独立窗口","",() => Detach(ActiveDocument));
+            window.DropDownOpening += (_, __) => detach.Enabled = tabs.TabPages.Count > 1;
+            Add(help,"打开使用指南","",() => Open(null, File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"assets","Windows","快速上手.md"))));
+            Add(help,"检查更新","",() => Run(() => DesktopUpdater.CheckAsync(this)));
+            Add(help,"历史版本与下载","",() => EditorPage.External(new Uri("https://github.com/bigbrotherwei/InkLeaf/releases")));
+            menu.Items.AddRange(new ToolStripItem[]{file,edit,window,help});
+        }
+        private static ToolStripMenuItem Add(ToolStripMenuItem group, string name, string shortcut, Action action) {
+            var item = new ToolStripMenuItem(name) { ShortcutKeyDisplayString = shortcut };
+            item.Click += (_, __) => action();
+            group.DropDownItems.Add(item);
+            return item;
+        }
+        private void OnPage(Func<EditorPage,Task> action) {
+            var page = ActiveDocument;
+            if (page != null) Run(() => action(page));
         }
         private async void Run(Func<Task> action) {
-            try { await action(); } catch (Exception e) { if (!IsDisposed) MessageBox.Show(this,e.Message,"轻页",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            try { await action(); } catch (Exception error) {
+                if (!IsDisposed) MessageBox.Show(this,error.Message,"轻页",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            }
         }
-        private Task<string> Script(string code) {
-            if (view.CoreWebView2 == null) throw new InvalidOperationException("编辑器尚未打开。");
-            return view.CoreWebView2.ExecuteScriptAsync(code);
-        }
-        private async Task Initialize() {
+        internal void Open(string path, string draft=null) {
+            if (reviewing) return;
             try {
-                var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InkLeaf","WebView2");
-                var env = await CoreWebView2Environment.CreateAsync(null,profile);
-                if (IsDisposed) return;
-                await view.EnsureCoreWebView2Async(env);
-                var core = view.CoreWebView2;
-                core.Settings.AreHostObjectsAllowed=false;
-                core.Settings.AreBrowserAcceleratorKeysEnabled=false;
-                core.Settings.IsStatusBarEnabled=false;
-                core.Settings.AreDefaultContextMenusEnabled=false;
-                core.Settings.IsZoomControlEnabled=false;
-                core.Settings.IsBuiltInErrorPageEnabled=false;
-                resources.Install(core);
-                core.NavigationStarting += (_, e) => { if (e.Uri != DocumentResources.Page || booted) e.Cancel=true; };
-                core.FrameNavigationStarting += (_, e) => e.Cancel=true;
-                core.NewWindowRequested += (_, e) => e.Handled=true;
-                core.DownloadStarting += (_, e) => e.Cancel=true;
-                core.PermissionRequested += (_, e) => {
-                    e.State = e.Uri == DocumentResources.Page && e.IsUserInitiated && e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead
-                        ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
-                    e.SavesInProfile = false;
-                };
-                core.ProcessFailed += (_, e) => {
-                    if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||
-                        e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) {
-                        failed=true; ready=false;
-                        pendingFlush?.TrySetException(new IOException("编辑器进程意外退出。"));
-                        pendingExport?.TrySetException(new IOException("编辑器进程意外退出。"));
-                        MessageBox.Show(this,"编辑器意外退出。可以使用「文件 → 另存为」保存已接收的文字。","轻页");
-                    }
-                };
-                core.WebMessageReceived += (_, e) => {
-                    if (e.Source != DocumentResources.Page || IsDisposed) return;
-                    var message = e.WebMessageAsJson;
-                    if (message == "\"openDropped\"") {
-                        var files = (e.AdditionalObjects ?? Array.Empty<object>()).OfType<CoreWebView2File>().Select(f => f.Path)
-                            .Where(p => File.Exists(p) && IsMarkdown(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                        BeginInvoke((Action)(() => { foreach (var path in files) open(path,null); }));
-                        return;
-                    }
-                    BeginInvoke((Action)(() => Run(() => Receive(message))));
-                };
-                core.Navigate(DocumentResources.Page);
-            } catch (WebView2RuntimeNotFoundException) {
-                failed=true;
-                if (MessageBox.Show(this,"轻页需要 Microsoft Edge WebView2 运行时。要打开微软官方下载页吗？","轻页",MessageBoxButtons.YesNo) == DialogResult.Yes)
-                    External(new Uri("https://developer.microsoft.com/microsoft-edge/webview2/"));
-                Close();
-            } catch { failed=true; throw; }
-        }
-        private void OpenDialog() {
-            using (var dialog=new OpenFileDialog { Filter=markdownFilter, Multiselect=true, CheckFileExists=true }) {
-                if (dialog.ShowDialog(this) == DialogResult.OK) foreach (var p in dialog.FileNames) open(p,null);
-            }
-        }
-        private async Task Receive(string message) {
-            var data=json.Deserialize<Dictionary<string,object>>(message);
-            if (data == null || !data.TryGetValue("type", out var kind)) return;
-            string get(string name) => data.TryGetValue(name,out var value) ? value as string : null;
-            switch (kind as string) {
-                case "boot":
-                    if (booted) return; booted=true;
-                    var loaded=await Script("(() => {window.ink.load("+json.Serialize(current)+");return window.ink.ready})()");
-                    if (loaded!="true") throw new InvalidOperationException("文档未能载入编辑器。");
-                    ready=wasReady=true; UpdateInfo(); view.Focus(); break;
-                case "flushed":
-                    if (get("id")==flushId && get("value")!=null) pendingFlush?.TrySetResult(get("value"));
-                    break;
-                case "flushError":
-                    if (get("id")==flushId) pendingFlush?.TrySetException(new IOException(get("message")??"编辑器暂时无法保存。"));
-                    break;
-                case "exported":
-                    if (get("id")==exportId && get("value")!=null) pendingExport?.TrySetResult(get("value"));
-                    break;
-                case "exportError":
-                    if (get("id")==exportId) pendingExport?.TrySetException(new IOException(get("message")??"无法导出文档。"));
-                    break;
-                case "edit":
-                    if (ready && get("value")!=null) {
-                        bool before=current!=file.Saved;
-                        current=get("value");
-                        if (before!=(current!=file.Saved)) UpdateInfo();
-                    }
-                    break;
-                case "settingsGet": await RefreshSettings(); break;
-                case "settingsSave":
-                    if (data.TryGetValue("value", out var prefs) && prefs is Dictionary<string,object>) {
-                        string serialized=json.Serialize(prefs);
-                        if (serialized.Length > 1024) break;
-                        using (var key=Registry.CurrentUser.CreateSubKey(@"Software\InkLeaf")) {
-                            key.SetValue("EditorPreferences",serialized,RegistryValueKind.String);
-                        }
-                        foreach (var window in Application.OpenForms.OfType<EditorWindow>().ToArray()) {
-                            if (window.booted && !window.IsDisposed) await window.RefreshSettings();
-                        }
-                    }
-                    break;
-                case "settingsCheckUpdates": External(new Uri("https://github.com/bigbrotherwei/InkLeaf/releases")); break;
-                case "new": open(null,null); break;
-                case "open": OpenDialog(); break;
-                case "close": Close(); break;
-                case "save": await SaveDocumentAsync(false); break;
-                case "saveAs": await SaveDocumentAsync(true); break;
-                case "exportHTML": case "exportPDF": await ExportDocumentAsync(Equals(kind,"exportPDF")); break;
-                case "image": if (ready) await PickImage(); break;
-                case "link":
-                    if (Uri.TryCreate(get("url"),UriKind.Absolute,out var uri)) {
-                        if (uri.Host == DocumentResources.Host) {
-                            var local=resources.LocalPath(uri);
-                            if (local!=null && IsMarkdown(local)) open(local,null);
-                        } else External(uri);
-                    }
-                    break;
-                case "zoomIn": case "zoomOut": case "zoomReset":
-                    var factor=view.ZoomFactor;
-                    view.ZoomFactor=Equals(kind,"zoomReset") ? 1 : Math.Max(.5,Math.Min(2,Math.Round(factor + (Equals(kind,"zoomIn")?.1:-.1),1)));
-                    UpdateInfo(); break;
-            }
-        }
-        private async Task RefreshSettings() {
-            using (var key=Registry.CurrentUser.OpenSubKey(@"Software\InkLeaf")) {
-                string stored=key?.GetValue("EditorPreferences") as string;
-                var prefs=new Dictionary<string,object>();
-                if (!String.IsNullOrEmpty(stored) && stored.Length <= 1024) {
-                    try { prefs=json.Deserialize<Dictionary<string,object>>(stored) ?? prefs; }
-                    catch (ArgumentException) { /* An invalid preference falls back to the editor defaults. */ }
-                    catch (InvalidOperationException) { }
+                if (path != null) {
+                    path = Path.GetFullPath(path);
+                    var existing = Documents.FirstOrDefault(p => String.Equals(path, p.PathName, StringComparison.OrdinalIgnoreCase));
+                    if (existing != null) { existing.Host.SelectDocument(existing); return; }
                 }
-                var host=new {version=Application.ProductVersion.Split('+')[0],updates="releases"};
-                await Script("window.ink?.settings?.apply("+json.Serialize(prefs)+","+json.Serialize(host)+")");
+                var page = new EditorPage(this, path, draft);
+                Attach(page);
+                page.Start();
+            } catch (Exception error) { MessageBox.Show(this,error.Message,"轻页",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+        }
+        private TabPage TabOf(EditorPage page) => tabs.TabPages.Cast<TabPage>().FirstOrDefault(tab => tab.Tag == page);
+        private void Attach(EditorPage page) {
+            page.Host = this;
+            pages.Controls.Add(page);
+            var tab = new TabPage { Text = page.NameInTabs, Tag = page, ToolTipText = page.PathName ?? page.NameInTabs };
+            tabs.TabPages.Add(tab);
+            tabs.SelectedTab = tab;
+            PresentActive();
+        }
+        internal void SelectDocument(EditorPage page) {
+            var tab = TabOf(page);
+            if (tab == null) return;
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+            tabs.SelectedTab = tab;
+            PresentActive();
+        }
+        internal void Cycle(int by) {
+            int count = tabs.TabPages.Count;
+            if (!reviewing && count > 1) tabs.SelectedIndex = (tabs.SelectedIndex + count + by) % count;
+        }
+        private void PresentActive() {
+            var active = ActiveDocument;
+            if (active == null) return;
+            foreach (var member in Members) member.Visible = member == active;
+            active.BringToFront();
+            UpdateCaption(active);
+            if (!reviewing) active.FocusEditor();
+        }
+        internal void UpdateCaption(EditorPage page) {
+            var tab = TabOf(page);
+            if (tab == null) return;
+            tab.Text = (page.IsDirty ? "* " : "") + page.NameInTabs;
+            tab.ToolTipText = page.PathName ?? page.NameInTabs;
+            tabs.Invalidate();
+            if (ActiveDocument == page) Text = tab.Text + " — 轻页";
+        }
+        private Rectangle CloseRect(Rectangle tab) {
+            int size = Math.Min(tab.Height, 22 * DeviceDpi / 96);
+            return new Rectangle(tab.Right-size-3, tab.Top+(tab.Height-size)/2, size, size);
+        }
+        private void DrawTab(object sender, DrawItemEventArgs e) {
+            var tab = tabs.TabPages[e.Index];
+            bool active = tabs.SelectedIndex == e.Index;
+            e.Graphics.FillRectangle(active ? SystemBrushes.Window : SystemBrushes.Control, e.Bounds);
+            var close = CloseRect(e.Bounds);
+            var text = Rectangle.FromLTRB(e.Bounds.Left+8, e.Bounds.Top, close.Left, e.Bounds.Bottom);
+            TextRenderer.DrawText(e.Graphics,tab.Text,tabs.Font,text, SystemColors.ControlText,
+                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(e.Graphics,"×",tabs.Font,close,SystemColors.GrayText,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+            if (active) e.Graphics.FillRectangle(SystemBrushes.Highlight,e.Bounds.Left,e.Bounds.Bottom-2,e.Bounds.Width,2);
+        }
+        private void TabMouseDown(object sender, MouseEventArgs e) {
+            for (int i=0; i<tabs.TabPages.Count; i++) {
+                var bounds = tabs.GetTabRect(i);
+                if (!bounds.Contains(e.Location)) continue;
+                var page = (EditorPage)tabs.TabPages[i].Tag;
+                if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && CloseRect(bounds).Contains(e.Location))) CloseDocument(page);
+                else if (e.Button == MouseButtons.Right) {
+                    var actions = new ContextMenuStrip();
+                    actions.Items.Add("移到独立窗口",null,(_, __) => Detach(page)).Enabled = tabs.TabPages.Count > 1;
+                    actions.Items.Add("关闭文档",null,(_, __) => CloseDocument(page));
+                    actions.Closed += (_, __) => actions.Dispose();
+                    actions.Show(tabs,e.Location);
+                }
+                return;
             }
         }
-        private static void External(Uri url) {
-            if ((url.Scheme=="https" || url.Scheme=="http") && String.IsNullOrEmpty(url.UserInfo) || url.Scheme=="mailto")
-                Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute=true });
-        }
-        private async Task PickImage() {
-            using (var dialog = new OpenFileDialog { Filter="图片文件|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.avif",CheckFileExists=true }) {
-                if (dialog.ShowDialog(this)!=DialogResult.OK) return;
-                var path=dialog.FileName;
-                if (!DocumentResources.ImageTypes.TryGetValue(Path.GetExtension(path),out var mime)) return;
-                string source=null;
-                if (file.PathName!=null) {
-                    string folder=Path.GetDirectoryName(file.PathName).TrimEnd('\\')+"\\";
-                    if (path.StartsWith(folder,StringComparison.OrdinalIgnoreCase)) {
-                        string relative=path.Substring(folder.Length).Replace('\\','/');
-                        var uri=new Uri(new Uri(DocumentResources.Page),String.Join("/",relative.Split('/').Select(Uri.EscapeDataString)));
-                        if (resources.LocalPath(uri)!=null) source=relative;
-                    }
-                }
-                if (source==null) source="data:"+mime+";base64,"+Convert.ToBase64String(File.ReadAllBytes(path));
-                await Script("window.ink.insertImage("+json.Serialize(source)+","+json.Serialize(Path.GetFileNameWithoutExtension(path))+")");
+        protected override bool ProcessCmdKey(ref Message msg, Keys key) {
+            if (key == (Keys.Control|Keys.W)) { CloseDocument(ActiveDocument); return true; }
+            if (key == (Keys.Control|Keys.Tab) || key == (Keys.Control|Keys.Shift|Keys.Tab)) {
+                Cycle((key & Keys.Shift) != 0 ? -1 : 1); return true;
             }
+            return base.ProcessCmdKey(ref msg,key);
         }
-        private void UpdateInfo() {
-            string name=file.PathName==null?"未命名":Path.GetFileName(file.PathName);
-            bool dirty=current!=file.Saved;
-            Text=(dirty?"* ":"")+name+" — 轻页";
-            if (ready) Run(()=>Script("window.ink.setDocumentInfo("+json.Serialize(name)+","+(dirty?"false":file.PathName==null?"null":"true")+","+Math.Round(view.ZoomFactor*100)+")"));
+        private void RemoveTab(EditorPage page) {
+            var tab = TabOf(page);
+            if (tab == null) return;
+            var selected = tabs.SelectedTab;
+            int index = tabs.TabPages.IndexOf(tab);
+            tabs.TabPages.Remove(tab);
+            tab.Dispose();
+            if (selected != tab && selected != null) tabs.SelectedTab = selected;
+            else if (tabs.TabPages.Count > 0) tabs.SelectedIndex = Math.Min(index,tabs.TabPages.Count-1);
         }
-        private async Task<string> Flush() {
-            if (failed) throw new IOException("编辑器已关闭。请通过「另存为」保存已经同步的文字副本。");
-            if (!ready) throw new InvalidOperationException("正在打开文档，请稍后保存。");
-            var reply=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            pendingFlush=reply; flushId=Guid.NewGuid().ToString("N");
-            try {
-                view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { type="flush",id=flushId }));
-                if (await Task.WhenAny(reply.Task,Task.Delay(15000))!=reply.Task) throw new TimeoutException("编辑器尚未准备好，请稍后重试。");
-                return await reply.Task;
-            } finally { flushId=null; pendingFlush=null; }
+        private void Detach(EditorPage page) {
+            if (reviewing || page == null || tabs.TabPages.Count < 2) return;
+            var target = new EditorWindow { StartPosition = FormStartPosition.Manual, Location = new Point(Left+26, Top+26), Size = Size };
+            target.Show();
+            RemoveTab(page);
+            target.Attach(page);
+            target.Activate();
         }
-        private async Task<bool> SaveDocumentAsync(bool saveAs) {
-            await saves.WaitAsync();
-            try {
-                if (failed && (!saveAs || !wasReady)) throw new IOException("编辑器当前不可用。已同步的文字可通过「另存为」恢复。");
-                string name=file.PathName;
-                if (saveAs || name==null) {
-                    using (var dialog=new SaveFileDialog { Filter=markdownFilter,DefaultExt="md",FileName=name==null?"未命名.md":Path.GetFileName(name),
-                                InitialDirectory=name==null?"":Path.GetDirectoryName(name),OverwritePrompt=true }) {
-                        if (dialog.ShowDialog(this)!=DialogResult.OK) return false;
-                        name=dialog.FileName;
-                    }
-                }
-                if (file.HasExternalChanges(name) && MessageBox.Show(this,"磁盘上的文档已经改变。覆盖它吗？","轻页",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return false;
-                string content=failed ? current : await Flush();
-                file.Save(name,content);
-                UpdateInfo();
-                if (ready) await Script("window.ink.showSavedNotice()");
-                return true;
-            } finally { saves.Release(); }
-        }
-        private static bool IsMarkdown(string path) =>
-            new[]{".md",".markdown",".mdown",".mkd",".mkdn",".mdwn"}.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase);
 
-        private async Task ExportDocumentAsync(bool pdf) {
-            if (!ready || failed || pendingExport!=null) return;
-            string ext=pdf ? "pdf" : "html", title=Path.GetFileNameWithoutExtension(file.PathName) ?? "未命名";
-            using (var dialog=new SaveFileDialog { Filter=ext.ToUpperInvariant()+" 文件|*."+ext, DefaultExt=ext, FileName=title+"."+ext,
-                    InitialDirectory=file.PathName==null ? "" : Path.GetDirectoryName(file.PathName), OverwritePrompt=true }) {
-                if (dialog.ShowDialog(this)!=DialogResult.OK) return;
-                var destination=dialog.FileName;
-                if (!String.Equals(Path.GetExtension(destination),"."+ext,StringComparison.OrdinalIgnoreCase) ||
-                    String.Equals(destination,file.PathName,StringComparison.OrdinalIgnoreCase)) throw new IOException("请选择独立的 ."+ext+" 文件。");
-                var reply=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-                pendingExport=reply; exportId=Guid.NewGuid().ToString("N");
-                string temp=Path.Combine(Path.GetDirectoryName(destination),".inkleaf-"+Guid.NewGuid().ToString("N")+"."+ext);
+        private static void SetReviewing(bool value) {
+            reviewing = value;
+            foreach (var window in Windows) {
+                window.pages.Enabled = window.menu.Enabled = window.tabs.Enabled = window.addTab.Enabled = !value;
+            }
+        }
+        internal void CloseDocument(EditorPage page) {
+            if (reviewing || page == null || TabOf(page) == null) return;
+            Run(async () => {
+                SetReviewing(true);
                 try {
-                    view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { type="export",id=exportId,title }));
-                    if (await Task.WhenAny(reply.Task,Task.Delay(60000))!=reply.Task) throw new IOException("导出文档超时。");
-                    string html=await reply.Task;
-                    if (pdf) await PrintDocumentAsync(html,temp);
-                    else File.WriteAllText(temp,html,new System.Text.UTF8Encoding(false));
-                    if (File.Exists(destination)) File.Replace(temp,destination,null);
-                    else File.Move(temp,destination);
-                } finally {
-                    pendingExport=null; exportId=null;
-                    if (File.Exists(temp)) File.Delete(temp);
-                }
-            }
+                    if (!await page.ReviewCloseAsync()) return;
+                    RemoveTab(page);
+                    page.Dispose();
+                    if (tabs.TabPages.Count == 0) { allowClose = true; Close(); }
+                } finally { SetReviewing(false); }
+            });
         }
-
-        private async Task PrintDocumentAsync(string html, string output) {
-            const string page="https://export.inkleaf.invalid/document";
-            using (var print=new WebView2 { Size=new Size(800,1060), TabStop=false, Location=new Point(-2000,0) }) {
-                Controls.Add(print);
-                await print.EnsureCoreWebView2Async(view.CoreWebView2.Environment);
-                var core=print.CoreWebView2;
-                core.Settings.IsScriptEnabled=false;
-                core.Settings.AreHostObjectsAllowed=false;
-                core.Settings.IsWebMessageEnabled=false;
-                ulong? navigation=null;
-                core.NavigationStarting+=(_,e)=> { if (e.Uri==page) navigation=e.NavigationId; else e.Cancel=true; };
-                core.FrameNavigationStarting+=(_,e)=>e.Cancel=true;
-                core.NewWindowRequested+=(_,e)=>e.Handled=true;
-                core.AddWebResourceRequestedFilter(page,CoreWebView2WebResourceContext.Document);
-                core.WebResourceRequested+=(_,e)=>e.Response=core.Environment.CreateWebResourceResponse(
-                    new MemoryStream(System.Text.Encoding.UTF8.GetBytes(html)),200,"OK","Content-Type: text/html; charset=utf-8");
-                var loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                core.NavigationCompleted+=(_,e)=> { if (e.NavigationId==navigation) loaded.TrySetResult(e.IsSuccess); };
-                core.Navigate(page);
-                if (await Task.WhenAny(loaded.Task,Task.Delay(45000))!=loaded.Task || !await loaded.Task) throw new IOException("PDF 排版未完成。");
-                // CDP waits for the print document's actual fonts rather than the editor's fonts.
-                await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate","{\"expression\":\"document.fonts.ready.then(() => true)\",\"awaitPromise\":true,\"returnByValue\":true}");
-                var settings=core.Environment.CreatePrintSettings();
-                settings.ShouldPrintBackgrounds=true; settings.ShouldPrintHeaderAndFooter=false;
-                var printing=core.PrintToPdfAsync(output,settings);
-                if (await Task.WhenAny(printing,Task.Delay(120000))!=printing || !await printing) throw new IOException("无法生成 PDF 文件。");
-            }
-        }
-        private async void OnClosing(object sender, FormClosingEventArgs e) {
-            if (mayClose || (!wasReady && (!booted || failed))) return;
-            e.Cancel=true;
-            if (closing || pendingExport!=null) return;
-            closing=true;
+        internal static async Task<bool> QuitForUpdateAsync(Action<string[]> startInstaller) {
+            if (reviewing) return false;
+            var windows = Windows;
+            SetReviewing(true);
             try {
-                await saves.WaitAsync();
-                string content;
-                try { content=failed ? current : await Flush(); } finally { saves.Release(); }
-                if (failed || content!=file.Saved) {
-                    var prompt = failed ? "编辑器异常退出，最后的输入可能尚未同步。要另存已经收到的文字吗？" : "保存对「"+(Path.GetFileName(file.PathName)??"未命名")+"」的更改吗？";
-                    var answer=MessageBox.Show(this,prompt,"轻页",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
-                    if (answer==DialogResult.Cancel || (answer==DialogResult.Yes && !await SaveDocumentAsync(failed))) return;
-                }
-                mayClose=true;
-                BeginInvoke((Action)Close);
-            } catch (Exception error) { MessageBox.Show(this,error.Message,"轻页"); }
-            finally { closing=false; }
+                var docs = windows.SelectMany(window => window.Members).ToArray();
+                foreach (var page in docs)
+                    if (!await page.ReviewCloseAsync()) return false;
+                startInstaller?.Invoke(docs.Select(p => p.PathName).Where(path => path != null).ToArray());
+                foreach (var window in windows) { window.allowClose = true; window.Close(); }
+                return true;
+            } finally { SetReviewing(false); }
         }
     }
 }

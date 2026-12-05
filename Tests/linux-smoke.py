@@ -49,7 +49,7 @@ def open_file():
     process = subprocess.Popen(["/usr/bin/inkleaf", str(document)])
     wait_for(lambda: process.poll() is not None, "CLI file-open delivery")
     assert process.returncode == 0
-    window = wait_for(lambda: app.get_active_window(), "desktop window")
+    window = wait_for(lambda: app.find_page(document), "desktop document tab")
     wait_for(lambda: window.ready, "editor initialization")
     wait_for(lambda: evaluate(window, "window.ink.ready && !!document.querySelector('.vditor-reset h1')"), "rendered heading")
     return window
@@ -111,14 +111,27 @@ def check_file_drop(window):
     finally:
         press("mouseup", "1")
     try:
-        wait_for(lambda: set(files) <= {w.document.path for w in app.get_windows() if w.ready}, "open both dropped documents")
+        wait_for(lambda: set(files) <= {w.document.path for w in app.pages() if w.ready}, "open both dropped documents")
     finally:
         source.destroy()
-    for opened in app.get_windows():
-        if opened.document.path in files:
-            opened.close()
-    wait_for(lambda: app.get_windows() == [window], "close dropped documents")
-    print("PASS dragging two Markdown files opens two documents", flush=True)
+    assert app.workspaces() == [window.get_toplevel()]
+    assert len(app.pages()) == 3
+    first = app.find_page(files[0])
+    assert app.open_document(files[0]) is first and len(app.pages()) == 3
+    host = first.get_toplevel()
+    assert host.active_page is first
+    focus_document(window)
+    press("key", "ctrl+Tab")
+    wait_for(lambda: host.active_page is first, "Ctrl+Tab switches to next document")
+    host.detach_current()
+    assert len(app.workspaces()) == 2 and first.get_toplevel().active_page is first
+    app.close_page(first)
+    wait_for(lambda: len(app.workspaces()) == 1, "close detached document")
+    second = app.find_page(files[1])
+    second.present()
+    app.close_page(second)
+    wait_for(lambda: app.pages() == [window], "close dropped tabs, keeping original editor")
+    print("PASS dragging two Markdown files opens adjacent tabs, reuse, keyboard switch and detach", flush=True)
 
 
 def check_export(window):
@@ -147,7 +160,7 @@ def check_export(window):
 
 def check_wheel_over_table_divider(window):
     wid = focus_document(window)
-    offset_x, offset_y = window.web.translate_coordinates(window, 0, 0)
+    offset_x, offset_y = window.web.translate_coordinates(window.get_toplevel(), 0, 0)
     area = "document.querySelector('.vditor-wysiwyg > .vditor-reset')"
     handle = "document.getElementById('table-column-resize')"
     original_top = evaluate(window, f"{area}.scrollTop")
@@ -176,7 +189,7 @@ def check_wheel_over_table_divider(window):
 
 def check_table_edge_resize(window):
     wid = focus_document(window)
-    offset_x, offset_y = window.web.translate_coordinates(window, 0, 0)
+    offset_x, offset_y = window.web.translate_coordinates(window.get_toplevel(), 0, 0)
     table = "document.querySelector('.vditor-reset table[data-block]')"
     handle = "document.getElementById('table-column-resize')"
     start_x, y, end_x = evaluate(window, f"""(() => {{
@@ -258,6 +271,23 @@ assert evaluate(window, """(() => {
 installed_version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "inkleaf"], text=True)
 wait_for(lambda: evaluate(window, "document.getElementById('settings-version').textContent") == "当前版本 " + installed_version,
          "settings show the installed package version")
+checks = []
+native_check = app.updater.check
+app.updater.check = lambda host, automatic=False: checks.append((host, automatic))
+try:
+    assert evaluate(window, """(() => {
+        document.getElementById('settings-tab-updates').click();
+        const auto = document.getElementById('settings-automatic');
+        if (!auto.getClientRects().length || auto.checked || document.getElementById('settings-check').textContent !== '检查更新') return false;
+        document.getElementById('settings-check').click();
+        auto.click(); return true;
+    })()""")
+    wait_for(lambda: (window.get_toplevel(), False) in checks and app.updater.automatic, "integrated update and persisted preference")
+    assert json.loads(app.updater.config.read_text())["automatic"]
+    evaluate(window, "document.getElementById('settings-automatic').click(); document.getElementById('settings-tab-general').click(); true")
+    wait_for(lambda: not app.updater.automatic, "automatic update preference switched off")
+finally:
+    app.updater.check = native_check
 assert evaluate(window, """(() => {
     const choice = document.getElementById('setting-font-size');
     choice.value = '18'; choice.dispatchEvent(new Event('change', {bubbles: true}));
@@ -272,7 +302,7 @@ x, y = evaluate(window, """(() => {
     button.scrollIntoView({block:'center',behavior:'auto'});
     const r = button.getBoundingClientRect(); return [r.x + r.width/2, r.y + r.height/2];
 })()""")
-offset_x, offset_y = window.web.translate_coordinates(window, 0, 0)
+offset_x, offset_y = window.web.translate_coordinates(window.get_toplevel(), 0, 0)
 clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
 clipboard.set_text("before copy", -1)
 press("mousemove", "--window", wid, str(round(offset_x + x)), str(round(offset_y + y)), "click", "1")
@@ -304,8 +334,50 @@ check_wheel_over_table_divider(reopened)
 check_table_edge_resize(reopened)
 check_file_drop(reopened)
 assert document.read_bytes() == saved
-reopened.close()
-wait_for(lambda: not app.get_windows(), "close reopened document")
+# Titlebar close and upgrade share the same review. Respect a later Cancel
+# even after another page's discard, including pages in a detached window.
+other = scratch / "Other.md"
+other.write_text("# Original", encoding="utf-8")
+second = app.open_document(other)
+wait_for(lambda: second.ready, "second tab ready")
+host = reopened.get_toplevel()
+assert host is second.get_toplevel()
+host.detach_current()
+assert second.get_toplevel() is not host
+for page, value in [(reopened, "latest editor revision"), (second, "second editor revision")]:
+    evaluate(page, "window.ink.load(" + json.dumps("# " + value) + "); true")
+reviewed = []
+def decide(prompt, *choices):
+    assert "保存对「" in prompt
+    reviewed.append(prompt)
+    return Gtk.ResponseType.NO if len(reviewed) == 1 else Gtk.ResponseType.CANCEL
+reopened.alert = second.alert = decide
+host.close()
+wait_for(lambda: len(reviewed) == 2 and not app.reviewing, "cancel quit after first review")
+assert len(app.pages()) == 2 and len(app.workspaces()) == 2
+assert "latest editor revision" in evaluate(reopened, "window.ink.snapshot()")
+assert "second editor revision" in evaluate(second, "window.ink.snapshot()")
+assert document.read_bytes() == saved and other.read_text() == "# Original"
+# Direct an update through the normal pre-install review; a failed install
+# releases all surfaces and retains the same live editors and unsaved changes.
+reviewed.clear()
+contexts = []
+assert app.prepare_update(host, contexts.append)
+wait_for(lambda: len(reviewed) == 2 and not app.reviewing, "cancel upgrade")
+assert not contexts
+second.alert = reopened.alert = lambda *args: Gtk.ResponseType.NO
+assert app.prepare_update(host, contexts.append)
+wait_for(lambda: bool(contexts), "prepared update")
+assert app.reviewing and set(contexts[0]) == {str(document), str(other)}
+assert all(not w.get_child().get_sensitive() for w in app.workspaces())
+app.release_update_review()
+assert all(w.get_child().get_sensitive() for w in app.workspaces())
+reopened.alert = second.alert = lambda *args: Gtk.ResponseType.YES
+host.close()
+wait_for(lambda: not app.workspaces(), "close quits all windows after saving all documents")
+assert "latest editor revision" in document.read_text(encoding="utf-8-sig")
+assert "second editor revision" in other.read_text()
+print("PASS native close/upgrade preserves both tabs on cancel, then saves all and exits", flush=True)
 app.release()
 print("PASS desktop file and clipboard operations: CLI open, local image, settings, code copy, Ctrl+S, BOM/CRLF, Ctrl+W and reopen.", flush=True)
 assert not report["failures"], report

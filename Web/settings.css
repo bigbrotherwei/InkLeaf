@@ -35,3 +35,8 @@
 .settings-app h3 { margin: 0; font-size: 17px; }
 #settings-check { margin-top: 4px; }
 #settings-check:hover, .settings-group [data-shortcut]:hover { background: var(--bar); }
+
+#settings-automatic-label:not([hidden]) { display: block; margin: 12px 0; font-size: 13px; }
+.settings-content .settings-license { margin: 16px 0 0; font-size: 11px; }
+
+#settings-source { border: 0; background: transparent; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }

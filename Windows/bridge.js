@@ -36,6 +36,12 @@
   document.addEventListener("keydown", event => {
     if (!event.isTrusted || event.repeat || event.isComposing || !event.ctrlKey || event.metaKey || event.altKey) return;
     const k = event.key.toLowerCase();
+    if (k === "tab") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      send({type: event.shiftKey ? "previousTab" : "nextTab"});
+      return;
+    }
     if (event.shiftKey && (k === "e" || k === "p")) {
       event.preventDefault();
       event.stopImmediatePropagation();

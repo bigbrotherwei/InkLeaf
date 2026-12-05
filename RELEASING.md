@@ -96,3 +96,7 @@ shasum -a 256 "$dmg"
 首次从官网手动安装带更新器的版本后，后续可以在应用内升级。需要在发行前演练时，运行 `python3 Tests/release-update.py`。它使用临时签名与隔离的应用副本。
 
 有关接入、签名与发布清单的细节见 [Sparkle 官方文档](https://sparkle-project.org/documentation/publishing/) 和 [Apple Developer ID 文档](https://developer.apple.com/developer-id/)。
+
+## Windows 与 Ubuntu 的应用内更新
+
+自 1.1.3 起，客户端从官方 GitHub Releases 查询同平台的新版本（包括仓库的公开测试版），读取分组说明并核对安装包大小与 SHA-256。Windows 发布完整的 x64 ZIP，Ubuntu 发布 amd64 DEB。发布目录保留对应源码标签、完整许可证和原作者署名。Windows 和 Ubuntu 的 1.1.2 及更早版本需要手动完成首次升级。

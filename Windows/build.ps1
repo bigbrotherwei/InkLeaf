@@ -31,6 +31,7 @@ try {
     Copy-Item (Join-Path $PSScriptRoot 'bridge.js') (Join-Path $assets 'Windows')
     Copy-Item (Join-Path $PSScriptRoot '快速上手.md') (Join-Path $assets 'Windows')
     Copy-Item (Join-Path $PSScriptRoot '使用说明.txt') $stage
+    foreach ($notice in @('LICENSE','NOTICE')) { Copy-Item (Join-Path $repository $notice) $stage }
     # Keep the editor on its own origin; the read-only assets host is the sole source of scripts.
     $utf8 = [Text.UTF8Encoding]::new($false)
     Get-ChildItem (Join-Path $assets 'Web') -File -Recurse | Where-Object { $_.Extension -in @('.html','.js','.css') } | ForEach-Object {
@@ -43,9 +44,15 @@ try {
         $source = $source.Replace('⌘O','Ctrl+O').Replace('⌘ 增减','Ctrl 增减')
         [IO.File]::WriteAllText($_.FullName,$source,$utf8)
     }
-    foreach ($relative in @('InkLeaf.exe','WebView2Loader.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','assets/Web/index.html','assets/Vendor/vditor/dist/index.min.js')) {
+    foreach ($relative in @('InkLeaf.exe','InkLeaf.Update.exe','LICENSE','NOTICE','WebView2Loader.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','assets/Web/index.html','assets/Vendor/vditor/dist/index.min.js')) {
         if (!(Test-Path (Join-Path $stage $relative))) { throw "Missing artifact: $relative" }
     }
+    # The updater replaces only files listed in the installed package manifest.
+    $manifest = @(Get-ChildItem $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
+        $relative = $_.FullName.Substring($stage.Length + 1).Replace('\','/')
+        (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $relative
+    })
+    [IO.File]::WriteAllLines((Join-Path $stage 'InkLeaf.files'), [string[]]$manifest, $utf8)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $temporary $name
     [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip,[IO.Compression.CompressionLevel]::Optimal,$false,[Text.Encoding]::UTF8)
