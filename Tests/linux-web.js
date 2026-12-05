@@ -12,6 +12,7 @@
   const area = document.querySelector(".vditor-wysiwyg > .vditor-reset");
   const diagram = area.querySelector(".diagram-edit-toggle").closest('[data-type="code-block"]');
   const toolbar = diagram.querySelector(".vditor-copy");
+  const svg = diagram.querySelector(".language-mermaid > svg");
   const originalWidth = diagram.style.width;
   const top = area.scrollTop;
   try {
@@ -22,7 +23,9 @@
     const copy = toolbar.querySelector(".code-copy").getBoundingClientRect();
     check(type.width > 0 && edit.left >= type.right - 1 && edit.left - type.right <= 12 &&
       copy.left >= edit.right - 1 && copy.right <= bar.right + 1, "compact diagram header");
-    check(diagram.querySelector(".language-mermaid > svg").getBoundingClientRect().width > 0, "Mermaid SVG width");
+    const chart = svg.getBoundingClientRect();
+    check(chart.width > 0 && chart.height > 0 && chart.width <= bar.width + 1 &&
+      svg.querySelectorAll(".nodes .node").length === 2 && !!svg.querySelector(".edgePaths path"), "compact Mermaid flowchart");
   } finally {
     diagram.style.width = originalWidth;
   }

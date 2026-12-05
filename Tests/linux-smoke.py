@@ -54,6 +54,21 @@ def open_file():
     return window
 
 
+def wait_for_diagram(window):
+    ready = """(() => {
+      const svg = document.querySelector('.language-mermaid > svg');
+      const box = svg?.getBoundingClientRect();
+      return !!box && box.width > 0 && box.height > 0 && svg.querySelectorAll('.nodes .node').length === 2 &&
+        [...svg.querySelectorAll('.edgePaths path')].some(path => path.getTotalLength() > 0);
+    })()"""
+    try:
+        wait_for(lambda: evaluate(window, ready), "painted Mermaid nodes and edge")
+    except AssertionError:
+        error = evaluate(window, "document.querySelector('.language-mermaid small')?.textContent || typeof window.mermaid")
+        print("Mermaid renderer:", error, flush=True)
+        raise
+
+
 def press(*args):
     subprocess.run(["xdotool", *args], check=True)
 
@@ -81,10 +96,9 @@ for label in ("编辑代码", "收起代码"):
     check = diagram_position + "(" + json.dumps(label) + ")"
     wait_for(lambda: evaluate(window, check), "diagram toolbar placement: " + label)
     evaluate(window, "document.querySelector('.diagram-edit-toggle').click(); true")
-wait_for(lambda: evaluate(window, "!!document.querySelector('.language-mermaid > svg')"), "rendered Mermaid SVG")
+wait_for_diagram(window)
 report = evaluate(window, Path(__file__).with_name("linux-web.js").read_text())
 print("WebKit web QA:", report, flush=True)
-assert not report["failures"], report
 assert evaluate(window, """(() => {
     const button = document.getElementById('open-settings');
     if (!button?.getClientRects().length) return false;
@@ -132,9 +146,12 @@ assert saved.count(b"void review()") == 1, "Copy must not insert a second code b
 press("key", "ctrl+w")
 wait_for(lambda: not app.get_windows(), "Ctrl+W closed the saved document")
 reopened = open_file()
+wait_for_diagram(reopened)
 assert evaluate(reopened, f"document.querySelector('.vditor-wysiwyg').innerText.includes({json.dumps(marker)})")
 wait_for(lambda: evaluate(reopened, "document.documentElement.style.getPropertyValue('--document-size') === '18px'"), "preferences after reopen")
 reopened.close()
 wait_for(lambda: not app.get_windows(), "close reopened document")
 app.release()
-print("PASS installed Linux desktop: CLI open, editable table, local image, settings, Ctrl+S, BOM/CRLF, Ctrl+W and reopen.")
+print("PASS desktop file and clipboard operations: CLI open, local image, settings, code copy, Ctrl+S, BOM/CRLF, Ctrl+W and reopen.", flush=True)
+assert not report["failures"], report
+print("PASS installed Linux desktop and WebKit layout.")
