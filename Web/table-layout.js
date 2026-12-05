@@ -160,7 +160,7 @@ function installTableLayout(editor, publish) {
   // never capture an intermediate drag position.
   const preview = document.createElement("style");
   document.head.append(preview);
-  let target = null, drag = null, frame = null;
+  let target = null, drag = null, frame = null, hoverX = 0, hoverY = 0;
 
   function hide() {
     target = null;
@@ -203,6 +203,8 @@ function installTableLayout(editor, publish) {
   }
 
   function hover(event) {
+    hoverX = event.clientX;
+    hoverY = event.clientY;
     target = hit(event);
     if (!target) { hide(); return; }
     const last = target.index === target.cell.parentElement.cells.length - 1;
@@ -337,7 +339,14 @@ function installTableLayout(editor, publish) {
     }
   }, true);
   window.addEventListener("blur", () => { finish(false); hide(); });
-  document.addEventListener("scroll", () => { if (target) position(); }, true);
-  window.addEventListener("resize", () => { if (target) position(); });
+  function viewportChanged() {
+    if (!target) return;
+    if (drag) { position(); return; }
+    const cell = document.elementFromPoint(hoverX, hoverY);
+    if (cell) hover({target: cell, clientX: hoverX, clientY: hoverY});
+    else hide();
+  }
+  document.addEventListener("scroll", viewportChanged, true);
+  window.addEventListener("resize", viewportChanged);
   return {reset() { finish(false); hide(); }, flush() { finish(true); }};
 }

@@ -94,30 +94,35 @@ extension Verify {
         const table = body.querySelector('table');
         table.scrollLeft = 0;
         const cell = table.rows[1].cells[0].getBoundingClientRect();
-        return [cell.right - 3, cell.top + cell.height/2];
+        const x = cell.right - 3, y = cell.top + cell.height/2;
+        const at = document.elementFromPoint(x, y);
+        at.dispatchEvent(new PointerEvent('pointermove', {bubbles:true, clientX:x, clientY:y}));
+        if (document.getElementById('table-column-resize').hidden) throw Error('未命中列分隔线');
+        window.tableTestWheelReachedGrid = false;
+        body.addEventListener('wheel', event => {
+          window.tableTestWheelReachedGrid = event.isTrusted && !!event.target.closest('td,th') &&
+            Math.abs(event.clientX - x) < 2 && Math.abs(event.clientY - y) < 2;
+        }, {capture:true, once:true});
+        return [x, y];
         """
         guard let coords = try await web.callAsyncJavaScript(prepare, arguments: [:], in: nil, contentWorld: .page) as? [CGFloat],
               coords.count == 2 else { throw CheckError(message: "无法定位列分隔线") }
-        try mouse(.mouseMoved, in: web, at: coords)
-        for _ in 0..<30 {
-            if try await web.evaluateJavaScript("!document.getElementById('table-column-resize').hidden") as? Bool == true { break }
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-        guard try await web.evaluateJavaScript("!document.getElementById('table-column-resize').hidden") as? Bool == true else {
-            let hit = try await web.evaluateJavaScript("document.elementFromPoint(\(coords[0]), \(coords[1]))?.outerHTML.slice(0, 120)")
-            throw CheckError(message: "滚轮测试没有悬停在列分隔线上 \(coords) \(String(describing: hit))")
-        }
         let point = NSPoint(x: coords[0], y: web.isFlipped ? coords[1] : web.bounds.height - coords[1])
-        let screenPoint = window.convertPoint(toScreen: web.convert(point, to: nil))
+        let inWindow = web.convert(point, to: nil)
         guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -110, wheel2: 0, wheel3: 0),
-              let mainScreen = NSScreen.screens.first else { throw CheckError(message: "无法创建原生滚轮事件") }
-        event.location = CGPoint(x: screenPoint.x, y: mainScreen.frame.maxY - screenPoint.y)
-        event.postToPid(getpid())
+              let mainScreen = NSScreen.screens.first, let receiver = window.contentView?.hitTest(inWindow) else {
+            throw CheckError(message: "无法定位原生滚轮事件的接收视图")
+        }
+        // A CGEvent converted to an NSEvent has no window. Put the point in
+        // window coordinates before delivering it straight to the web view.
+        event.location = CGPoint(x: inWindow.x, y: mainScreen.frame.maxY - inWindow.y)
+        guard let wheel = NSEvent(cgEvent: event) else { throw CheckError(message: "无法创建原生滚轮事件") }
+        receiver.scrollWheel(with: wheel)
         for _ in 0..<75 {
-            if try await web.evaluateJavaScript("editor.vditor.wysiwyg.element.scrollTop > 24") as? Bool == true { return }
+            if try await web.evaluateJavaScript("window.tableTestWheelReachedGrid && editor.vditor.wysiwyg.element.scrollTop > 24") as? Bool == true { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        throw CheckError(message: "鼠标停在表格列线上时滚轮未能翻动正文")
+        throw CheckError(message: "鼠标停在列分隔线上时，表格没有收到滚轮或正文没有滚动")
     }
 
     @MainActor static func checkTableResize(window wc: EditorWindow, document: MarkdownDocument, file: URL) async throws {
