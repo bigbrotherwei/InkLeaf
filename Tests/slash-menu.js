@@ -88,7 +88,12 @@ imageButton.addEventListener("click", e => {
   window.ink.insertImage("sample.png", "样图");
 }, {once:true,capture:true});
 menu.querySelector("[role=option]").click();
-check((await window.ink.flush()).includes("甲![样图](sample.png)乙"), "图片命令未使用原来的插入位置");
+const withImage = await window.ink.flush();
+check(withImage.includes("甲![样图](sample.png)乙"), "图片命令未使用原来的插入位置");
+window.ink.history("undo");
+check(await window.ink.flush() === "甲乙", "插入图片后立即撤销未能还原段落");
+window.ink.history("redo");
+check(await window.ink.flush() === withImage, "重做图片没有恢复原来的插入位置");
 
 window.ink.load("开始\n\n结束");
 caret(body.querySelector("p").firstChild, 2);

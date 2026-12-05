@@ -227,7 +227,6 @@ function installCodeFormatting(editor, publish) {
 
     const preview = block.querySelector(".vditor-wysiwyg__preview");
     if (diagram) {
-      renderPreparedCodePreview(state, preview);
       setDiagramEditing(editor, preview, true);
     } else {
       const hljs = state.options.preview.hljs;
@@ -246,7 +245,11 @@ function installCodeFormatting(editor, publish) {
     }
     const toc = state.outline.render(state);
     for (const item of body.querySelectorAll('[data-type="toc-block"]')) item.innerHTML = toc || "[ToC]";
+    // We own this edit's checkpoint. A queued Vditor checkpoint would record
+    // a second change when the asynchronous renderer replaces the preview with SVG.
+    clearTimeout(state.wysiwyg.afterRenderTimeoutId);
     state.undo.addToUndoStack(state);
+    if (diagram) renderPreparedCodePreview(state, preview);
     publish();
   }
 

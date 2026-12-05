@@ -211,8 +211,13 @@ await until(() => toggle()?.dataset.label === "Mermaid" && preview().querySelect
 const inserted = await window.ink.flush();
 assert(inserted.startsWith("左边\n\n```mermaid\n") && inserted.endsWith("\n\n右边\n") && blocks().length === 1,
   "插入图表破坏了光标两侧的段落");
+await wait(editor.vditor.options.undoDelay + 50);
 window.ink.history("undo");
-assert(!blocks().length && rich.firstElementChild.textContent === "左边右边", "撤销插图未能还原段落");
+assert(!blocks().length && await window.ink.flush() === "左边右边", "一次撤销流程图未能还原段落");
+window.ink.history("redo");
+await until(() => blocks().length === 1 && preview().querySelector(".language-mermaid svg .edgePaths"),
+  "重做流程图没有恢复预览");
+assert(await window.ink.flush() === inserted, "重做流程图破坏了光标两侧的段落");
 const numbered = "```cpp\n" + "answer ".repeat(37) + "ends\n\nreturn 0;\n```\n";
 window.ink.load(numbered);
 const numbers = () => [...document.querySelectorAll(".code-gutter span")];

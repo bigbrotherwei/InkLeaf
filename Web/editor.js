@@ -164,7 +164,10 @@ function insertImage(path, alt) {
     getSelection().addRange(imageRange);
   }
   imageRange = null;
+  checkpointPendingEdits(editor);
   editor.insertMD("![" + label + "](" + safePath + ")");
+  clearTimeout(editor.vditor.wysiwyg.afterRenderTimeoutId);
+  editor.vditor.undo.addToUndoStack(editor.vditor);
   publish();
 }
 
