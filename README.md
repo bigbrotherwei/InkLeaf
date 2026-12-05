@@ -13,12 +13,15 @@
 
 ## 下载与安装
 
-| 平台 | 下载 1.0（构建 24） | 第一次打开 |
+| 平台 | 下载 1.0（构建 26） | 第一次打开 |
 | --- | --- | --- |
-| macOS 13 及以上，Apple 芯片和 Intel 通用 | [下载 Mac 版 DMG](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-24/InkLeaf-1.0-24.dmg) | 打开 DMG，把「轻页」拖入「应用程序」，再从访达启动。 |
-| Windows 10 / 11，x64 | [下载 Windows 版 ZIP](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-24/InkLeaf-1.0-24-windows-x64.zip) | 先解压整个文件夹，再双击里面的 `InkLeaf.exe`。 |
+| macOS 13 及以上，Apple 芯片和 Intel 通用 | [下载 Mac 版 DMG](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-26/InkLeaf-1.0-26.dmg) | 打开 DMG，把「轻页」拖入「应用程序」，再从访达启动。 |
+| Windows 10 / 11，x64 | [下载 Windows 版 ZIP](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-26/InkLeaf-1.0-26-windows-x64.zip) | 先解压整个文件夹，再双击里面的 `InkLeaf.exe`。 |
+| Linux，Ubuntu 22.04 / 24.04（x86_64） | [下载 Linux 版 DEB](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-26/InkLeaf-1.0-26-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.0-26-linux-amd64.deb`，然后在应用菜单搜索「轻页」。 |
 
 Windows 版每份文档使用独立窗口，运行时使用 .NET Framework 4.8 和 Microsoft Edge WebView2。如果应用提示缺少组件，可以从 Microsoft 安装。[Windows 使用说明](Windows/使用说明.txt) · [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) · [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)
+
+Linux 版使用系统的 GTK 3 和 WebKitGTK 4.1。当前安装包已在 Ubuntu 22.04 和 24.04 的 x86_64 桌面验证，安装时 apt 会一并处理桌面组件依赖。
 
 <details>
 <summary>Mac 第一次提示「Apple 无法验证是否包含恶意软件」，如何打开？</summary>
@@ -29,17 +32,19 @@ Windows 版每份文档使用独立窗口，运行时使用 .NET Framework 4.8 �
 
 ## 用一份笔记试试
 
-打开一份 `.md`，或新建空白文档。选中一段文字，在左上角把「正文」改为「标题 1」，左侧大纲就会出现这一节。保存时，Mac 按 <kbd>⌘</kbd> + <kbd>S</kbd>，Windows 按 <kbd>Ctrl</kbd> + <kbd>S</kbd>。
+打开一份 `.md`，或新建空白文档。选中一段文字，在左上角把「正文」改为「标题 1」，左侧大纲就会出现这一节。保存时，Mac 按 <kbd>⌘</kbd> + <kbd>S</kbd>，Windows 和 Linux 按 <kbd>Ctrl</kbd> + <kbd>S</kbd>。
+
+点窗口左下角的齿轮即可打开设置。收起大纲后，齿轮依然可用。
 
 ### 用表格排本周的工作
 
-从 Excel 或 Numbers 复制几行任务，点轻页表格的起始格粘贴。按住鼠标从「负责人」栏拖到「截止日」栏，再选一个底色，就能把即将到期的项目一起标出来。单元格内也可以直接选中文字、加粗或换色。[观看表格演示](https://bigbrotherwei.github.io/InkLeaf/#table-heading)
+从 Excel 或 Numbers 复制几行任务，点轻页表格的起始格粘贴。按住鼠标从「负责人」栏拖到「截止日」栏，松开鼠标，在指针旁的格式面板里选一个底色，就能把即将到期的项目一起标出来。单元格内也可以直接选中文字、加粗或换色。[观看表格演示](https://bigbrotherwei.github.io/InkLeaf/#table-heading)
 
 ### 边改步骤，边看流程图
 
-在空白段落输入 `/流程图` 并按回车。点图表左上角的「编辑代码」，例如把「检查」改成「评审」，预览中的节点会同步变化。宽窗口里，源码和图左右排列。[观看流程图演示](https://bigbrotherwei.github.io/InkLeaf/#flow-heading)
+在空白段落输入 `/流程图` 并按回车。点图表左上角、类型名称旁的「编辑代码」，例如把「检查」改成「评审」，预览中的节点会同步变化。宽窗口里，源码和图左右排列。[观看流程图演示](https://bigbrotherwei.github.io/InkLeaf/#flow-heading)
 
-[![轻页中的 Mermaid 发布流程，编辑器和实时预览并排显示](docs/assets/demos/diagram.webp)](https://bigbrotherwei.github.io/InkLeaf/#flow-heading)
+[![轻页中的 Mermaid 发布流程，编辑器和实时预览并排显示](docs/assets/demos/diagram.webp?v=26)](https://bigbrotherwei.github.io/InkLeaf/#flow-heading)
 
 ### 查一段代码，给笔记配图
 
@@ -63,7 +68,14 @@ Windows 版每份文档使用独立窗口，运行时使用 .NET Framework 4.8 �
 **Windows** · 安装 .NET SDK 和 PowerShell 7 后，在仓库根目录运行以下命令。便携版 ZIP 会生成在 `dist` 目录。Windows 用户可从官网或历史版本页下载新版 ZIP。
 
 ```powershell
-pwsh ./Windows/build.ps1 -Version 1.0 -Build 24 -OutputDir dist
+pwsh ./Windows/build.ps1 -Version 1.0 -Build 26 -OutputDir dist
+```
+
+**Linux** · 在 Ubuntu 22.04 / 24.04（x86_64）仓库根目录运行以下命令构建并安装，之后可以用 `inkleaf 笔记.md` 打开文件。
+
+```sh
+python3 Linux/build.py --version 1.0 --build 26 --output dist
+sudo apt install ./dist/InkLeaf-1.0-26-linux-amd64.deb
 ```
 
 Markdown 编辑器基于 [Vditor 4.0.1](https://github.com/Vanessa219/vditor)。图表引擎、代码高亮和 KaTeX 字体随应用分发，便于离线编辑；文档引用的远程图片需要联网。[Vditor 许可证](Vendor/vditor/LICENSE) · [构建与发布指南](RELEASING.md)

@@ -82,5 +82,86 @@ import WebKit
             }
             try JSONSerialization.data(withJSONObject:timeline,options:[.prettyPrinted,.sortedKeys]).write(to:destination.appendingPathComponent("manifest.json"))
         }
+        if CommandLine.arguments.dropFirst().contains("diagram") {
+            window.orderOut(nil)
+            try await captureDiagramWindow()
+        }
+    }
+
+    @MainActor static func captureDiagramWindow() async throws {
+        let example = """
+        # 素材整理流程
+
+        将现场素材分成文字、照片和录音，再归入同一份观察档案。
+
+        ```mermaid
+        flowchart TD
+          A[现场观察] --> B[整理素材]
+          B --> C[文字笔记]
+          B --> D[影像记录]
+          C --> E[观察档案]
+          D --> E
+        ```
+
+        ## 归档标准
+        """
+        var documents: [MarkdownDocument] = []
+        for title in ["海岸步道笔记", "观察清单", "素材整理流程"] {
+            let doc = MarkdownDocument()
+            doc.fileURL = folder.appendingPathComponent(title + ".md")
+            try doc.read(from: Data((title == "素材整理流程" ? example : "# " + title).utf8), ofType: "Markdown")
+            let controller = EditorWindow(document: doc, resources: repository, joinOpenDocuments: true)
+            doc.addWindowController(controller)
+            documents.append(doc)
+            controller.showWindow(nil)
+        }
+        defer { withExtendedLifetime(documents) {} }
+        let controller = documents.last!.windowControllers[0] as! EditorWindow
+        let window = controller.window!, web = controller.web
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 1040, height: 720))
+        defer { window.orderOut(nil) }
+        var prepared = false
+        for _ in 0..<150 {
+            if (try? await web.evaluateJavaScript("!!window.ink?.ready && !!document.querySelector('.language-mermaid svg')")) as? Bool == true {
+                prepared = true; break
+            }
+            try await Task.sleep(nanoseconds: 80_000_000)
+        }
+        guard prepared else { throw CocoaError(.coderInvalidValue) }
+        _ = try await web.evaluateJavaScript("""
+            if (!document.getElementById("document-outline").getClientRects().length) document.querySelector("button[data-type=outline]").click();
+            document.querySelector(".diagram-edit-toggle").click();
+            getSelection().removeAllRanges();
+            """)
+        try await Task.sleep(nanoseconds: 650_000_000)
+
+        // Layer-backed web content must be captured by WebKit. Composite it at its
+        // actual position inside the native document window, including the tabs.
+        let frame = window.contentView!.superview!
+        let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds)!
+        frame.cacheDisplay(in: frame.bounds, to: bitmap)
+        let native = NSImage(size: frame.bounds.size)
+        native.addRepresentation(bitmap)
+        let config = WKSnapshotConfiguration()
+        config.snapshotWidth = NSNumber(value: Double(web.bounds.width * 2))
+        let page = try await web.takeSnapshot(configuration: config)
+        let box = web.convert(web.bounds, to: frame)
+        let dest = folder.appendingPathComponent("frames/diagram/window.png")
+        guard let output = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(frame.bounds.width * 2),
+            pixelsHigh: Int(frame.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+            let context = NSGraphicsContext(bitmapImageRep: output) else { throw CocoaError(.fileWriteUnknown) }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.cgContext.scaleBy(x: 2, y: 2)
+        native.draw(in: frame.bounds)
+        let y = frame.isFlipped ? frame.bounds.height - box.maxY : box.minY
+        page.draw(in: NSRect(x: box.minX, y: y, width: box.width, height: box.height))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = output.representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try png.write(to: dest)
     }
 }

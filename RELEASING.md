@@ -1,14 +1,14 @@
 # 发布轻页
 
-本仓库的官网使用 GitHub Pages。每次桌面发布在同一个 GitHub Release 中提供 macOS 通用 DMG 和 Windows x64 便携 ZIP。
+本仓库的官网使用 GitHub Pages。每次桌面发布在同一个 GitHub Release 中提供 macOS 通用 DMG、Windows x64 便携 ZIP 和适用于 Ubuntu 22.04 与 24.04（amd64）的 DEB 包。
 
-## 发布两个平台的测试版
+## 发布三个平台的测试版
 
 1. 更新 `Info.plist` 中的 `CFBundleShortVersionString` 和 `CFBundleVersion`。保留版本号时也要递增构建号。提交改动并推送到默认分支。
-2. 打开 GitHub Actions 的 **Build macOS and Windows**，点 **Run workflow**。保留默认选项可演练两个平台，勾选发布选项会在构建和测试成功后公开测试版。也可以推送形如 `v1.0-24` 的标签触发同一流程。标签内版本号和构建号必须与该次提交一致。
-3. 在 Release 确认 `InkLeaf-1.0-24.dmg` 与 `InkLeaf-1.0-24-windows-x64.zip` 可以下载，再检查官网的两个下载入口。Windows 用户解压整个 ZIP 后运行 `InkLeaf.exe`，macOS 用户打开 DMG 里的「安装说明.txt」。
+2. 打开 GitHub Actions 的 **Build desktop releases**，点 **Run workflow**。保留默认选项可演练三个平台，勾选发布选项会在构建和测试成功后公开测试版。也可以推送形如 `v1.0-26` 的标签触发同一流程。标签内版本号和构建号必须与该次提交一致。
+3. 在 Release 确认 `InkLeaf-1.0-26.dmg`、`InkLeaf-1.0-26-windows-x64.zip` 和 `InkLeaf-1.0-26-linux-amd64.deb` 可以下载，再检查官网的三个下载入口。Windows 用户解压整个 ZIP 后运行 `InkLeaf.exe`，macOS 用户打开 DMG 里的「安装说明.txt」。
 
-macOS 构建包含 Apple 芯片和 Intel 两套可执行代码。工作流挂载 DMG，复制并启动 App，确认能显示含相对路径图片的文档。Windows 构建在 Windows runner 上解压交付的 ZIP，以桌面 EXE 打开 Markdown，实际输入文字并用 Ctrl+S 保存，再退出重开。两个平台均通过后才进入发布任务。两份附件会先进入草稿，待 GitHub 返回的 SHA-256 与测试包逐一匹配，再公开此 Release。工作流不会覆盖已经公开的文件；上传意外中断时可在同次运行中重试失败的任务。
+macOS 构建包含 Apple 芯片和 Intel 两套可执行代码。工作流挂载 DMG，复制并启动 App，确认能显示含相对路径图片的文档。Windows 构建在 Windows runner 上解压交付的 ZIP，以桌面 EXE 打开 Markdown，实际输入文字并用 Ctrl+S 保存，再退出重开。Linux 构建生成一份 DEB，在 Ubuntu 22.04 和 24.04 分别安装同一文件及其依赖，在虚拟显示器中启动桌面程序，编辑、保存并重新打开文档。三个平台均通过后才进入发布任务。三份附件会先进入草稿，待 GitHub 返回的 SHA-256 与测试包逐一匹配，再公开此 Release。工作流不会覆盖已经公开的文件；上传意外中断时可在同次运行中重试失败的任务。
 
 本流程沿用轻页 Mac 测试包的本地签名，Sparkle 的发行公钥随程序分发。测试包使用的手动下载安装流程与后面的正式更新通道独立。
 
@@ -56,7 +56,7 @@ python3 Scripts/prepare-release.py --app "$bundle" --repository bigbrotherwei/In
 
 ## 上传顺序
 
-1. 等该版本的双平台 Release 发布后，再将同一提交生成的两个 Mac 更新 ZIP 和 `appcast.xml` 附加到这一版。清单使用带版本和构建号的永久 ZIP 地址，另一个 `InkLeaf-macOS.zip` 提供固定文件名。Windows 便携 ZIP 保留独立的文件名。
+1. 等该版本的桌面 Release 发布后，再将同一提交生成的两个 Mac 更新 ZIP 和 `appcast.xml` 附加到这一版。清单使用带版本和构建号的永久 ZIP 地址，另一个 `InkLeaf-macOS.zip` 提供固定文件名。Windows 便携 ZIP 保留独立的文件名。
 2. 公开 Release 后，先检查清单中列出的 ZIP 可以下载，再把同一份 `appcast.xml` 复制到 `docs/appcast.xml` 并提交至 Pages 的发布分支。
 3. 在官网测试下载按钮。打开此前安装的、带有 Sparkle 的旧版本，通过轻页菜单检查更新，并验证新构建号。
 

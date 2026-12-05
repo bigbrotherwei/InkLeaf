@@ -128,6 +128,11 @@ def encode(scene, args):
                         "-f", "null", "-"], check=True)
         for output in (video, poster):
             os.replace(output, args.output / output.name)
+        if scene == "diagram":
+            with Image.open(folder / "window.png") as window:
+                preview = Path(temporary) / "diagram-window.webp"
+                window.convert("RGB").resize((1768, 1224), Image.Resampling.LANCZOS).save(preview, "WEBP", quality=94, method=6)
+                os.replace(preview, args.output.parent / "diagram.webp")
     print(f"{scene}: {duration:.2f}s, {SIZE[0]}×{SIZE[1]}, {FPS} fps")
 
 

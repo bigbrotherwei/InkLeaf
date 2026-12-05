@@ -28,7 +28,7 @@ async function signedMacUpdate() {
   }
 }
 
-async function latestPairedRelease() {
+async function latestDesktopRelease() {
   const repository = "bigbrotherwei/InkLeaf";
   const endpoint = "https://api.github.com/repos/" + repository + "/releases?per_page=30";
   try {
@@ -41,10 +41,10 @@ async function latestPairedRelease() {
       const [, version, number] = match, build = Number(number);
       if (!Number.isSafeInteger(build) || (newest && build <= newest.build)) continue;
       const base = "https://github.com/" + repository + "/releases/download/" + match[0] + "/InkLeaf-" + version + "-" + number;
-      const mac = base + ".dmg", windows = base + "-windows-x64.zip";
+      const mac = base + ".dmg", windows = base + "-windows-x64.zip", linux = base + "-linux-amd64.deb";
       const files = new Set(release.assets.filter(asset => asset.state === "uploaded" && asset.size > 0)
         .map(asset => asset.browser_download_url));
-      if (files.has(mac) && files.has(windows)) newest = {version, build, mac, windows, preview: release.prerelease};
+      if (files.has(mac) && files.has(windows) && files.has(linux)) newest = {version, build, mac, windows, linux, preview: release.prerelease};
     }
     return newest;
   } catch {
@@ -54,18 +54,19 @@ async function latestPairedRelease() {
 
 async function showAvailableRelease() {
   if (!["http:", "https:"].includes(location.protocol)) return;
-  const mac = byId("main-action"), windows = byId("windows-action"), note = byId("release-note");
+  const mac = byId("main-action"), windows = byId("windows-action"), linux = byId("linux-action"), note = byId("release-note");
   const fallback = /\/v([\d.]+)-(\d+)\//.exec(mac.pathname);
-  const [pair, signed] = await Promise.all([latestPairedRelease(), signedMacUpdate()]);
+  const [release, signed] = await Promise.all([latestDesktopRelease(), signedMacUpdate()]);
   if (!fallback) return;
   let version = fallback[1], build = Number(fallback[2]);
-  if (pair && pair.build >= build) {
-    ({version, build} = pair);
-    mac.href = pair.mac;
-    windows.href = pair.windows;
-    note.textContent = (pair.preview ? "测试版 " : "正式版 ") + version + " · 构建 " + build;
+  if (release && release.build >= build) {
+    ({version, build} = release);
+    mac.href = release.mac;
+    windows.href = release.windows;
+    linux.href = release.linux;
+    note.textContent = (release.preview ? "测试版 " : "正式版 ") + version + " · 构建 " + build;
   }
-  // Use the Sparkle archive only when it belongs to the same published pair.
+  // Use the Sparkle archive only when it belongs to the same published release.
   if (signed && signed.version === version && signed.build === build) {
     mac.href = signed.url;
     note.textContent = "正式版 " + version + " · 构建 " + build;
@@ -273,7 +274,7 @@ function installViewer() {
   const captions = {editor:"正文与大纲", table:"表格选区与格式面板", diagram:"流程图源码与实时预览"};
   const buttons = [...dialog.querySelectorAll("[data-image]")];
   function show(name) {
-    picture.src = "assets/"+name+".webp";
+    picture.src = document.querySelector(`a[data-screenshot="${name}"]`).href;
     picture.alt = "轻页实际窗口，" + captions[name];
     byId("viewer-title").textContent = captions[name];
     buttons.forEach(button => button.setAttribute("aria-pressed",String(button.dataset.image === name)));

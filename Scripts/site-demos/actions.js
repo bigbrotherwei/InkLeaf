@@ -65,7 +65,14 @@ window.movie = (() => {
       const graphic = () => $('.language-mermaid svg',rich);
       const edit = '.diagram-edit-toggle';
       const src = () => $('.vditor-wysiwyg__pre code',rich);
-      const previewHas = text => require(graphic()?.textContent.includes(text),'缺少图表结点 ' + text);
+      const previewHas = text => {
+        require(graphic()?.textContent.includes(text),'缺少图表结点 ' + text);
+        const type = $('.code-language-toggle', rich).getBoundingClientRect();
+        const editBox = $(edit).getBoundingClientRect();
+        require(editBox.left >= type.right - 1 && editBox.left - type.right <= 18 &&
+          Math.abs(editBox.top + editBox.height / 2 - type.top - type.height / 2) <= 2,
+          '流程图编辑按钮应紧邻左侧的类型选择器');
+      };
       return [
         Q(0,()=>point($(edit),.8,.8),{verify:()=>previewHas('草稿')}),
         Q(.8,()=>click(edit),{click:true,wait:280}),
