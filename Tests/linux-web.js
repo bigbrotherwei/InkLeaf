@@ -39,7 +39,8 @@
     check(type.width > 0 && edit.left >= type.right - 1 && edit.left - type.right <= 12 &&
       copy.left >= edit.right - 1 && copy.right <= bar.right + 1, "compact diagram header");
     compactDiagram = chartMetrics();
-    check(svg.getBoundingClientRect().width > 0, "Mermaid SVG width");
+    const bounds = svg.getBoundingClientRect();
+    check(bounds.width > 0 && bounds.height > 0 && svg.querySelectorAll(".node").length === 2 && svg.querySelector(".edgePaths path"), "Mermaid nodes, edge and visible SVG");
   } finally {
     diagram.style.width = originalWidth;
   }
