@@ -2,7 +2,7 @@ import AppKit
 
 private let chromeInk = NSColor(srgbRed: 0.22, green: 0.24, blue: 0.28, alpha: 1)
 private let chromeMuted = NSColor(srgbRed: 0.41, green: 0.42, blue: 0.45, alpha: 1)
-private let chromeRule = NSColor(srgbRed: 0.89, green: 0.89, blue: 0.90, alpha: 1)
+private let chromeRule = NSColor(srgbRed: 233/255, green: 233/255, blue: 235/255, alpha: 1)
 private let chromeBackground = NSColor(white: 0.98, alpha: 1)
 private func symbol(_ name: String, size: CGFloat) -> NSImage? {
     NSImage(systemSymbolName: name, accessibilityDescription: nil)?
@@ -93,7 +93,7 @@ final class DocumentHostWindow: NSWindow {
         super.sendEvent(event)
     }
 
-    func installEditorArea() {
+    func installEditorArea(resources: URL) {
         // The system close action exits the full-screen Space before it asks
         // the document to close. Route the native button to the tab owner first.
         if let closeButton = standardWindowButton(.closeButton) {
@@ -102,6 +102,7 @@ final class DocumentHostWindow: NSWindow {
         }
         let surface = NSView()
         contentView = surface
+        tabBar.setBrandIcon(from: resources)
         surface.addSubview(tabBar)
         surface.addSubview(pages)
         pages.wantsLayer = true
@@ -111,7 +112,7 @@ final class DocumentHostWindow: NSWindow {
             tabBar.topAnchor.constraint(equalTo: surface.topAnchor),
             tabBar.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
             tabBar.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
-            tabBar.heightAnchor.constraint(equalToConstant: 49),
+            tabBar.heightAnchor.constraint(equalToConstant: DocumentTabBar.trafficHeight + DocumentTabBar.rowHeight),
             pages.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
             pages.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
             pages.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
@@ -225,7 +226,6 @@ private final class DocumentTab: NSView {
     let pick = TabSelectButton()
     let closeButton = TabCloseButton()
     let icon = NSImageView()
-    var ruleWidth: CGFloat = 1 { didSet { if oldValue != ruleWidth { needsDisplay = true } } }
     var selected = false { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -270,7 +270,7 @@ private final class DocumentTab: NSView {
         self.selected = selected
         let name = editor.documentName
         pick.title = name
-        pick.font = .systemFont(ofSize: 12.5, weight: selected ? .medium : .regular)
+        pick.font = .systemFont(ofSize: 13, weight: selected ? .medium : .regular)
         pick.contentTintColor = selected ? chromeInk : chromeMuted
         let label = name + (editor.documentIsEdited ? "（未保存）" : "")
         pick.setAccessibilityLabel(label)
@@ -287,23 +287,17 @@ private final class DocumentTab: NSView {
     override func mouseDown(with event: NSEvent) { choose() }
     override func layout() {
         super.layout()
-        let mid = bounds.midY - 3
+        let mid = bounds.midY
         icon.frame = NSRect(x: 11, y: mid - 8, width: 15, height: 16)
         pick.frame = NSRect(x: 32, y: mid - 13, width: max(1, bounds.width - 60), height: 26)
         closeButton.frame = NSRect(x: bounds.width - 27, y: mid - 11, width: 22, height: 22)
     }
     override func draw(_ dirtyRect: NSRect) {
         guard selected else { return }
-        let r = bounds.insetBy(dx: ruleWidth / 2, dy: 0)
-        let p = NSBezierPath()
-        p.move(to: NSPoint(x: r.minX, y: r.maxY))
-        p.line(to: NSPoint(x: r.minX, y: 7))
-        p.curve(to: NSPoint(x: r.minX+7, y: 0.5), controlPoint1: NSPoint(x:r.minX,y:3), controlPoint2:NSPoint(x:r.minX+3,y:0.5))
-        p.line(to: NSPoint(x: r.maxX-7, y: 0.5))
-        p.curve(to: NSPoint(x: r.maxX, y: 7), controlPoint1:NSPoint(x:r.maxX-3,y:0.5), controlPoint2:NSPoint(x:r.maxX,y:3))
-        p.line(to: NSPoint(x: r.maxX, y: r.maxY))
+        let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
         NSColor.white.setFill(); p.fill()
-        chromeRule.setStroke(); p.lineWidth = ruleWidth; p.stroke()
+        NSColor(srgbRed: 220/255, green: 223/255, blue: 228/255, alpha: 1).setStroke()
+        p.lineWidth = 1; p.stroke()
     }
 }
 
@@ -335,6 +329,8 @@ private final class TabScrollView: NSScrollView {
 }
 
 final class DocumentTabBar: NSView {
+    static let trafficHeight: CGFloat = 24
+    static let rowHeight: CGFloat = 44
     weak var owner: EditorWindow?
     private let scroll = TabScrollView()
     private weak var lastSelected: DocumentTab?
@@ -344,13 +340,40 @@ final class DocumentTabBar: NSView {
     private var tabs: [DocumentTab] = []
     private let add = NSButton()
     private let search = NSButton()
-    var outlineRule: Range<CGFloat> = 0..<0 { didSet { if oldValue != outlineRule { needsLayout = true } } }
+    private let brandIcon = NSImageView()
+    private let brandName = NSTextField(labelWithString: "轻页")
+    private let outlineToggle = NSButton()
+    var outlineRule: Range<CGFloat> = 215..<216 {
+        didSet {
+            guard oldValue != outlineRule else { return }
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+    private var brandWidth: CGFloat {
+        let desired = outlineRule.isEmpty ? 142 : outlineRule.upperBound
+        let scale = window?.backingScaleFactor ?? 1
+        return min((desired * scale).rounded() / scale, max(0, bounds.width - 150))
+    }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
 
     init() {
         super.init(frame:.zero)
         identifier = .init("documentTabBar")
+        brandIcon.identifier = .init("brandIcon")
+        brandIcon.imageScaling = .scaleProportionallyUpOrDown
+        brandIcon.setAccessibilityElement(false)
+        brandName.identifier = .init("brandName")
+        brandName.font = .systemFont(ofSize: 19, weight: .semibold)
+        brandName.textColor = .init(srgbRed: 38/255, green: 42/255, blue: 52/255, alpha: 1)
+        outlineToggle.identifier = .init("outlineToggle")
+        outlineToggle.image = symbol("sidebar.left", size: 16)
+        outlineToggle.imagePosition = .imageOnly
+        outlineToggle.isBordered = false
+        outlineToggle.target = self
+        outlineToggle.action = #selector(toggleOutline)
+        addSubview(brandIcon); addSubview(brandName); addSubview(outlineToggle)
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.hasHorizontalScroller = false
@@ -376,7 +399,12 @@ final class DocumentTabBar: NSView {
     }
     required init?(coder: NSCoder) { fatalError("Programmatic tab bar") }
 
+    func setBrandIcon(from resources: URL) {
+        brandIcon.image = NSImage(contentsOf: resources.appendingPathComponent("Web/icons/lightpage.png"))
+    }
+
     @objc private func findDocument() { owner?.openFind(replace:false) }
+    @objc private func toggleOutline() { owner?.web.evaluateJavaScript("window.ink?.toggleOutline?.()") }
 
     func update(_ members: [EditorWindow], selected: EditorWindow?) {
         if tabs.count != members.count || !zip(tabs,members).allSatisfy({ $0.0.editor === $0.1 }) {
@@ -390,25 +418,32 @@ final class DocumentTabBar: NSView {
 
     override func layout() {
         super.layout()
-        let tabHeight = max(1,bounds.height - 6), yCenter = bounds.midY
-        // The sidebar paints its right border inside its box. The first tab paints
-        // its left border inside its box, so both begin at the rule’s inner edge.
-        let scale = window?.backingScaleFactor ?? 1
-        let leading = outlineRule.isEmpty ? 88 : (outlineRule.lowerBound * scale).rounded() / scale
+        let tabHeight: CGFloat = 34, yCenter = Self.trafficHeight + Self.rowHeight / 2
+        let width = brandWidth, leading = width + 8
+        let iconSize: CGFloat = width < 90 ? 24 : 32
+        brandIcon.frame = NSRect(x: width < 144 ? 9 : 17, y: yCenter - iconSize / 2, width: iconSize, height: iconSize)
+        let titleSize = brandName.intrinsicContentSize
+        brandName.frame = NSRect(x: brandIcon.frame.maxX + 7, y: yCenter - titleSize.height / 2, width: titleSize.width, height: titleSize.height)
+        outlineToggle.frame = NSRect(x: max(0, width - (width < 160 ? 37 : 44)), y: yCenter - 14.5, width: 29, height: 29)
+        brandIcon.isHidden = brandIcon.frame.maxX + 4 > outlineToggle.frame.minX
+        brandName.isHidden = brandName.frame.maxX + 6 > outlineToggle.frame.minX
+        let expanded = !outlineRule.isEmpty
+        outlineToggle.contentTintColor = expanded ? .init(srgbRed: 73/255, green: 103/255, blue: 185/255, alpha: 1) : chromeMuted
+        outlineToggle.toolTip = expanded ? "收起文档大纲" : "展开文档大纲"
+        outlineToggle.setAccessibilityLabel(outlineToggle.toolTip)
+        outlineToggle.setAccessibilityExpanded(expanded)
         search.frame = NSRect(x: bounds.maxX - 70, y: yCenter - 14, width: 61, height: 28)
         let available = max(48, search.frame.minX - leading - 44)
         var x: CGFloat = 0
         var selected: DocumentTab?
-        for (index, tab) in tabs.enumerated() {
-            tab.ruleWidth = index == 0 && !outlineRule.isEmpty
-                ? max(1 / scale, (outlineRule.upperBound * scale).rounded() / scale - leading) : 1
+        for tab in tabs {
             let width = min(tab.naturalWidth, max(110, floor(available / CGFloat(max(1,tabs.count))) - 2))
             tab.frame = NSRect(x:x, y:0, width:width, height:tabHeight)
             x += width + 2
             if tab.selected { selected = tab }
         }
         let visible = min(available, max(1,x))
-        scroll.frame = NSRect(x:leading,y:6,width:visible,height:tabHeight)
+        scroll.frame = NSRect(x:leading,y:yCenter - tabHeight/2,width:visible,height:tabHeight)
         strip.frame = NSRect(x:0,y:0,width:max(visible,x),height:tabHeight)
         if let selected, selected !== lastSelected || selected.frame != lastSelectionFrame || visible != lastViewportWidth {
             strip.scrollToVisible(selected.frame)
@@ -424,7 +459,7 @@ final class DocumentTabBar: NSView {
         guard bounds.height > 0, let window, !window.styleMask.contains(.fullScreen) else { return }
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             guard let light = window.standardWindowButton(kind), let parent = light.superview else { continue }
-            let center = parent.convert(NSPoint(x: 0, y: bounds.midY), from: self)
+            let center = parent.convert(NSPoint(x: 0, y: Self.trafficHeight / 2), from: self)
             let y = center.y - light.frame.height / 2
             if abs(y - light.frame.minY) > 0.1 { light.setFrameOrigin(NSPoint(x: light.frame.minX, y: y)) }
         }
@@ -438,7 +473,12 @@ final class DocumentTabBar: NSView {
     override func draw(_ dirtyRect: NSRect) {
         chromeBackground.setFill(); bounds.fill()
         chromeRule.setFill()
-        NSRect(x:0,y:bounds.maxY-1,width:bounds.width,height:1).fill()
+        if !outlineRule.isEmpty {
+            let border = outlineRule.upperBound - outlineRule.lowerBound
+            NSRect(x: brandWidth - border, y: Self.trafficHeight, width: border, height: Self.rowHeight).fill()
+        }
+        let start = outlineRule.isEmpty ? 0 : brandWidth
+        NSRect(x:start,y:bounds.maxY-1,width:bounds.width-start,height:1).fill()
     }
 
     override func mouseDown(with event: NSEvent) {

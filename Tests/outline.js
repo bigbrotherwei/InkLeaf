@@ -6,16 +6,29 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 80));
 const check = (value, message) => { if (!value) throw new Error(message); };
 const entriesInOutline = () => panel.querySelectorAll('[role="link"][data-target-id]').length;
 const contents = panel.querySelector(".vditor-outline__content");
+const nativeHeader = window.inkNativeTabHeader === true;
+const toolbarTitle = document.querySelector(".vditor-toolbar > .vditor-outline__title");
+const changeOutline = () => nativeHeader ? window.ink.toggleOutline() : toggle.click();
 window.ink.load("");
 await tick();
 check(visible() && contents.textContent.trim() === "" && entriesInOutline() === 0 &&
   toggle.getAttribute("aria-expanded") === "true" && !toggle.disabled &&
-  document.querySelector(".outline-brand img")?.getClientRects().length,
-  "新建空文档时应显示大纲和图标，目录列表应为空");
-toggle.click();
+  (nativeHeader ? toolbarTitle?.getClientRects().length && !toggle.getClientRects().length :
+    document.querySelector(".outline-brand img")?.getClientRects().length),
+  "新建空文档时应显示大纲，并使用所在窗口的大纲入口");
+if (nativeHeader) {
+  const heading = document.createRange();
+  heading.selectNodeContents(toolbarTitle);
+  const caption = heading.getBoundingClientRect(), style = document.getElementById("paragraph-style").getBoundingClientRect();
+  check(Math.abs(caption.top + caption.height / 2 - style.top - style.height / 2) < 2 &&
+    Math.abs(toolbarTitle.getBoundingClientRect().right - panel.getBoundingClientRect().right) < 1,
+    "大纲标题应与段落样式控件处于同一行，标题与目录的右侧边缘应对齐");
+}
+changeOutline();
 await tick();
-check(!visible() && toggle.getClientRects().length && !toggle.disabled, "收起空大纲后应能重新打开");
-toggle.click();
+check(!visible() && (nativeHeader ? !toolbarTitle.getClientRects().length : toggle.getClientRects().length) &&
+  !toggle.disabled, "收起空大纲后应能重新打开");
+changeOutline();
 await tick();
 check(visible() && (await window.ink.flush()) === "", "展开空大纲后修改了空白文档");
 window.ink.load("# 独立段落\n\n唯一段落");
@@ -101,12 +114,12 @@ check(Math.abs(railWidth() - Number(divider.getAttribute("aria-valuemax"))) <= 1
 press("ArrowLeft");
 const chosenWidth = railWidth();
 check(Number(divider.getAttribute("aria-valuenow")) === Math.round(chosenWidth), "分隔线没有报告实际宽度");
-toggle.click();
+changeOutline();
 check(!divider.getClientRects().length, "收起大纲后分隔线仍挡住正文");
-toggle.click();
+changeOutline();
 check(Math.abs(railWidth() - chosenWidth) <= 1, "重新打开大纲后丢失用户选定的宽度");
 check((await window.ink.flush()) === markdown, "浏览目录时修改了文档");
-toggle.click();
+changeOutline();
 window.dispatchEvent(new Event("resize"));
 await tick();
 check(!visible() && toggle.getAttribute("aria-expanded") === "false", "调整窗口后丢失了手动收起目录的选择");

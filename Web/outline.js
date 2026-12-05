@@ -88,7 +88,9 @@ function installDocumentOutline(editor) {
   let current = null;
   let navigation = null;
 
-  panel.querySelector(".vditor-outline__title").textContent = "文档大纲";
+  const title = panel.querySelector(".vditor-outline__title");
+  title.textContent = "文档大纲";
+  if (window.inkNativeTabHeader === true) state.toolbar.element.append(title);
   const filetype = document.createElement("div");
   filetype.className = "outline-filetype";
   filetype.innerHTML = inkIcon("outline") + "Markdown 文档";
@@ -186,10 +188,11 @@ function installDocumentOutline(editor) {
 
   // The library's toggle also rebuilds the list and closes it on narrow
   // screens. In this editor pane visibility is the reader's choice.
+  function toggle() { setExpanded(!state.element.classList.contains("with-outline")); }
   button.addEventListener("click", event => {
     event.preventDefault();
     event.stopImmediatePropagation();
-    setExpanded(!state.element.classList.contains("with-outline"));
+    toggle();
   }, true);
 
   contents.addEventListener("keydown", event => {
@@ -227,5 +230,5 @@ function installDocumentOutline(editor) {
   new MutationObserver(refresh).observe(contents, {childList:true});
   setExpanded(true);
   refresh();
-  return {refresh};
+  return {refresh, toggle};
 }

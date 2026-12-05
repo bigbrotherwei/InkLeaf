@@ -2,6 +2,7 @@
 
 const get = id => document.getElementById(id);
 const root = get("editor");
+if (window.inkNativeTabHeader === true) root.dataset.nativeTabHeader = "";
 const cdn = "inkui://bundle/Vendor/vditor";
 const post = (type, payload = {}) => window.webkit.messageHandlers.leaf.postMessage({type, ...payload});
 const markdown = {footnotes: true, toc: true, mark: true, sub: true, sup: true, sanitize: true, listStyle: true};
@@ -197,11 +198,14 @@ const editor = new Vditor("editor", {
     const outlineItem = editor.vditor.toolbar.elements.outline;
     editor.vditor.toolbar.element.prepend(outlineItem);
     outlineItem.classList.add("outline-control");
-    const brand = document.createElement("span");
-    brand.className = "outline-brand";
-    brand.innerHTML = '<img src="inkui://bundle/Web/icons/lightpage.png" alt="">轻页';
-    outlineItem.append(brand);
+    if (window.inkNativeTabHeader !== true) {
+      const brand = document.createElement("span");
+      brand.className = "outline-brand";
+      brand.innerHTML = '<img src="inkui://bundle/Web/icons/lightpage.png" alt="">轻页';
+      outlineItem.append(brand);
+    }
     outlineController = installDocumentOutline(editor);
+    window.ink.toggleOutline = outlineController.toggle;
     tableSelection = installTableSelection(editor, publish);
     installTableFormatting(editor, publish, tableSelection);
     mediaTools = installMediaTools(editor, publish, () => post("image"));
@@ -212,7 +216,7 @@ const editor = new Vditor("editor", {
     window.ink.readingPosition = installReadingPosition(editor);
     window.ink.folds = installReadingTools(editor);
     window.ink.find = installDocumentFind(editor, publish);
-    window.ink.settings = installSettings(post, () => outlineItem.querySelector("button").click(), () => window.ink.find.open(false));
+    window.ink.settings = installSettings(post, outlineController.toggle, () => window.ink.find.open(false));
     post("boot");
     post("settingsGet");
   }

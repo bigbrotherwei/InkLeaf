@@ -41,7 +41,7 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
     private static weak var recentGroup: DocumentTabs?
     private var presented = false
     private var closing = false
-    private var outlineRule: Range<CGFloat> = 0..<0
+    private var outlineRule: Range<CGFloat> = 215..<216
     private var chromeState: DocumentInfo?
     private(set) lazy var tabGroup = DocumentTabs(self)
     var documentName: String { model?.fileURL?.lastPathComponent ?? model?.displayName ?? "未命名" }
@@ -92,6 +92,8 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         config.setURLSchemeHandler(handler, forURLScheme: "inkui")
         config.websiteDataStore = .nonPersistent()
         let relay = MessageRelay()
+        config.userContentController.addUserScript(WKUserScript(source: "window.inkNativeTabHeader = true;",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(relay, name: "leaf")
         config.userContentController.addScriptMessageHandler(CodeClipboard(codePasteboard), contentWorld: .page, name: "copyCode")
         web = EditorWebView(frame: .zero, configuration: config)
@@ -110,7 +112,7 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = false
         window.collectionBehavior.insert(.fullScreenPrimary)
-        window.installEditorArea()
+        window.installEditorArea(resources: resources)
         window.presentPage(web)
         window.center()
         _ = window.setFrameAutosaveName("InkLeaf.Document")

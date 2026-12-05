@@ -274,11 +274,15 @@ enum Verify {
         guard let window = wc.window else { throw CheckError(message: "未找到大纲测试窗口") }
         let web = wc.web, originalFrame = window.frame
         defer { window.setFrame(originalFrame, display: true) }
+        guard let host = window as? DocumentHostWindow,
+              let toggle = host.tabBar.subviews.compactMap({ $0 as? NSButton }).first(where: { $0.identifier?.rawValue == "outlineToggle" }) else {
+            throw CheckError(message: "找不到原生大纲开关")
+        }
         let button = "document.querySelector('button[data-type=outline]')"
         let visible = "!!document.getElementById('document-outline').getClientRects().length"
         let before = try await web.evaluateJavaScript("window.ink.snapshot()") as? String
         func checkPaint(at x: CGFloat, in host: DocumentHostWindow) async throws {
-            let nativeRect = CGRect(x: floor(x) - 4, y: host.tabBar.bounds.midY, width: 8, height: 4)
+            let nativeRect = CGRect(x: floor(x) - 4, y: host.tabBar.bounds.maxY - 22, width: 8, height: 4)
             guard let native = host.tabBar.bitmapImageRepForCachingDisplay(in: nativeRect) else {
                 throw CheckError(message: "无法读取原生标题栏的描边")
             }
@@ -304,15 +308,15 @@ enum Verify {
         func checkEdges(expanded: Bool, inspectPaint: Bool = false) async throws {
             guard let host = window as? DocumentHostWindow,
                   let strip = host.tabBar.subviews.compactMap({ $0 as? NSScrollView }).first?.documentView,
-                  let firstTab = strip.subviews.first, let zoomButton = host.standardWindowButton(.zoomButton) else {
+                  let firstTab = strip.subviews.first else {
                 throw CheckError(message: "无法测量首个文档标签或窗口控件")
             }
             let script = """
             (() => {
               const rect = s => document.querySelector(s).getBoundingClientRect();
-              const sidebar = rect('#document-outline'), brand = rect('.vditor-toolbar__item:has(button[data-type=outline])');
+              const sidebar = rect('#document-outline'), title = rect('.vditor-toolbar > .vditor-outline__title');
               const article = rect('.vditor-wysiwyg'), toolbar = rect('.vditor-toolbar'), divider = rect('#outline-divider');
-              return [sidebar.right, brand.right, article.left, (divider.left + divider.right)/2,
+              return [sidebar.right, title.right, article.left, (divider.left + divider.right)/2,
                       sidebar.top, toolbar.bottom, article.top, sidebar.bottom, article.bottom,
                       parseFloat(getComputedStyle(document.querySelector('#document-outline')).borderRightWidth)];
             })()
@@ -324,13 +328,19 @@ enum Verify {
                 let start = firstTab.convert(firstTab.bounds, to: web).minX
                 let zoom = web.pageZoom, tolerance = 1 / host.backingScaleFactor + 0.01
                 if expanded {
-                    let aligned = edges.prefix(4).allSatisfy { abs(start - ($0 - edges[9]) * zoom) <= tolerance }
+                    let boundary = host.tabBar.outlineRule.upperBound
+                    let aligned = edges.prefix(4).allSatisfy { abs(boundary - $0 * zoom) <= tolerance }
+                    guard start >= boundary - tolerance, start - boundary <= 10 + tolerance else {
+                        detail = "首标签起点 \(start)，大纲边界 \(boundary)"
+                        try await Task.sleep(nanoseconds: 20_000_000)
+                        continue
+                    }
                     if edges[0] > 0, aligned, abs(edges[4] - edges[5]) * zoom <= tolerance,
                        abs(edges[4] - edges[6]) * zoom <= tolerance, abs(edges[7] - edges[8]) * zoom <= tolerance {
                         if inspectPaint { try await checkPaint(at: edges[0] * zoom, in: host) }
                         return
                     }
-                } else if edges[0] == 0, edges[2] == 0, start >= zoomButton.convert(zoomButton.bounds, to: web).maxX { return }
+                } else if edges[0] == 0, edges[2] == 0, host.tabBar.outlineRule.isEmpty, start >= toggle.convert(toggle.bounds, to: web).maxX { return }
                 detail = "标签 x=\(start)，网页边界 \(edges)，缩放 \(zoom)"
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
@@ -348,28 +358,20 @@ enum Verify {
             var testedDrag = false
             for _ in 0..<4 {
                 let shown = try await web.evaluateJavaScript(visible) as? Bool == true
-                let position = try await web.evaluateJavaScript("""
-                (() => {
-                  const button = \(button), r = button.getBoundingClientRect(), x = r.x + r.width/2, y = r.y + r.height/2;
-                  if (button.disabled || !button.contains(document.elementFromPoint(x,y))) return [];
-                  return [x, y];
-                })()
-                """)
-                guard let point = position as? [CGFloat], point.count == 2 else {
-                    throw CheckError(message: "文档含标题但大纲按钮无法点中")
+                let box = toggle.convert(toggle.bounds, to: nil), point = NSPoint(x: box.midX, y: box.midY)
+                guard !toggle.isHiddenOrHasHiddenAncestor, toggle.isEnabled,
+                      window.contentView?.superview?.hitTest(point) === toggle else {
+                    throw CheckError(message: "文档窗口无法命中原生大纲开关")
                 }
-                try mouse(.mouseMoved, in: web, at: point)
-                let hit = try mouse(.leftMouseDown, in: web, at: point)
-                // WKWebView forwards the synthetic mouse-down asynchronously.
-                // Release after the button receives it so this is a real click.
-                var pressed = false
-                for _ in 0..<60 {
-                    pressed = try await web.evaluateJavaScript(button + ".matches(':active')") as? Bool == true
-                    if pressed { break }
-                    try await Task.sleep(nanoseconds: 10_000_000)
+                func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                    guard let result = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+                    else { throw CheckError(message: "无法生成大纲开关点击事件") }
+                    return result
                 }
-                try mouse(.leftMouseUp, in: web, at: point, capturedBy: hit)
-                guard pressed else { throw CheckError(message: "大纲按钮未收到鼠标按下事件") }
+                NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+                window.sendEvent(try event(.leftMouseDown))
                 // Repeated rendering can briefly show the panel then hide it again.
                 try await Task.sleep(nanoseconds: 200_000_000)
                 let expected = !shown
@@ -576,7 +578,7 @@ enum Verify {
 
     @MainActor static func checkToolbar(in web: WKWebView) async throws {
         let geometry = """
-        Array.from(document.querySelectorAll('.vditor-toolbar__item > button[data-type]')).map(button => {
+        Array.from(document.querySelectorAll('.vditor-toolbar__item:not(.outline-control) > button[data-type]')).map(button => {
           const {x, y, width, height} = button.querySelector('svg').getBoundingClientRect();
           return {name: button.dataset.type, rect: [x, y, width, height]};
         })
@@ -612,7 +614,7 @@ enum Verify {
         }
         if !missing.isEmpty { throw CheckError(message: "窗口截图中图标空白 " + missing.joined(separator: ", ")) }
         let lostShapes = try await web.evaluateJavaScript("""
-        Array.from(document.querySelectorAll('.vditor-toolbar__item > button[data-type]')).filter(button => {
+        Array.from(document.querySelectorAll('.vditor-toolbar__item:not(.outline-control) > button[data-type]')).filter(button => {
           const glyph = button.querySelector('svg.ink-glyph');
           const shapes = [...glyph?.querySelectorAll('path, line, polyline, polygon, circle, rect, ellipse') || []];
           return !shapes.length || shapes.some(shape => {
@@ -629,7 +631,7 @@ enum Verify {
 
     @MainActor static func checkTooltips(in web: WKWebView) async throws {
         let positions = """
-        Array.from(document.querySelectorAll('.vditor-toolbar__item > button[data-type]')).flatMap(button => {
+        Array.from(document.querySelectorAll('.vditor-toolbar__item:not(.outline-control) > button[data-type]')).flatMap(button => {
           button.classList.add('vditor-tooltipped--hover');
           const tip = getComputedStyle(button, '::after');
           const probe = document.createElement('span');

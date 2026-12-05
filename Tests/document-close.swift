@@ -118,16 +118,24 @@ enum VerifyClose {
             let strip = try bar(editor), rect = frame(strip)
             let tabs = views(strip, "documentTab")
             let labels = try tabs.map { try button(in: $0, id: "tabSelect").title }
-            guard labels == expected, abs(rect.height - 49) <= 2, abs(rect.minY - frame(editor.web).maxY) <= 2 else {
+            guard labels == expected, abs(rect.height - 68) <= 2, abs(rect.minY - frame(editor.web).maxY) <= 2 else {
                 throw CheckError(message: "标签数量、顺序或编辑器边界有误：\(labels), 栏 \(rect), 正文 \(frame(editor.web))")
             }
             let plus = try button(in: strip, id: "newTab"), search = try button(in: strip, id: "find")
             guard !plus.visibleRect.isEmpty, !search.visibleRect.isEmpty, frame(plus).maxX <= frame(search).minX + 1,
                   abs(frame(plus).midY - frame(search).midY) <= 3 else { throw CheckError(message: "新建与查找按钮被遮挡或高度不齐") }
+            let toggle = try button(in: strip, id: "outlineToggle")
+            guard let brand = views(strip, "brandIcon").first as? NSImageView, brand.image?.isValid == true,
+                  let label = views(strip, "brandName").first as? NSTextField, label.stringValue == "轻页",
+                  !brand.isHiddenOrHasHiddenAncestor, !label.isHiddenOrHasHiddenAncestor,
+                  [brand, label, toggle, plus, search].allSatisfy({ abs(frame($0).midY - (rect.maxY - 46)) <= 1 }) else {
+                throw CheckError(message: "轻页图标、字标、大纲开关与文档标签应在窗口顶部下方 46 点齐平")
+            }
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let light = editor.window?.standardWindowButton(kind) else { throw CheckError(message: "缺少系统窗口按钮") }
-                guard abs(frame(light).midY - frame(plus).midY) <= 2 else {
-                    throw CheckError(message: "系统窗口按钮与标签栏不在同一中线：\(labels)，\(frame(light).midY) / \(frame(plus).midY)")
+                guard abs(frame(light).midY - (rect.maxY - 12)) <= 2,
+                      frame(light).minY > frame(brand).maxY else {
+                    throw CheckError(message: "系统按钮应独占最上方 24 点，位置为 \(frame(light))")
                 }
             }
             for (i, tab) in tabs.enumerated() {
@@ -372,7 +380,11 @@ enum VerifyClose {
             }
             let strip = try bar(editor)
             let items = try views(strip, "documentTab").map { try button(in: $0, id: "tabSelect") }
-            let actions = try [button(in: strip, id: "newTab"), button(in: strip, id: "find")]
+            let actions = try ["newTab","find","outlineToggle"].map { try button(in: strip, id: $0) }
+            guard let brand = views(strip, "brandIcon").first, !brand.isHiddenOrHasHiddenAncestor,
+                  items.allSatisfy({ abs(frame($0).midY - frame(brand).midY) <= 1 }) else {
+                throw CheckError(message: "全屏时轻页图标与文档标签不齐")
+            }
             guard items.map(\.title) == names, (items + actions).allSatisfy({ control in
                 let rect = frame(control)
                 return !control.isHiddenOrHasHiddenAncestor && !control.visibleRect.isEmpty &&
@@ -391,7 +403,7 @@ enum VerifyClose {
         try checkFullScreenTabs(blankEditor, names: [blankEditor.documentName, group[0].1.documentName])
         let blankChrome = try await blankEditor.web.evaluateJavaScript("""
         (() => { const visible = selector => !!document.querySelector(selector)?.getClientRects().length;
-            return visible('#document-outline') && visible('.outline-brand img') && visible('button[data-type=outline]') &&
+            return visible('#document-outline') && visible('.vditor-toolbar > .vditor-outline__title') &&
                 document.querySelector('button[data-type=outline]').getAttribute('aria-expanded') === 'true' &&
                 document.querySelector('.vditor-outline__content')?.textContent.trim() === ''; })()
         """)
