@@ -165,6 +165,7 @@ function installTableLayout(editor, publish) {
   function hide() {
     target = null;
     handle.hidden = true;
+    body.classList.remove("ink-column-resize-cursor");
   }
 
   function position() {
@@ -175,16 +176,21 @@ function installTableLayout(editor, publish) {
     const x = cell.getBoundingClientRect().right;
     const top = Math.max(rect.top, viewport.top, 0);
     const bottom = Math.min(rect.bottom, viewport.bottom, innerHeight);
-    if (top >= bottom || (!drag && (x < rect.left - 1 || x > rect.right + 1))) { handle.hidden = true; return; }
+    if (top >= bottom || (!drag && (x < rect.left - 1 || x > rect.right + 1))) { hide(); return; }
     handle.hidden = false;
+    body.classList.add("ink-column-resize-cursor");
     handle.style.left = Math.max(rect.left, Math.min(x, rect.right)) + "px";
     handle.style.top = top + "px";
     handle.style.height = (bottom - top) + "px";
   }
 
   function hit(event) {
-    if (event.target === handle) return target;
-    const cell = event.target.closest?.("td,th");
+    let cell = event.target.closest?.("td,th");
+    // The last divider straddles the table and its gutter. Keep both halves
+    // draggable while the painted divider lets native wheel events through.
+    if (!cell && (event.target === body || event.target.matches?.("table[data-block], tr, tbody, thead, tfoot"))) {
+      cell = document.elementFromPoint(event.clientX - 5, event.clientY)?.closest("td,th");
+    }
     const table = cell?.closest("table");
     if (!table?.matches("table[data-block]") || !body.contains(table)) return null;
     const box = cell.getBoundingClientRect();

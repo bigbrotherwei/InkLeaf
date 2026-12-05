@@ -414,6 +414,20 @@ function installTableSelection(editor, publish) {
     const anchor = selection?.cell || inserted?.cell || hover || editingCell();
     return selection && hover?.closest("table") === anchor?.closest("table") ? hover : anchor;
   }
+  // The edge buttons live outside both scrollers. Only those buttons need to
+  // route a wheel gesture; the grid and the scrollable format menu stay native.
+  chrome.addEventListener("wheel", event => {
+    if (event.ctrlKey || !event.cancelable || event.target.closest("button")?.parentElement !== chrome) return;
+    const table = gripCell()?.closest("table");
+    if (!table) return;
+    let x = event.deltaX, y = event.deltaY;
+    if (event.shiftKey && !x) { x = y; y = 0; }
+    const line = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? parseFloat(getComputedStyle(body).lineHeight) : 1;
+    const page = event.deltaMode === WheelEvent.DOM_DELTA_PAGE;
+    event.preventDefault();
+    table.scrollLeft += x * (page ? table.clientWidth : line);
+    body.scrollTop += y * (page ? body.clientHeight : line);
+  }, {passive: false});
   function drawCorners(table, grid, area, scope) {
     let squares = "";
     if (scope?.axis === "rect") {

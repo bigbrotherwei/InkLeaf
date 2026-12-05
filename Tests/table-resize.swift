@@ -83,6 +83,43 @@ extension Verify {
         return receiver
     }
 
+    @MainActor static func checkTableWheel(in web: WKWebView) async throws {
+        guard let window = web.window else { throw CheckError(message: "滚轮测试未找到窗口") }
+        let prepare = """
+        const body = editor.vditor.wysiwyg.element;
+        const rows = ['| A | B | C |', '| --- | --- | --- |', ...Array(8).fill('| 一 | 二 | 三 |')];
+        window.ink.load('开始\\n\\n' + rows.join('\\n') + '\\n\\n' + Array(60).fill('正文').join('\\n\\n'));
+        await new Promise(resolve => setTimeout(resolve, 160));
+        body.scrollTop = 0;
+        const table = body.querySelector('table');
+        table.scrollLeft = 0;
+        const cell = table.rows[1].cells[0].getBoundingClientRect();
+        return [cell.right - 3, cell.top + cell.height/2];
+        """
+        guard let coords = try await web.callAsyncJavaScript(prepare, arguments: [:], in: nil, contentWorld: .page) as? [CGFloat],
+              coords.count == 2 else { throw CheckError(message: "无法定位列分隔线") }
+        try mouse(.mouseMoved, in: web, at: coords)
+        for _ in 0..<30 {
+            if try await web.evaluateJavaScript("!document.getElementById('table-column-resize').hidden") as? Bool == true { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        guard try await web.evaluateJavaScript("!document.getElementById('table-column-resize').hidden") as? Bool == true else {
+            let hit = try await web.evaluateJavaScript("document.elementFromPoint(\(coords[0]), \(coords[1]))?.outerHTML.slice(0, 120)")
+            throw CheckError(message: "滚轮测试没有悬停在列分隔线上 \(coords) \(String(describing: hit))")
+        }
+        let point = NSPoint(x: coords[0], y: web.isFlipped ? coords[1] : web.bounds.height - coords[1])
+        let screenPoint = window.convertPoint(toScreen: web.convert(point, to: nil))
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -110, wheel2: 0, wheel3: 0),
+              let mainScreen = NSScreen.screens.first else { throw CheckError(message: "无法创建原生滚轮事件") }
+        event.location = CGPoint(x: screenPoint.x, y: mainScreen.frame.maxY - screenPoint.y)
+        event.postToPid(getpid())
+        for _ in 0..<75 {
+            if try await web.evaluateJavaScript("editor.vditor.wysiwyg.element.scrollTop > 24") as? Bool == true { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        throw CheckError(message: "鼠标停在表格列线上时滚轮未能翻动正文")
+    }
+
     @MainActor static func checkTableResize(window wc: EditorWindow, document: MarkdownDocument, file: URL) async throws {
         guard let window = wc.window else { throw CheckError(message: "表格测试窗口无法打开") }
         let web = wc.web
@@ -361,5 +398,6 @@ extension Verify {
         return true;
         """, arguments: [:], in: nil, contentWorld: .page)
         guard structural as? Bool == true else { throw CheckError(message: "表格结构修改失败 " + String(describing: structural)) }
+        try await checkTableWheel(in: web)
     }
 }

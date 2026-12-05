@@ -81,6 +81,35 @@ def focus_document(window):
     return wid
 
 
+def check_wheel_over_table_divider(window):
+    wid = focus_document(window)
+    offset_x, offset_y = window.web.translate_coordinates(window, 0, 0)
+    area = "document.querySelector('.vditor-wysiwyg > .vditor-reset')"
+    handle = "document.getElementById('table-column-resize')"
+    original_top = evaluate(window, f"{area}.scrollTop")
+    original_text = evaluate(window, "window.ink.snapshot()")
+    x, y, start, remaining = evaluate(window, f"""(() => {{
+        const body = {area}, cell = body.querySelector('table tbody td');
+        cell.scrollIntoView({{block:'center'}});
+        const r = cell.getBoundingClientRect();
+        return [r.right - 2, r.top + r.height / 2, body.scrollTop,
+                body.scrollHeight - body.clientHeight - body.scrollTop];
+    }})()""")
+    assert remaining > 100, "Fixture must have room to scroll below the table"
+    press("mousemove", "--window", wid, str(round(x + offset_x)), str(round(y + offset_y)))
+    wait_for(lambda: evaluate(window, f"!{handle}.hidden"), "hover table divider for wheel test", timeout=5)
+    x = evaluate(window, f"{handle}.getBoundingClientRect().left + {handle}.offsetWidth / 2")
+    press("mousemove", "--window", wid, str(round(x + offset_x)), str(round(y + offset_y)), "click", "5")
+    try:
+        wait_for(lambda: evaluate(window, f"{area}.scrollTop") > start + 10, "wheel down over the table divider", timeout=5)
+        end = evaluate(window, f"{area}.scrollTop")
+    finally:
+        evaluate(window, f"{area}.scrollTop = {original_top}; true")
+    assert abs(evaluate(window, f"{area}.scrollTop") - original_top) <= 1
+    assert evaluate(window, "window.ink.snapshot()") == original_text
+    print("PASS wheel down over a column divider: document scrollTop", start, "→", end, flush=True)
+
+
 def check_table_edge_resize(window):
     wid = focus_document(window)
     offset_x, offset_y = window.web.translate_coordinates(window, 0, 0)
@@ -137,7 +166,8 @@ image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC
 code = "void review() {\n  return;\n}"
 original = ("# 已安装的轻页\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
             "~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n![Pixel](pixel.png)\n\n"
-            f"~~~cpp\n{code}\n~~~\n\nLast paragraph.\n").replace("\n", "\r\n")
+            f"~~~cpp\n{code}\n~~~\n\n" + "\n\n".join(f"Observation {number}." for number in range(12))
+            + "\n\nLast paragraph.\n").replace("\n", "\r\n")
 document.write_bytes(codecs.BOM_UTF8 + original.encode())
 app = InkLeaf()
 app.register(None)
@@ -202,6 +232,7 @@ reopened = open_file()
 wait_for_diagram(reopened)
 assert evaluate(reopened, f"document.querySelector('.vditor-wysiwyg').innerText.includes({json.dumps(marker)})")
 wait_for(lambda: evaluate(reopened, "document.documentElement.style.getPropertyValue('--document-size') === '18px'"), "preferences after reopen")
+check_wheel_over_table_divider(reopened)
 check_table_edge_resize(reopened)
 assert document.read_bytes() == saved
 reopened.close()

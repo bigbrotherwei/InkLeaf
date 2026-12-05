@@ -14,7 +14,8 @@ const work = await mkdtemp(path.join(os.tmpdir(), 'InkLeaf smoke '));
 const documentPath = path.join(work, '工作记录.md');
 const marker = ' 已在 Windows 验证保存';
 const body = ['# 中文工作记录', '', '| 阶段 | 说明 |', '| --- | --- |', '| 记录 | 已打开 |',
-  '', '~~~mermaid', 'flowchart LR', 'A --> B', '~~~', '', '![相对图片](sample.png)', '', '测试目标段落', ''].join('\r\n');
+  '', '~~~mermaid', 'flowchart LR', 'A --> B', '~~~', '', '![相对图片](sample.png)', '', '测试目标段落', '',
+  ...Array.from({length:36}, (_, i) => '阅读段落 ' + i + '\r\n'), ''].join('\r\n');
 const source = Buffer.from('\uFEFF' + body);
 const notes = [];
 
@@ -109,6 +110,20 @@ async function launchAndCheck(round, verify) {
   }
 }
 
+async function scrollOnTableDivider(send, evaluate) {
+  const pos = await evaluate(`(() => {
+    const table = document.querySelector('.vditor-wysiwyg table');
+    table.scrollIntoView({block:'center'});
+    const cell = table.rows[1].cells[0].getBoundingClientRect();
+    return {x:cell.right - 1, y:cell.top + cell.height / 2, top:table.closest('[contenteditable=true]').scrollTop};
+  })()`);
+  await send('Input.dispatchMouseEvent', {type:'mouseMoved', x:pos.x, y:pos.y});
+  await until('Hover did not reach the column divider', () => evaluate("!document.querySelector('#table-column-resize').hidden"));
+  await send('Input.dispatchMouseEvent', {type:'mouseWheel', x:pos.x, y:pos.y, deltaX:0, deltaY:160});
+  await until('The table divider blocked vertical scrolling', () => evaluate(
+    "document.querySelector('.vditor-wysiwyg table').closest('[contenteditable=true]').scrollTop > " + (pos.top + 24)), 4000);
+}
+
 async function widenTableAtEdge(send, evaluate) {
   await send('Page.bringToFront');
   const geometry = await evaluate(`(() => {
@@ -186,7 +201,7 @@ try {
     assert(saved.startsWith('\uFEFF') && saved.includes('\r\n') && !/(?<!\r)\n/.test(saved), 'Encoding/newlines changed');
     for (const part of ['中文工作记录', '已打开', 'sample.png', '测试目标段落' + marker]) assert(saved.includes(part), part);
   });
-  await launchAndCheck(2, async (_, evaluate) => {
+  await launchAndCheck(2, async (send, evaluate) => {
     await evaluate("document.querySelector('#open-settings').click()");
     await until('Preferences did not survive relaunch', () => evaluate(
       "document.querySelector('#setting-font-size').value === " + JSON.stringify(changedSize)));
@@ -198,6 +213,7 @@ try {
     })()`);
     assert(await evaluate('window.ink.snapshot().includes(' + JSON.stringify(marker) + ')'));
     assert(await evaluate("document.querySelector('.vditor-wysiwyg table').scrollWidth > document.querySelector('.vditor-wysiwyg table').clientWidth + 20"), 'Wider table did not survive save and reopen');
+    await scrollOnTableDivider(send, evaluate);
   });
   console.log('PASS: packaged Windows x64 EXE opened, rendered, edited, saved, closed and reopened the Markdown file');
 } finally {

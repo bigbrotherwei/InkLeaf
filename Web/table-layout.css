@@ -28,8 +28,9 @@
 
 #table-column-resize {
   position: fixed; z-index: 6; width: 9px; transform: translateX(-50%);
-  cursor: col-resize; touch-action: none; user-select: none; -webkit-user-select: none;
+  pointer-events: none; user-select: none; -webkit-user-select: none;
 }
+#editor .ink-column-resize-cursor :is(table, table *) { cursor: col-resize; }
 #table-column-resize::before {
   content: ""; position: absolute; inset: 0 auto 0 4px; width: 2px;
   background: var(--accent); border-radius: 2px;
