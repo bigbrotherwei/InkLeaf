@@ -5,8 +5,8 @@
 ## 发布三个平台的测试版
 
 1. 更新 `Info.plist` 中的 `CFBundleShortVersionString` 和 `CFBundleVersion`。保留版本号时也要递增构建号。提交改动并推送到默认分支。
-2. 打开 GitHub Actions 的 **Build desktop releases**，点 **Run workflow**。保留默认选项可演练三个平台，勾选发布选项会在构建和测试成功后公开测试版。也可以推送形如 `v1.0-30` 的标签触发同一流程。标签内版本号和构建号必须与该次提交一致。
-3. 在 Release 确认 `InkLeaf-1.0-30.dmg`、`InkLeaf-1.0-30-windows-x64.zip` 和 `InkLeaf-1.0-30-linux-amd64.deb` 可以下载，再检查官网的三个下载入口。Windows 用户解压整个 ZIP 后运行 `InkLeaf.exe`，macOS 用户打开 DMG 里的「安装说明.txt」。
+2. 打开 GitHub Actions 的 **Build desktop releases**，点 **Run workflow**。保留默认选项可演练三个平台，勾选发布选项会在构建和测试成功后公开测试版。也可以推送形如 `v1.0-31` 的标签触发同一流程。标签内版本号和构建号必须与该次提交一致。
+3. 在 Release 确认 `InkLeaf-1.0-31.dmg`、`InkLeaf-1.0-31-windows-x64.zip` 和 `InkLeaf-1.0-31-linux-amd64.deb` 可以下载，再检查官网的三个下载入口。Windows 用户解压整个 ZIP 后运行 `InkLeaf.exe`，macOS 用户打开 DMG 里的「安装说明.txt」。
 
 macOS 构建包含 Apple 芯片和 Intel 两套可执行代码。工作流挂载 DMG，复制并启动 App，确认能显示含相对路径图片的文档。Windows 构建在 Windows runner 上解压交付的 ZIP，以桌面 EXE 打开 Markdown，实际输入文字并用 Ctrl+S 保存，再退出重开。Linux 构建生成一份 DEB，在 Ubuntu 20.04、22.04 和 24.04 分别安装同一文件及其依赖，20.04 使用 Canonical 的 x86_64 虚拟机和 5.4 内核。三个环境都在虚拟显示器中启动桌面程序，验证流程图节点与连线、表格操作、代码复制、设置和保存重开。三个平台均通过后才进入发布任务。三份附件会先进入草稿，待 GitHub 返回的 SHA-256 与测试包逐一匹配，再公开此 Release。工作流不会覆盖已经公开的文件；上传意外中断时可在同次运行中重试失败的任务。
 
@@ -17,10 +17,10 @@ Release 公开后，工作流会把 Mac 更新提示写入官网的 `appcast.xml
 可用已发布构建的元数据在本地演练。请在该构建对应的提交中运行，下列命令只写临时文件。
 
 ```sh
-gh api repos/bigbrotherwei/InkLeaf/releases/tags/v1.0-30 > /tmp/inkleaf-release-30.json
+gh api repos/bigbrotherwei/InkLeaf/releases/tags/v1.0-31 > /tmp/inkleaf-release-31.json
 cp docs/appcast.xml /tmp/inkleaf-appcast.xml
-python3 Scripts/update-appcast.py --repository bigbrotherwei/InkLeaf --release-json /tmp/inkleaf-release-30.json --appcast /tmp/inkleaf-appcast.xml
-python3 Scripts/update-appcast.py --check --repository bigbrotherwei/InkLeaf --release-json /tmp/inkleaf-release-30.json --appcast /tmp/inkleaf-appcast.xml
+python3 Scripts/update-appcast.py --repository bigbrotherwei/InkLeaf --release-json /tmp/inkleaf-release-31.json --appcast /tmp/inkleaf-appcast.xml
+python3 Scripts/update-appcast.py --check --repository bigbrotherwei/InkLeaf --release-json /tmp/inkleaf-release-31.json --appcast /tmp/inkleaf-appcast.xml
 python3 Tests/appcast.py
 ```
 

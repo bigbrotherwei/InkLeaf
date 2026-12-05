@@ -129,7 +129,8 @@ for (const [label, id, query, snippet, scope] of commonSamples) {
   const fence = ["```", snippet, "```", ""].join("\n");
   window.ink.load(fence);
   await until(() => toggle()?.dataset.label === "纯文本", label + " 测试的原始围栏未就绪");
-  open();
+  toggle().click();
+  assert(!panel.hidden, label + " 的语言菜单没有打开");
   const item = () => [...list.querySelectorAll('[role="option"]')].find(el => el.textContent === label);
   assert(item() && panel.querySelector(".code-language-caption span").textContent === "常用语言", label + " 不在初始常用列表");
   search(query);
