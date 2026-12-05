@@ -1,13 +1,17 @@
 "use strict";
 
-const codeLanguages = [
+const commonCodeLanguages = [
   ["c", "C", "h"], ["cpp", "C++", "c++ cxx hpp cc"], ["python", "Python", "py"], ["javascript", "JavaScript", "js jsx"],
-  ["go", "Go", "golang"], ["rust", "Rust", "rs"], ["", "纯文本", "text plaintext txt"],
-  ["typescript", "TypeScript", "ts tsx"], ["java", "Java"], ["csharp", "C#", "c# cs"],
-  ["swift", "Swift"], ["bash", "Shell", "sh shell zsh"],
-  ["sql", "SQL"], ["json", "JSON"], ["yaml", "YAML", "yml"], ["xml", "HTML / XML", "html xhtml"],
-  ["css", "CSS"], ["markdown", "Markdown", "md"]
+  ["go", "Go", "golang"], ["rust", "Rust", "rs"], ["bash", "Shell", "sh shell zsh"],
+  ["yaml", "YAML", "yml"], ["xml", "XML"], ["json", "JSON"],
+  ["protobuf", "Protobuf", "proto proto2 proto3"], ["ini", "INI"], ["php", "PHP"]
 ].map(languageOption);
+
+const codeLanguages = commonCodeLanguages.concat([
+  ["", "纯文本", "text plaintext txt"], ["typescript", "TypeScript", "ts tsx"], ["java", "Java"],
+  ["csharp", "C#", "c# cs"], ["swift", "Swift"], ["sql", "SQL"],
+  ["html", "HTML", "xhtml"], ["css", "CSS"], ["markdown", "Markdown", "md"]
+].map(languageOption));
 
 const diagramTypes = [
   ["mermaid", "Mermaid", "mmd"], ["flowchart", "Flowchart.js", "flowchart.js"],
@@ -189,7 +193,8 @@ function installCodeLanguages(editor, publish) {
     const diagram = diagramType(sourceId);
     const saved = diagram || knownLanguage(sourceId);
     const current = saved?.id ?? sourceId;
-    const candidates = diagram ? [...diagramTypes] : !key && !showAll ? codeLanguages.slice(0, 6) : [...codeLanguages];
+    const languages = key || showAll ? codeLanguages : commonCodeLanguages;
+    const candidates = [...(diagram ? diagramTypes : languages)];
     if (saved && !candidates.includes(saved)) candidates.push(saved);
     if (sourceId && !saved && !reservedRenderType(sourceId)) candidates.push({id: sourceId, label: sourceId, names: [sourceId]});
     options = candidates.filter(({label, names}) =>

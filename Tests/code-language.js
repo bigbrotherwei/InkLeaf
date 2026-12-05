@@ -114,6 +114,44 @@ for (const alias of ["zsh", "shell"]) {
   }, "已有 " + alias + " 代码在阅读时没有 Shell 高亮");
   assert(toggle().dataset.label === "Shell" && await window.ink.flush() === shell, "显示高亮时改写了原有语言别名");
 }
+// These languages must be direct picks in the initial menu, independent of
+// the current fence. Use a real snippet to distinguish coloring from a label.
+const commonSamples = [
+  ["Shell", "bash", "zsh", 'if true; then echo "ready"; fi', "keyword"],
+  ["YAML", "yaml", "yml", "ready: true", "attr"],
+  ["XML", "xml", "XML", '<project status="ready"/>', "name"],
+  ["JSON", "json", "json", '{"ready":true}', "attr"],
+  ["Protobuf", "protobuf", "proto", "message Project { string name = 1; }", "keyword"],
+  ["INI", "ini", "ini", "[project]\nname = ready", "attr"],
+  ["PHP", "php", "php", '<?php echo "ready";', "keyword"]
+];
+for (const [label, id, query, snippet, scope] of commonSamples) {
+  const fence = ["```", snippet, "```", ""].join("\n");
+  window.ink.load(fence);
+  await until(() => toggle()?.dataset.label === "纯文本", label + " 测试的原始围栏未就绪");
+  open();
+  const item = () => [...list.querySelectorAll('[role="option"]')].find(el => el.textContent === label);
+  assert(item() && panel.querySelector(".code-language-caption span").textContent === "常用语言", label + " 不在初始常用列表");
+  search(query);
+  assert(item() && !item().querySelector("small") && input.getAttribute("aria-activedescendant") === item().id,
+    query + " 没有匹配内置语言 " + label);
+  search("");
+  const row = item();
+  row.scrollIntoView({block:"nearest"});
+  const rect = row.getBoundingClientRect();
+  assert(row.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)), label + " 无法点击");
+  row.click();
+  const colored = () => {
+    const code = preview()?.querySelector(":scope > code"), token = code?.querySelector(".hljs-" + scope);
+    return toggle()?.dataset.label === label && token?.getClientRects().length && getComputedStyle(token).color !== getComputedStyle(code).color;
+  };
+  await until(colored, label + " 点选后未显示语法高亮");
+  const saved = await window.ink.flush();
+  assert(saved === "```" + id + fence.slice(3), label + " 保存后的围栏或代码有误");
+  window.ink.load(saved);
+  await until(colored, label + " 重新打开后没有恢复标签和高亮");
+  assert(await window.ink.flush() === saved, label + " 重新打开改变了 Markdown");
+}
 const graphSource = "flowchart LR\n  A --> B";
 const codeFence = ["~~~cpp", graphSource, "~~~", ""].join("\n");
 window.ink.load(codeFence);
