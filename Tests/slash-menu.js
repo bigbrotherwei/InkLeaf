@@ -42,11 +42,40 @@ const panel = editor.vditor.wysiwyg.popover;
 const link = body.querySelector("a");
 const fields = panel.querySelectorAll("input");
 check(link && fields.length >= 2 && !body.textContent.includes("/link"), "回车未在光标处打开链接编辑");
+check(fields.length === 3 && [...fields].every(field => field.labels?.[0]?.textContent.trim()),
+  "链接面板应始终显示三个输入框的标签");
+const bounds = panel.getBoundingClientRect();
+check(bounds.top >= link.getBoundingClientRect().bottom && bounds.right <= innerWidth && bounds.left >= 0 &&
+  fields[1].getBoundingClientRect().width >= Math.min(200, innerWidth - 68), "首行链接面板的输入框尺寸或定位不正确");
 fields[0].value = "资料";
 fields[0].dispatchEvent(new Event("input", {bubbles:true}));
 fields[1].value = "https://example.org/reference";
 fields[1].dispatchEvent(new Event("input", {bubbles:true}));
 check((await window.ink.flush()).includes("前文[资料](https://example.org/reference)后文"), "链接未插入在原始光标处");
+fields[2].value = "参考文档";
+fields[2].dispatchEvent(new Event("input", {bubbles:true}));
+panel.querySelector("[data-link-done]").click();
+check((await window.ink.flush()).includes('前文[资料](https://example.org/reference "参考文档")后文') &&
+  panel.style.display === "none" && body.contains(getSelection().anchorNode), "链接标题或编辑完成后的光标错误");
+
+window.ink.load('| 资料 |\n| --- |\n| [**接口说明**](https://example.org/before) |');
+const cellLink = body.querySelector("td a"), labelText = cellLink.querySelector("strong").firstChild;
+body.focus();
+getSelection().setBaseAndExtent(labelText, 0, labelText, 2);
+cellLink.click();
+check(getSelection().toString() === "接口" && !panel.contains(document.activeElement), "选取链接文字时不应抢走焦点");
+caret(labelText, 1);
+cellLink.dispatchEvent(new MouseEvent("click", {bubbles:true, cancelable:true, metaKey:true, ctrlKey:true}));
+check(panel.style.display === "none", "组合键打开链接时显示了编辑面板");
+cellLink.click();
+const urlField = [...panel.querySelectorAll("input")].find(input => input.labels?.[0]?.textContent === "链接地址");
+check(urlField && urlField.value === "https://example.org/before", "无法重新编辑表格里的链接");
+urlField.value = "https://example.org/after";
+urlField.dispatchEvent(new Event("input", {bubbles:true}));
+urlField.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true, cancelable:true}));
+check(cellLink.querySelector("strong")?.textContent === "接口说明" &&
+  (await window.ink.flush()).includes("[**接口说明**](https://example.org/after)"),
+  "修改网址时丢失链接文字中的粗体");
 
 window.ink.load("甲乙");
 caret(body.querySelector("p").firstChild, 1);

@@ -18,6 +18,7 @@ let outlineController;
 let countTimer = 0;
 let codeLanguagePicker;
 let slashMenu;
+let linkPanel;
 let savedNoticeTimer;
 
 function hideSavedNotice() {
@@ -174,9 +175,10 @@ const editor = new Vditor("editor", {
     for (const command of panel.querySelectorAll('button:is([data-type="up"],[data-type="down"],[data-type="remove"])')) {
       command.remove();
     }
+    if (type === "a") linkPanel?.showNative();
     tableSelection?.controls();
   },
-  toolbarConfig: {pin: false}, link: {isOpen: false},
+  toolbarConfig: {pin: false}, link: {isOpen: false, click: anchor => linkPanel?.edit(anchor)},
   preview: {maxWidth: 760, markdown, render: {media: {enable: false}},
     hljs: codeHighlightOptions(),
     theme: {current: "light", path: cdn + "/dist/css/content-theme"}},
@@ -184,6 +186,7 @@ const editor = new Vditor("editor", {
   after() {
     editor.vditor.lute.SetHeadingID(true);
     editor.vditor.wysiwyg.element.setAttribute("aria-label", "Markdown 正文");
+    linkPanel = installLinkPanel(editor, publish);
     codeLanguagePicker = installCodeLanguages(editor, publish);
     installCodeHighlighting(editor);
     installDiagramLayout(editor);
