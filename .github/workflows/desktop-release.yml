@@ -22,6 +22,8 @@ jobs:
       tag: ${{ steps.info.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify Sparkle notice merging and manual downloads
+        run: python3 Tests/appcast.py
       - id: info
         env:
           WILL_PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
@@ -193,3 +195,18 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           BUILD_NUMBER: ${{ needs.version.outputs.build }}
         run: bash Scripts/publish-desktop.sh
+
+  appcast:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish and verify the Sparkle update notice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: bash Scripts/publish-appcast.sh

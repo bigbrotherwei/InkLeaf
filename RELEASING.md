@@ -5,12 +5,24 @@
 ## 发布三个平台的测试版
 
 1. 更新 `Info.plist` 中的 `CFBundleShortVersionString` 和 `CFBundleVersion`。保留版本号时也要递增构建号。提交改动并推送到默认分支。
-2. 打开 GitHub Actions 的 **Build desktop releases**，点 **Run workflow**。保留默认选项可演练三个平台，勾选发布选项会在构建和测试成功后公开测试版。也可以推送形如 `v1.0-29` 的标签触发同一流程。标签内版本号和构建号必须与该次提交一致。
-3. 在 Release 确认 `InkLeaf-1.0-29.dmg`、`InkLeaf-1.0-29-windows-x64.zip` 和 `InkLeaf-1.0-29-linux-amd64.deb` 可以下载，再检查官网的三个下载入口。Windows 用户解压整个 ZIP 后运行 `InkLeaf.exe`，macOS 用户打开 DMG 里的「安装说明.txt」。
+2. 打开 GitHub Actions 的 **Build desktop releases**，点 **Run workflow**。保留默认选项可演练三个平台，勾选发布选项会在构建和测试成功后公开测试版。也可以推送形如 `v1.0-30` 的标签触发同一流程。标签内版本号和构建号必须与该次提交一致。
+3. 在 Release 确认 `InkLeaf-1.0-30.dmg`、`InkLeaf-1.0-30-windows-x64.zip` 和 `InkLeaf-1.0-30-linux-amd64.deb` 可以下载，再检查官网的三个下载入口。Windows 用户解压整个 ZIP 后运行 `InkLeaf.exe`，macOS 用户打开 DMG 里的「安装说明.txt」。
 
 macOS 构建包含 Apple 芯片和 Intel 两套可执行代码。工作流挂载 DMG，复制并启动 App，确认能显示含相对路径图片的文档。Windows 构建在 Windows runner 上解压交付的 ZIP，以桌面 EXE 打开 Markdown，实际输入文字并用 Ctrl+S 保存，再退出重开。Linux 构建生成一份 DEB，在 Ubuntu 20.04、22.04 和 24.04 分别安装同一文件及其依赖，20.04 使用 Canonical 的 x86_64 虚拟机和 5.4 内核。三个环境都在虚拟显示器中启动桌面程序，验证流程图节点与连线、表格操作、代码复制、设置和保存重开。三个平台均通过后才进入发布任务。三份附件会先进入草稿，待 GitHub 返回的 SHA-256 与测试包逐一匹配，再公开此 Release。工作流不会覆盖已经公开的文件；上传意外中断时可在同次运行中重试失败的任务。
 
-本流程沿用轻页 Mac 测试包的本地签名，Sparkle 的发行公钥随程序分发。测试包使用的手动下载安装流程与后面的正式更新通道独立。
+Release 公开后，工作流会把 Mac 更新提示写入官网的 `appcast.xml`，请求 GitHub Pages 构建，并从线上重新读取验证。已安装 Sparkle 版本的用户可以在轻页中检查更新，打开链接下载该构建的 DMG，再拖入「应用程序」。这个流程只需要已发布的安装包。后续发布签名 ZIP 时，同一更新源也支持在应用内安装。
+
+若 Release 已公开而更新提示发布失败，在 GitHub Actions 中重试失败的 `appcast` 任务即可。它只更新 Pages 发布分支上的 `docs/appcast.xml`。并发修改会重新读取并合并。相同最低 macOS 版本保留最新手动下载提示，较早系统可用的提示和签名安装条目继续保留。
+
+可用已发布构建的元数据在本地演练。请在该构建对应的提交中运行，下列命令只写临时文件。
+
+```sh
+gh api repos/bigbrotherwei/InkLeaf/releases/tags/v1.0-30 > /tmp/inkleaf-release-30.json
+cp docs/appcast.xml /tmp/inkleaf-appcast.xml
+python3 Scripts/update-appcast.py --repository bigbrotherwei/InkLeaf --release-json /tmp/inkleaf-release-30.json --appcast /tmp/inkleaf-appcast.xml
+python3 Scripts/update-appcast.py --check --repository bigbrotherwei/InkLeaf --release-json /tmp/inkleaf-release-30.json --appcast /tmp/inkleaf-appcast.xml
+python3 Tests/appcast.py
+```
 
 ## 源码与官网
 
@@ -49,15 +61,15 @@ xcrun notarytool submit .build/notarization.zip --keychain-profile InkLeaf-notar
 
 ```zsh
 xcrun stapler staple "$bundle"
-python3 Scripts/prepare-release.py --app "$bundle" --repository bigbrotherwei/InkLeaf --account InkLeaf --first-release
+python3 Scripts/prepare-release.py --app "$bundle" --repository bigbrotherwei/InkLeaf --account InkLeaf --previous-appcast docs/appcast.xml
 ```
 
-第二次及以后发布时，将 `--first-release` 换为 `--previous-appcast docs/appcast.xml`。脚本验证正式签名、公证票据、应用内更新源、构建号与更新包签名，并将文件写到 `.build/releases/v版本-构建号/`。
+先同步 Pages 分支上的最新清单。当前构建已发布手动下载提示时，签名包会将它升级为可安装条目。已有签名包的构建号必须递增。脚本验证正式签名、公证票据、应用内更新源与归档签名，并将合并后的清单和更新包写到 `.build/releases/v版本-构建号/`。
 
 ## 上传顺序
 
 1. 等该版本的桌面 Release 发布后，再将同一提交生成的两个 Mac 更新 ZIP 和 `appcast.xml` 附加到这一版。清单使用带版本和构建号的永久 ZIP 地址，另一个 `InkLeaf-macOS.zip` 提供固定文件名。Windows 便携 ZIP 保留独立的文件名。
-2. 公开 Release 后，先检查清单中列出的 ZIP 可以下载，再把同一份 `appcast.xml` 复制到 `docs/appcast.xml` 并提交至 Pages 的发布分支。
+2. 公开 Release 后，先检查清单中列出的 ZIP 可以下载，确认 Pages 上的清单与生成时的底稿一致，再将生成的清单提交到发布分支的 `docs/appcast.xml`。如果清单已更改，请先用最新底稿重新生成。
 3. 在官网测试下载按钮。打开此前安装的、带有 Sparkle 的旧版本，通过轻页菜单检查更新，并验证新构建号。
 
 ## 手动安装用的 DMG
@@ -73,7 +85,7 @@ dmg=.build/release-assets/InkLeaf-1.0-23.dmg
 shasum -a 256 "$dmg"
 ```
 
-核对应用和校验和后，把 DMG 作为同一源码版本的 Release 附件上传。先通过公开附件地址下载并确认校验和，再更新官网的下载链接。打开 DMG 后，将“轻页”拖到“应用程序”即可安装。发布手动下载的预览版本时，正式更新清单继续指向已进入更新通道的版本。
+核对应用和校验和后，把 DMG 作为同一源码版本的 Release 附件上传。先通过公开附件地址下载并确认校验和，再更新官网的下载链接。打开 DMG 后，将“轻页”拖到“应用程序”即可安装。工作流也会把此 DMG 的固定下载地址发布给已安装轻页的 Mac 用户。
 
 首次从官网手动安装带更新器的版本后，后续可以在应用内升级。需要在发行前演练时，运行 `python3 Tests/release-update.py`。它使用临时签名与隔离的应用副本。
 

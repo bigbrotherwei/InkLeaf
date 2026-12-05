@@ -13,6 +13,7 @@ import sys
 import tempfile
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
+from appcast import Appcast, build_of, elements
 
 ROOT = Path(__file__).resolve().parents[1]
 SPARKLE_NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
@@ -103,9 +104,11 @@ def prepare(args):
         run("/usr/bin/codesign", "--verify", "--strict",
             "-R=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists", app)
         run("/usr/bin/xcrun", "stapler", "validate", app)
-    if args.previous_appcast:
-        previous = max(build_number(item_value(item, "version")) for item in read_items(args.previous_appcast))
-        require(build > previous, f"Build {build} must exceed the previous feed's highest build ({previous}).")
+    history = Appcast(args.previous_appcast.read_bytes()) if args.previous_appcast else None
+    if history:
+        previous = max((build_of(item) for item in history.items), default=0)
+        signed = max((build_of(item) for item in history.items if elements(item, "enclosure")), default=0)
+        require(build >= previous and build > signed, f"Build {build} must exceed the last downloadable build ({signed}) and cannot precede build {previous}.")
 
     tag = f"v{version}-{build}"
     archive_name = f"InkLeaf-{version}-{build}.zip"
@@ -138,6 +141,9 @@ def prepare(args):
         ed_signature = enclosure.get(SPARKLE_NS + "edSignature", "")
         require(len(base64.b64decode(ed_signature, validate=True)) == 64, "The update archive lacks an Ed25519 signature.")
         run("/usr/bin/swift", str(ROOT / "Scripts/verify-update.swift"), key, archive, ed_signature)
+        if history:
+            history.put(Appcast(feed_path.read_bytes()).items[0])
+            feed_path.write_bytes(history.xml())
         ready = stage / "ready"
         ready.mkdir()
         archive.rename(ready / archive_name)
