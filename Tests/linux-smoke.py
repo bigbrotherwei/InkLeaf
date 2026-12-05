@@ -82,7 +82,7 @@ for label in ("编辑代码", "收起代码"):
     wait_for(lambda: evaluate(window, check), "diagram toolbar placement: " + label)
     evaluate(window, "document.querySelector('.diagram-edit-toggle').click(); true")
 try:
-    wait_for(lambda: evaluate(window, "!!document.querySelector('.language-mermaid > svg')"), "rendered Mermaid SVG")
+    wait_for(lambda: evaluate(window, "!!document.querySelector('.language-mermaid > svg .node')"), "rendered Mermaid SVG")
 except AssertionError:
     probe = Path(__file__).with_name("linux-web-diagnostics.js").read_text()
     window.web.get_user_content_manager().add_script(WebKit2.UserScript.new(
