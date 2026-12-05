@@ -4,14 +4,15 @@
     <link>https://bigbrotherwei.github.io/InkLeaf/</link>
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
-    <item data-inkleaf="manual-download">
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.0（构建 31）</title>
       <sparkle:version>31</sparkle:version>
       <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <pubDate>Sat, 05 Dec 2026 07:22:04 GMT</pubDate>
-      <description>打开下载链接获取此版本的 Mac 安装包，然后将轻页拖入「应用程序」。</description>
+      <description>点击安装更新，轻页会下载新版本并在原位置更新。</description>
       <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-31/InkLeaf-1.0-31.dmg</link>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-31/InkLeaf-1.0-31.dmg" length="6990036" type="application/octet-stream" sparkle:edSignature="cVCSGMvg2G2qaq8JyS7kjLdgXMxeb+2vjS8Ozps6bR+lNjRvf4qHGHuNxdMtBOFp1C20zoCi5BmUsuYlx1rHCQ=="/>
     </item>
   </channel>
 </rss>
