@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][int]$ProcessId,
-    [ValidateSet('state','close')][string]$Action = 'state',
+    [ValidateSet('state','close','placement','maximize','restore')][string]$Action = 'state',
     [string]$Decisions = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -12,6 +12,12 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 public class WorkspaceProbe {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
+    [DllImport("user32")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32", EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr window,int index);
+    [DllImport("user32")] public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32")] public static extern bool ShowWindowAsync(IntPtr window,int mode);
+    public static bool Caption(IntPtr window) { return (GetWindowLong(window,-16) & 0x00C00000)!=0; }
     delegate bool Visitor(IntPtr w, IntPtr data);
     [DllImport("user32")] static extern bool EnumThreadWindows(int thread, Visitor callback, IntPtr data);
     [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder name, int size);
@@ -41,6 +47,19 @@ $hosts = @([WorkspaceProbe]::Windows($ProcessId,$false))
 if ($Action -eq 'state') {
     $titles = @($hosts | ForEach-Object { [WorkspaceProbe]::Text($_) })
     ConvertTo-Json -InputObject $titles -Compress
+    exit
+}
+if ($Action -in @('placement','maximize','restore')) {
+    if ($hosts.Count -ne 1) {throw 'Expected one editor workspace'}
+    $handle=$hosts[0]
+    if ($Action -eq 'placement') {
+        $r=New-Object WorkspaceProbe+Rect
+        [void][WorkspaceProbe]::GetWindowRect($handle,[ref]$r)
+        @{caption=[WorkspaceProbe]::Caption($handle);maximized=[WorkspaceProbe]::IsZoomed($handle);rect=@($r.Left,$r.Top,$r.Right,$r.Bottom)} | ConvertTo-Json -Compress
+    } else {
+        $mode=if ($Action -eq 'maximize') {3} else {9}
+        [void][WorkspaceProbe]::ShowWindowAsync($handle,$mode)
+    }
     exit
 }
 if ($hosts.Count -eq 0 -or -not [WorkspaceProbe]::PostMessage($hosts[0],0x10,[IntPtr]::Zero,[IntPtr]::Zero)) { throw 'Workspace could not be closed' }

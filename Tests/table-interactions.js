@@ -26,10 +26,14 @@ function focus(target, node = target.firstChild, offset = 0) {
   selection().collapse(node,offset);
 }
 async function key(name) {
-  let received = null;
-  window.addEventListener('keydown', event => { received = event.isTrusted && event.key; }, {once:true,capture:true});
-  await window.webkit.messageHandlers.tableTestInput.postMessage(name);
-  await until(() => received === name, 'WebKit 未收到原生 ' + name + '：' + received);
+  const expected = name.split('+').at(-1);
+  let received = false;
+  const capture = event => { if (event.isTrusted && event.key === expected) received = true; };
+  window.addEventListener('keydown',capture,true);
+  try {
+    await window.webkit.messageHandlers.tableTestInput.postMessage(name);
+    await until(() => received, 'WebKit 未收到原生 ' + name);
+  } finally { window.removeEventListener('keydown',capture,true); }
   await pause(40);
 }
 async function arrows(t, r, c, name, endRow, note, offset = 0) {
@@ -41,7 +45,6 @@ async function arrows(t, r, c, name, endRow, note, offset = 0) {
 async function navigation() {
   window.ink.load(sample);
   await until(() => tables().length === 2, '未加载两张独立表格');
-  await arrows(0,3,2,'ArrowDown',3,'当前表末行越界到了邻表或正文',2);
   await arrows(1,0,1,'ArrowUp',0,'第二张表的表头越界到了上一张表',1);
   await arrows(0,1,0,'ArrowUp',0,'向上未在同列进入表头');
   await arrows(0,0,2,'ArrowDown',1,'向下未在同列进入下一行');
@@ -157,6 +160,39 @@ async function navigation() {
   await key('ArrowDown');
   check(active() === blank && selection().focusNode === blank.lastChild && selection().focusOffset === 1,
     '经过单元格内空白行后没有回到对齐的文字位置');
+}
+
+async function leaveTable() {
+  const grid = '| 名称 | 说明 |\n| --- | --- |\n| 首项 | 上行<br>末行 |';
+  for (const following of ['下段正文', '## 后续标题', '| 邻表 |\n| --- |\n| 保留 |', '```c\nint x;\n```', '']) {
+    const markdown = following ? grid + '\n\n' + following : grid;
+    window.ink.load(markdown);
+    const table = tables()[0], neighbor = table.nextElementSibling, end = cell(0,1,1);
+    focus(end,end.firstChild,1);
+    await key('ArrowDown');
+    check(active() === end && selection().focusNode === end.lastChild, '末行单元格内的硬换行被跳过');
+    await key('ArrowDown');
+    const next = table.nextElementSibling;
+    check(next && !active() && next.contains(selection().focusNode), '表格末行向下未进入紧随其后的可编辑行：' + following);
+    if (neighbor?.matches('p,h2')) check(next === neighbor, '已有后续正文时插入了多余空行');
+    else check(next !== neighbor && next.nextElementSibling === neighbor, '跳进了后面的表格或代码块');
+    check(await window.ink.flush() === markdown, '仅向下移出表格就改动了 Markdown：' + following);
+    if (!neighbor || neighbor.matches('table')) {
+      focus(end,end.lastChild,1);
+      await key('ArrowDown');
+      check(table.nextElementSibling === next && next.contains(selection().focusNode), '反复移出表格增加了多余行');
+      document.execCommand('insertText',false,'表后新段落');
+      const value = await window.ink.flush();
+      check(value.includes('末行 |\n\n表后新段落') && (!neighbor || value.includes('表后新段落\n\n| 邻表 |')),
+        '移出表格后输入的正文没有保存在两块之间：' + value);
+    }
+  }
+  window.ink.load(grid);
+  const last = cell(0,1,1);
+  focus(last,last.firstChild,1);
+  await key('Shift+ArrowDown');
+  check(!selection().isCollapsed && selection().anchorNode === last.firstChild &&
+    body.children.length === 1, 'Shift+向下没有延伸文字选区');
 }
 
 function visiblePoint(node) {
@@ -443,7 +479,7 @@ async function dragSelectionChecks() {
   }
 }
 const failures = [];
-for (const run of [gripVisibilityChecks,dragSelectionChecks,navigation,selectionChecks]) {
+for (const run of [gripVisibilityChecks,dragSelectionChecks,navigation,leaveTable,selectionChecks]) {
   try { await run(); } catch (error) { failures.push(run.name + ' · ' + String(error)); }
 }
 if (failures.length) throw new Error(failures.join('；'));

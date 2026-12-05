@@ -17,9 +17,11 @@ function installSlashMenu(editor, publish) {
   ];
   const literal = 'pre:not([contenteditable=true]),code,kbd,samp,a,svg,math,.vditor-wysiwyg__block,[contenteditable=false],[data-type=html-inline],[data-type=math-inline]';
   let session = null, selected = 0, results = [], updating = false;
-  let ime = false;
+  let ime = false, inputTimer, pendingOpen = false;
 
   function close() {
+    clearTimeout(inputTimer);
+    pendingOpen = false;
     session = null;
     menu.hidden = true;
     body.removeAttribute("aria-activedescendant");
@@ -140,17 +142,29 @@ function installSlashMenu(editor, publish) {
     button.click();
   }
 
+  // Native input listeners can run a microtask checkpoint before Vditor has
+  // wrapped the first text node or removed the new paragraph's zero-width pad.
+  function afterInput(start) {
+    if (!session && !pendingOpen && !start) return;
+    pendingOpen ||= start;
+    clearTimeout(inputTimer);
+    inputTimer = setTimeout(() => {
+      const open = pendingOpen;
+      pendingOpen = false;
+      refresh(open);
+    }, 0);
+  }
   document.addEventListener("input", event => {
     if (!body.contains(event.target)) return;
     if (ime || event.isComposing) return;
     const start = event.inputType === "insertText" && (event.data === "/" || event.data === "／");
-    if (session || start) queueMicrotask(() => refresh(start));
+    afterInput(start);
   }, true);
   body.addEventListener("compositionstart", () => { ime = true; });
   body.addEventListener("compositionend", event => {
     ime = false;
     const start = event.data === "/" || event.data === "／";
-    if (session || start) queueMicrotask(() => refresh(start));
+    afterInput(start);
   });
   window.addEventListener("keydown", event => {
     if (!session || ime || event.isComposing || event.keyCode === 229 || !body.contains(event.target)) return;
@@ -188,7 +202,7 @@ function installSlashMenu(editor, publish) {
   }, true);
   window.addEventListener("resize", position);
   document.addEventListener("selectionchange", () => {
-    if (session && !updating) {
+    if (session && !pendingOpen && !updating) {
       updating = true;
       queueMicrotask(() => { updating = false; refresh(false); });
     }

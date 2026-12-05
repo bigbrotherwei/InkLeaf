@@ -11,7 +11,7 @@ mount -o ro /dev/disk/by-label/INKLEAF_TEST /mnt
 sha256sum /mnt/package.deb
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=4 update
-apt-get -o DPkg::Lock::Timeout=180 -o Acquire::Retries=4 install -y --no-install-recommends /mnt/package.deb xvfb xauth xdotool dbus-x11
+apt-get -o DPkg::Lock::Timeout=180 -o Acquire::Retries=4 install -y --no-install-recommends /mnt/package.deb xvfb xauth xdotool dbus-x11 openbox
 dpkg-query -W -f='${Package} ${Version}\n' inkleaf python3 gir1.2-gtk-3.0 'gir1.2-webkit2-*'
 
 runtime=/run/user/$(id -u ubuntu)

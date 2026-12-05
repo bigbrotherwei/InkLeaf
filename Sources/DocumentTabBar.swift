@@ -120,18 +120,6 @@ final class DocumentHostWindow: NSWindow, NSDraggingDestination {
         ])
     }
 
-    // AppKit lays out its own title bar after the content when resizing the
-    // window or refreshing the file proxy. Align against its final geometry.
-    override func displayIfNeeded() {
-        super.displayIfNeeded()
-        tabBar.alignTrafficLights()
-    }
-
-    override func update() {
-        super.update()
-        tabBar.alignTrafficLights()
-    }
-
     func presentPage(_ view: NSView) {
         if view.superview !== pages {
             if let previous = view.superview as? DocumentPages, previous.front === view { previous.front = nil }
@@ -463,17 +451,6 @@ final class DocumentTabBar: NSView {
             lastViewportWidth = visible
         }
         add.frame = NSRect(x:scroll.frame.maxX+3,y:yCenter-14,width:28,height:28)
-        alignTrafficLights()
-    }
-
-    func alignTrafficLights() {
-        guard bounds.height > 0, let window, !window.styleMask.contains(.fullScreen) else { return }
-        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            guard let light = window.standardWindowButton(kind), let parent = light.superview else { continue }
-            let center = parent.convert(NSPoint(x: 0, y: Self.trafficHeight / 2), from: self)
-            let y = center.y - light.frame.height / 2
-            if abs(y - light.frame.minY) > 0.1 { light.setFrameOrigin(NSPoint(x: light.frame.minX, y: y)) }
-        }
     }
 
     override func viewDidMoveToWindow() {

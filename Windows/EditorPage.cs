@@ -163,6 +163,8 @@ namespace InkLeaf.Windows {
                 case "close": Host.CloseDocument(this); break;
                 case "nextTab": Host.Cycle(1); break;
                 case "previousTab": Host.Cycle(-1); break;
+                case "toggleFullscreen": if (Host.ActiveDocument == this) Host.ToggleFullscreen(); break;
+                case "exitFullscreen": if (Host.ActiveDocument == this) Host.ExitFullscreen(); break;
                 case "save": await SaveDocumentAsync(false); break;
                 case "saveAs": await SaveDocumentAsync(true); break;
                 case "exportHTML": case "exportPDF": await ExportDocumentAsync(Equals(kind,"exportPDF")); break;

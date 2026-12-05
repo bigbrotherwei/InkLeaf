@@ -367,6 +367,10 @@ class EditorPage(Gtk.Box):
             self.refresh()
         elif kind == "save":
             self.flush("save")
+        elif kind == "exitFullscreen":
+            host = self.get_toplevel()
+            if isinstance(host, DocumentWindow) and host.active_page is self and host.is_fullscreen():
+                host.unfullscreen()
         elif kind in ("exported", "exportError") and self.export_request:
             token, format, path, timer = self.export_request
             if message.get("id") != token or timer is None:
@@ -522,6 +526,7 @@ class DocumentWindow(Gtk.ApplicationWindow):
                 item.add_accelerator("activate", accel, key, mods, Gtk.AccelFlags.VISIBLE)
             item.connect("activate", lambda _: action())
             menu.append(item)
+            return item
 
         def menu(title):
             group = Gtk.Menu()
@@ -544,6 +549,8 @@ class DocumentWindow(Gtk.ApplicationWindow):
                                     ("设置…", "<Primary>comma", "window.ink.settings.open()")):
             command(edit, title, keys, lambda js=script: self.active_page.script(js))
         windows = menu("窗口")
+        fullscreen_item = command(windows, "进入全屏", "F11", self.toggle_fullscreen)
+        windows.connect("show", lambda _: fullscreen_item.set_label("退出全屏" if self.is_fullscreen() else "进入全屏"))
         command(windows, "上一个标签", "<Primary>Page_Up", lambda: self.cycle(-1))
         command(windows, "下一个标签", "<Primary>Page_Down", lambda: self.cycle(1))
         command(windows, "将当前标签移到独立窗口", None, self.detach_current)
@@ -567,7 +574,24 @@ class DocumentWindow(Gtk.ApplicationWindow):
         self.get_application().review_quit(self)
         return True
 
+    def is_fullscreen(self):
+        window = self.get_window()
+        return bool(window and window.get_state() & Gdk.WindowState.FULLSCREEN)
+
+    def toggle_fullscreen(self):
+        if self.is_fullscreen():
+            self.unfullscreen()
+        else:
+            self.fullscreen()
+
     def on_key(self, _, event):
+        if event.keyval == Gdk.KEY_Escape and not (event.state & Gtk.accelerator_get_default_mod_mask()) and self.is_fullscreen():
+            focus = self.get_focus()
+            page = self.active_page
+            if not isinstance(focus, Gtk.MenuShell) and (not page or not focus or
+                                                        (focus != page.web and not focus.is_ancestor(page.web))):
+                self.unfullscreen()
+                return True
         if (event.state & Gtk.accelerator_get_default_mod_mask()) in (
                 Gdk.ModifierType.CONTROL_MASK,
                 Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK):

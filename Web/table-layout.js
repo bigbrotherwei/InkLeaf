@@ -103,11 +103,19 @@ function installTableLayout(editor, publish) {
     return note;
   }
 
-  function writeLayout(html) {
-    if (!/data-ink-(?:width|fill|align)=/.test(html)) return html;
+  function writeLayout(html, forMarkdown = false) {
+    const hasExit = forMarkdown && html.includes("data-ink-table-exit");
+    if (!hasExit && !/data-ink-(?:width|fill|align)=/.test(html)) return html;
     const fragment = document.createElement("template");
     fragment.innerHTML = html;
     let changed = false;
+    if (hasExit) {
+      for (const line of fragment.content.querySelectorAll("p[data-ink-table-exit]")) {
+        if (line.textContent || line.querySelector(":not(br,wbr)") || line.querySelectorAll("br").length > 1) continue;
+        line.remove();
+        changed = true;
+      }
+    }
     for (const table of fragment.content.querySelectorAll("table[data-block]")) {
       const widths = storedWidths(table);
       const notes = [];
@@ -133,7 +141,7 @@ function installTableLayout(editor, publish) {
   const serialize = lute.VditorDOM2Md.bind(lute);
   const normalize = lute.SpinVditorDOM.bind(lute);
   lute.Md2VditorDOM = value => showLayout(parse(value));
-  lute.VditorDOM2Md = html => serialize(writeLayout(html));
+  lute.VditorDOM2Md = html => serialize(writeLayout(html, true));
   lute.SpinVditorDOM = html => showLayout(normalize(writeLayout(html)));
 
   // Vditor inserts and removes cells in place. Surviving cells retain their

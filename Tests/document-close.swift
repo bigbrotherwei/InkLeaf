@@ -149,8 +149,8 @@ enum VerifyClose {
             }
             for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let light = editor.window?.standardWindowButton(kind) else { throw CheckError(message: "缺少系统窗口按钮") }
-                guard abs(frame(light).midY - (rect.maxY - 12)) <= 2,
-                      frame(light).minY > frame(brand).maxY else {
+                guard rect.maxY - frame(light).minY <= DocumentTabBar.trafficHeight + 2,
+                      frame(light).maxY <= rect.maxY, frame(light).minY > frame(brand).maxY else {
                     throw CheckError(message: "系统按钮应独占最上方 24 点，位置为 \(frame(light))")
                 }
             }
@@ -291,6 +291,18 @@ enum VerifyClose {
             }
             host.sendEvent(key)
         }
+        // Observe the intermediate AppKit layouts as well as the settled tab.
+        var movedLight = false
+        let lights = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap(host.standardWindowButton)
+        let observers = lights.map { light in
+            light.postsFrameChangedNotifications = true
+            let original = frame(light)
+            return NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
+                object: light, queue: nil) { _ in
+                    if light.convert(light.bounds, to: nil) != original { movedLight = true }
+                }
+        }
+        defer { observers.forEach(NotificationCenter.default.removeObserver) }
         for next in [firstEditor,tabEditor,thirdEditor,tabEditor,firstEditor,thirdEditor,tabEditor] {
             guard let previous = next.tabGroup.selected else { throw CheckError(message: "标签组缺少当前页") }
             try click(tabControl(previous, name: next.documentName, id: "tabSelect"))
@@ -302,6 +314,7 @@ enum VerifyClose {
             }
         }
         try await wait("快速切换后文件代理指向了错误的文档") { host.representedURL == tabFile }
+        guard !movedLight else { throw CheckError(message: "切换文档时系统窗口按钮发生位移") }
         let preserved = try await tabEditor.web.evaluateJavaScript("""
         (() => {
           const state = editor.vditor;
@@ -367,6 +380,14 @@ enum VerifyClose {
         let group = try ["全屏甲","全屏乙","全屏丙"].map { try open($0) }
         defer { for doc in [blank] + group.map({ $0.0 }) where isOpen(doc) { doc.close() } }
         guard let fullHost = group.last?.1.window else { throw CheckError(message: "没有用于测试全屏的文档窗口") }
+        func escapeFullHost() throws {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: fullHost.windowNumber, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else {
+                throw CheckError(message: "无法生成 Escape 按键")
+            }
+            fullHost.sendEvent(event)
+        }
         func toggleFullScreen(enter: Bool) async throws {
             let action = enter ? "进入全屏" : "退出全屏"
             // Closing the last window in the preceding test can return focus
@@ -387,7 +408,8 @@ enum VerifyClose {
                 name: enter ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification,
                 object: fullHost)
             defer { NotificationCenter.default.removeObserver(transition) }
-            fullHost.toggleFullScreen(nil)
+            if enter { fullHost.toggleFullScreen(nil) }
+            else { try escapeFullHost() }
             try await wait("系统窗口未完成" + action) { transition.finished && fullHost.styleMask.contains(.fullScreen) == enter }
         }
         try await toggleFullScreen(enter: true)
@@ -432,6 +454,16 @@ enum VerifyClose {
         try click(tabControl(group[0].1, name: group[0].1.documentName, id: "tabClose"))
         try await wait("全屏中活动标签关闭失败") { !isOpen(group[0].0) }
         try checkFullScreenTabs(blankEditor, names: [blankEditor.documentName])
+        _ = fullHost.makeFirstResponder(blankEditor.web)
+        _ = try await blankEditor.web.evaluateJavaScript("window.ink.find.open(false)")
+        try escapeFullHost()
+        for _ in 0..<40 {
+            if try await blankEditor.web.evaluateJavaScript("document.getElementById('document-find').hidden") as? Bool == true { break }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        guard try await blankEditor.web.evaluateJavaScript("document.getElementById('document-find').hidden") as? Bool == true,
+              fullHost.styleMask.contains(.fullScreen) else { throw CheckError(message: "第一次 Esc 应只关闭查找栏") }
+        _ = try await blankEditor.web.evaluateJavaScript("editor.vditor.wysiwyg.element.focus()")
         try await toggleFullScreen(enter: false)
         try checkStrip(blankEditor, expected: [blankEditor.documentName])
         // Close confirmation must be delivered to the edited document even

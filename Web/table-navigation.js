@@ -9,6 +9,22 @@ function installTableNavigation(editor) {
     return (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("th,td");
   }
 
+  function exitBelow(table, selection) {
+    let next = table.nextElementSibling;
+    while (next?.matches("blockquote,ol,ul")) next = next.firstElementChild;
+    if (!next?.matches("p,h1,h2,h3,h4,h5,h6,li")) {
+      // Between two tables (or at EOF) there is no text position to select.
+      // The table serializer omits this paragraph until it contains an edit.
+      next = document.createElement("p");
+      next.dataset.block = "0";
+      next.dataset.inkTableExit = "";
+      next.append(document.createElement("br"));
+      table.after(next);
+    }
+    selection.collapse(next, 0);
+    next.scrollIntoView({block:"nearest", inline:"nearest"});
+  }
+
   function pointOnLine(target, line, xOffset) {
     const frame = body.getBoundingClientRect(), box = target.getBoundingClientRect();
     // A cell can be far taller than its contents when the next column wraps.
@@ -49,6 +65,7 @@ function installTableNavigation(editor) {
     const previous = selection.getRangeAt(0).cloneRange();
     if (!cell.contains(previous.commonAncestorContainer)) return;
     event.preventDefault();
+    const hadCaret = selection.isCollapsed;
     previous.collapse(!down);
     const caret = previous.getBoundingClientRect();
     const continuing = selection.isCollapsed && vertical?.node === selection.focusNode && vertical.offset === selection.focusOffset;
@@ -66,7 +83,13 @@ function installTableNavigation(editor) {
       }
     }
     if (!target) {
-      target = table.rows[cell.parentElement.rowIndex + (down ? 1 : -1)]?.cells[cell.cellIndex];
+      const rowIndex = cell.parentElement.rowIndex;
+      if (down && hadCaret && rowIndex === table.rows.length - 1) {
+        vertical = null;
+        exitBelow(table, selection);
+        return;
+      }
+      target = table.rows[rowIndex + (down ? 1 : -1)]?.cells[cell.cellIndex];
       if (target) {
         destination = document.createRange();
         destination.selectNodeContents(target);

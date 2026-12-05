@@ -48,6 +48,7 @@ private final class TableInput: NSObject, WKScriptMessageHandlerWithReply {
         } else {
             let keys: [String: (String, UInt16, NSEvent.ModifierFlags)] = [
                 "ArrowUp": ("\u{f700}", 126, [.function, .numericPad]), "ArrowDown": ("\u{f701}", 125, [.function, .numericPad]),
+                "Shift+ArrowDown": ("\u{f701}", 125, [.shift, .function, .numericPad]),
                 "Backspace": ("\u{7f}", 51, []), "Delete": ("\u{f728}", 117, [.function]), "Escape": ("\u{1b}", 53, []),
             ]
             guard let name = message as? String, let (character, keyCode, flags) = keys[name] else {

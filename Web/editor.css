@@ -153,6 +153,7 @@ main { flex: 1; min-height: 0; }
 #editor .vditor-reset p { margin: 0 0 .85em; }
 #editor .vditor-reset a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: .22em; }
 #editor .vditor-reset img { max-width: 100%; height: auto; }
+#editor .image-edge-hover img:hover { cursor: ew-resize; }
 #editor .vditor-reset li::marker { color: var(--accent); }
 #editor .vditor-reset :is(ul,ol) { padding-inline-start: 1.75em; }
 #editor .vditor-reset li > :is(ul,ol) { margin: .2em 0 0; }

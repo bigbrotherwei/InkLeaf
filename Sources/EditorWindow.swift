@@ -301,6 +301,11 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
             refreshDocumentInfo()
         case "settingsGet":
             refreshSettings()
+        case "exitFullscreen":
+            if let host = hostWindow, tabGroup.selected === self, host.attachedSheet == nil,
+               host.isKeyWindow, host.styleMask.contains(.fullScreen) {
+                host.toggleFullScreen(nil)
+            }
         case "settingsSave":
             if let value = message["value"] as? [String: Any],
                JSONSerialization.isValidJSONObject(value),

@@ -22,6 +22,24 @@ let slashMenu;
 let linkPanel;
 let savedNoticeTimer;
 
+// Vditor consumes Escape in the editable body. Its esc callback runs only
+// after its own handlers (suggestions, diagrams) have had a chance to close.
+let windowEscape = null;
+window.addEventListener("keydown", event => {
+  windowEscape = event.isTrusted && event.key === "Escape" && !event.repeat &&
+    !event.isComposing && !composing && event.keyCode !== 229 &&
+    !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+    !document.querySelector("dialog[open]") ? event : null;
+}, true);
+
+function exitFullscreenForEscape(event) {
+  if (!event || event !== windowEscape || event.defaultPrevented) return;
+  windowEscape = null;
+  post("exitFullscreen");
+}
+// Covers focus outside Vditor, after the focused control's keyboard handler.
+window.addEventListener("keydown", exitFullscreenForEscape);
+
 function hideSavedNotice() {
   clearTimeout(savedNoticeTimer);
   get("saved-notice").hidden = true;
@@ -183,7 +201,7 @@ const editor = new Vditor("editor", {
   preview: {maxWidth: 760, markdown, render: {media: {enable: false}},
     hljs: codeHighlightOptions(),
     theme: {current: "light", path: cdn + "/dist/css/content-theme"}},
-  input: publish,
+  input: publish, esc: () => exitFullscreenForEscape(windowEscape),
   after() {
     editor.vditor.lute.SetHeadingID(true);
     editor.vditor.wysiwyg.element.setAttribute("aria-label", "Markdown 正文");

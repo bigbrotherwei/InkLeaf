@@ -244,6 +244,7 @@ enum Verify {
         try await runEditorChecks("diagram")
         try await checkDiagramOpeningPosition(project: project)
         try await runEditorChecks("slash-menu")
+        try await checkNativeSlashInput(in: wc)
         try await runEditorChecks("table-format")
         try await runEditorChecks("formatting-roundtrip")
         try await doc.save(to: file, ofType: "Markdown", for: .saveOperation)
@@ -626,6 +627,62 @@ enum Verify {
         """)
         guard let invalid = lostShapes as? [String], invalid.isEmpty else {
             throw CheckError(message: "工具栏缺少可见的单色图标 " + String(describing: lostShapes))
+        }
+    }
+
+    @MainActor static func checkNativeSlashInput(in wc: EditorWindow) async throws {
+        guard let window = wc.window else { throw CheckError(message: "找不到斜杠菜单测试窗口") }
+        window.makeFirstResponder(wc.web)
+        func press(_ text: String, _ code: UInt16) throws {
+            guard let receiver = window.firstResponder, let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else {
+                throw CheckError(message: "无法向正文发送键盘输入")
+            }
+            receiver.keyDown(with: event)
+        }
+        let cases = [
+            ("", "", 0, "[资料](https://example.org)"),
+            ("# 标题\n\n末段", "h1", 1, "# 标题\n\n[资料](https://example.org)\n\n末段"),
+            ("- 项目\n\n末段", "li", 1, "- 项目\n- [资料](https://example.org)\n\n末段"),
+            ("- 项目\n\n正文\n\n末段", "p", 1, "- 项目\n\n正文\n\n[资料](https://example.org)\n\n末段")
+        ]
+        for (original, selector, returns, expected) in cases {
+            _ = try await wc.web.callAsyncJavaScript("""
+            window.ink.load(original);
+            const body = editor.vditor.wysiwyg.element;
+            body.focus();
+            if (selector) {
+              const block = body.querySelector(selector);
+              const text = document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode();
+              getSelection().collapse(text, text.length);
+            }
+            """, arguments: ["original": original, "selector": selector], in: nil, contentWorld: .page)
+            // Native input runs microtasks between listeners, unlike execCommand from JavaScript.
+            for _ in 0..<returns { try press("\r", 36) }
+            try press("/", 44)
+            let visible = "!document.getElementById('slash-menu').hidden"
+            for _ in 0..<80 {
+                if try await wc.web.evaluateJavaScript(visible) as? Bool == true { break }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            guard try await wc.web.evaluateJavaScript(visible) as? Bool == true else {
+                throw CheckError(message: "正文原生输入 / 未打开菜单 · " + original)
+            }
+            let markdown = try await wc.web.callAsyncJavaScript("""
+            document.querySelector('#slash-menu [data-command=link]').click();
+            const panel = editor.vditor.wysiwyg.popover;
+            const [label, url] = panel.querySelectorAll('input');
+            for (const [field, text] of [[label,'资料'], [url,'https://example.org']]) {
+              field.value = text;
+              field.dispatchEvent(new Event('input', {bubbles:true}));
+            }
+            panel.querySelector('[data-link-done]').click();
+            return (await window.ink.flush()).trimEnd();
+            """, arguments: [:], in: nil, contentWorld: .page)
+            guard markdown as? String == expected else {
+                throw CheckError(message: "正文斜杠链接插入位置错误 · " + String(describing: markdown))
+            }
         }
     }
 

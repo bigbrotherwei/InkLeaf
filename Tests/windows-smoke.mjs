@@ -220,7 +220,7 @@ function workspace(pid, action='state', decisions='') {
     path.join(path.dirname(fileURLToPath(import.meta.url)),'windows-workspace.ps1'), '-ProcessId',String(pid),'-Action',action];
   if (decisions) args.push('-Decisions',decisions);
   const output = execFileSync('powershell.exe', args, {encoding:'utf8', timeout:45000});
-  return action === 'state' ? JSON.parse(output.trim()) : undefined;
+  return action === 'state' || action === 'placement' ? JSON.parse(output.trim()) : undefined;
 }
 
 async function shortcut(send, key, code, vk, modifiers=2) {
@@ -307,6 +307,28 @@ try {
   const diagramPosition = await readFile(new URL('./diagram-toolbar-position.js', import.meta.url), 'utf8');
   let originalSize, changedSize;
   await launchAndCheck(1, async (send, evaluate, pid) => {
+    const before = workspace(pid, 'placement');
+    await evaluate("document.querySelector('.vditor-wysiwyg [contenteditable=true],.vditor-wysiwyg[contenteditable=true]').focus()");
+    await shortcut(send,'F11','F11',122,0);
+    await until('F11 did not enter native fullscreen', () => !workspace(pid,'placement').caption);
+    await evaluate("window.ink.find.open(false)");
+    await shortcut(send,'Escape','Escape',27,0);
+    await until('Escape did not close Find', () => evaluate("document.getElementById('document-find').hidden"));
+    assert.equal(workspace(pid,'placement').caption,false,'Escape closed Find and fullscreen together');
+    await shortcut(send,'Escape','Escape',27,0);
+    await until('Escape did not restore the window', () => workspace(pid,'placement').caption);
+    assert.deepEqual(workspace(pid,'placement'),before,'Fullscreen lost the original window placement');
+    workspace(pid,'maximize');
+    await until('Could not maximize the window', () => workspace(pid,'placement').maximized);
+    await shortcut(send,'Escape','Escape',27,0);
+    assert(workspace(pid,'placement').maximized,'Escape restored an ordinarily maximized window');
+    await shortcut(send,'F11','F11',122,0);
+    await until('Could not fullscreen a maximized window', () => !workspace(pid,'placement').caption);
+    await shortcut(send,'Escape','Escape',27,0);
+    await until('Escape lost the maximized state', () => workspace(pid,'placement').maximized);
+    workspace(pid,'restore');
+    await until('Could not restore the normal window', () => !workspace(pid,'placement').maximized);
+    console.log('PASS Windows full-screen Escape, editor popover priority and normal/maximized window placement');
     for (const label of ['编辑代码', '收起代码']) {
       await until('Diagram toolbar placement: ' + label, () => evaluate(diagramPosition + '(' + JSON.stringify(label) + ')'));
       await evaluate("document.querySelector('.diagram-edit-toggle').click()");

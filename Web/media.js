@@ -296,20 +296,36 @@ function installMediaTools(editor, publish, pickImage) {
   document.addEventListener("pointerover", e => {
     if (drag || e.target === handle) return;
     hovered = editableImage(e.target);
+    body.classList.remove("image-edge-hover");
     positionHandle();
   });
   document.addEventListener("scroll", positionHandle, true);
   window.addEventListener("resize", positionHandle);
   body.addEventListener("load", e => { if (e.target === hovered) positionHandle(); }, true);
-  handle.onpointerdown = e => {
-    if (e.button !== 0 || !hovered) return;
+  function startResize(e, image) {
+    if (e.button !== 0 || !image || drag) return;
     e.preventDefault();
-    const box = hovered.getBoundingClientRect();
-    drag = {image: hovered, x: e.clientX, width: box.width, style: hovered.style.width};
+    hovered = image;
+    const box = image.getBoundingClientRect();
+    drag = {image, x: e.clientX, width: box.width, style: image.style.width};
     moved = false;
     checkpoint();
+    positionHandle();
     handle.setPointerCapture(e.pointerId);
-  };
+  }
+  handle.onpointerdown = e => startResize(e, hovered);
+  function imageAtEdge(e) {
+    const image = editableImage(e.target);
+    if (!image) return null;
+    const rect = image.getBoundingClientRect();
+    return e.clientX >= rect.right - Math.min(8, rect.width / 4) && e.clientX <= rect.right ? image : null;
+  }
+  body.addEventListener("pointermove", e => {
+    if (!drag) body.classList.toggle("image-edge-hover", !!imageAtEdge(e));
+  });
+  body.addEventListener("pointerdown", e => {
+    startResize(e, imageAtEdge(e));
+  }, true);
   handle.onpointermove = e => {
     if (!drag || Math.abs(e.clientX - drag.x) < 2 && !moved) return;
     moved = true;
@@ -339,7 +355,9 @@ function installMediaTools(editor, publish, pickImage) {
   function handleFiles(event) {
     if (composing) return;
     const transfer = event.clipboardData || event.dataTransfer;
-    const files = [...(transfer?.files || [])].filter(f => f.type.startsWith("image/"));
+    const types = {png:"png", jpg:"jpeg", jpeg:"jpeg", gif:"gif", webp:"webp", bmp:"bmp", avif:"avif"};
+    const files = Array.from(transfer?.files || []).filter(file => file.type.startsWith("image/") ||
+      (!file.type && Object.hasOwn(types, file.name.split(".").pop().toLowerCase())));
     if (!files.length) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -359,7 +377,8 @@ function installMediaTools(editor, publish, pickImage) {
           img.alt = file.name.replace(/\.[^.]+$/, "") || "图片";
           resolve(img);
         };
-        reader.readAsDataURL(file);
+        const type = file.type || "image/" + types[file.name.split(".").pop().toLowerCase()];
+        reader.readAsDataURL(file.type ? file : file.slice(0, file.size, type));
       })));
       if (generation !== epoch || !restore(range)) return;
       checkpoint();
@@ -372,7 +391,8 @@ function installMediaTools(editor, publish, pickImage) {
   body.addEventListener("paste", handleFiles, true);
   body.addEventListener("drop", handleFiles, true);
   body.addEventListener("dragover", event => {
-    if ([...event.dataTransfer.items].some(item => item.kind === "file" && item.type.startsWith("image/"))) event.preventDefault();
+    // A native file drag may conceal the file type until the drop.
+    if (Array.from(event.dataTransfer.types).includes("Files")) event.preventDefault();
   }, true);
 
   return {

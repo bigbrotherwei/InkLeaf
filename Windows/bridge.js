@@ -34,6 +34,13 @@
     channel.postMessageWithAdditionalObjects("openDropped", files);
   }, true);
   document.addEventListener("keydown", event => {
+    if (event.isTrusted && !event.isComposing && !event.repeat && event.key === "F11" &&
+        !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      send({type:"toggleFullscreen"});
+      return;
+    }
     if (!event.isTrusted || event.repeat || event.isComposing || !event.ctrlKey || event.metaKey || event.altKey) return;
     const k = event.key.toLowerCase();
     if (k === "tab") {

@@ -163,7 +163,7 @@ jobs:
         run: |
           python3 Linux/build.py --version "$VERSION" --build "$BUILD_NUMBER" --output dist
           sudo apt-get update
-          sudo apt-get install -y "./dist/InkLeaf-$ASSET_VERSION-linux-amd64.deb" xvfb xauth xdotool dbus-x11
+          sudo apt-get install -y "./dist/InkLeaf-$ASSET_VERSION-linux-amd64.deb" xvfb xauth xdotool dbus-x11 openbox
       - name: Verify Ubuntu update download, package identity and in-place installation
         run: |
           /usr/bin/python3 -B Tests/linux-update.py dist/*-linux-amd64.deb
@@ -190,7 +190,7 @@ jobs:
       - name: Install the Ubuntu 24.04 build on Ubuntu 22.04
         run: |
           sudo apt-get update
-          sudo apt-get install -y ./dist/*-linux-amd64.deb xvfb xauth xdotool dbus-x11
+          sudo apt-get install -y ./dist/*-linux-amd64.deb xvfb xauth xdotool dbus-x11 openbox
       - name: Verify the installed editor on Ubuntu 22.04
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
 

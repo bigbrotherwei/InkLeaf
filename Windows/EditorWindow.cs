@@ -18,6 +18,9 @@ namespace InkLeaf.Windows {
         private readonly Timer updateTimer = new Timer { Interval = 6000 };
         private static bool reviewing;
         private bool allowClose;
+        private bool fullscreen;
+        private Rectangle restoredBounds;
+        private FormWindowState restoredState;
         internal EditorPage ActiveDocument => tabs.SelectedTab?.Tag as EditorPage;
         private IEnumerable<EditorPage> Members => tabs.TabPages.Cast<TabPage>().Select(tab => (EditorPage)tab.Tag);
         private static EditorWindow[] Windows => Application.OpenForms.OfType<EditorWindow>().Where(w => !w.IsDisposed).ToArray();
@@ -81,6 +84,9 @@ namespace InkLeaf.Windows {
             Add(edit,"替换…","Ctrl+H",() => OnPage(p => p.Script("window.ink.find.open(true)")));
             edit.DropDownItems.Add(new ToolStripSeparator());
             Add(edit,"设置…","Ctrl+,",() => OnPage(p => p.Script("window.ink.settings.open()")));
+            var full = Add(window,"进入全屏","F11",ToggleFullscreen);
+            window.DropDownOpening += (_, __) => full.Text = fullscreen ? "退出全屏" : "进入全屏";
+            window.DropDownItems.Add(new ToolStripSeparator());
             Add(window,"上一个标签","Ctrl+Shift+Tab",() => Cycle(-1));
             Add(window,"下一个标签","Ctrl+Tab",() => Cycle(1));
             var detach = Add(window,"移到独立窗口","",() => Detach(ActiveDocument));
@@ -187,7 +193,30 @@ namespace InkLeaf.Windows {
                 return;
             }
         }
+        internal void ToggleFullscreen() {
+            if (fullscreen) { ExitFullscreen(); return; }
+            var display = Screen.FromHandle(Handle).Bounds;
+            restoredState = WindowState;
+            restoredBounds = restoredState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            fullscreen = true;
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = display;
+        }
+        internal void ExitFullscreen() {
+            if (!fullscreen) return;
+            fullscreen = false;
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            Bounds = restoredBounds;
+            WindowState = restoredState;
+        }
         protected override bool ProcessCmdKey(ref Message msg, Keys key) {
+            if (key == Keys.F11) { ToggleFullscreen(); return true; }
+            // An editor popup or an open native menu gets its own Escape first.
+            if (key == Keys.Escape && fullscreen && !menu.ContainsFocus && ActiveDocument?.ContainsFocus != true) {
+                ExitFullscreen(); return true;
+            }
             if (key == (Keys.Control|Keys.W)) { CloseDocument(ActiveDocument); return true; }
             if (key == (Keys.Control|Keys.Tab) || key == (Keys.Control|Keys.Shift|Keys.Tab)) {
                 Cycle((key & Keys.Shift) != 0 ? -1 : 1); return true;
