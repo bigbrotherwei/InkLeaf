@@ -13,11 +13,11 @@
 
 ## 下载与安装
 
-| 平台 | 下载 1.0（构建 27） | 第一次打开 |
+| 平台 | 下载 1.0（构建 29） | 第一次打开 |
 | --- | --- | --- |
-| macOS 13 及以上，Apple 芯片和 Intel 通用 | [下载 Mac 版 DMG](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-27/InkLeaf-1.0-27.dmg) | 打开 DMG，把「轻页」拖入「应用程序」，再从访达启动。 |
-| Windows 10 / 11，x64 | [下载 Windows 版 ZIP](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-27/InkLeaf-1.0-27-windows-x64.zip) | 先解压整个文件夹，再双击里面的 `InkLeaf.exe`。 |
-| Linux，Ubuntu 20.04 / 22.04 / 24.04（x86_64） | [下载 Linux 版 DEB](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-27/InkLeaf-1.0-27-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.0-27-linux-amd64.deb`，然后在应用菜单搜索「轻页」。 |
+| macOS 13 及以上，Apple 芯片和 Intel 通用 | [下载 Mac 版 DMG](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-29/InkLeaf-1.0-29.dmg) | 打开 DMG，把「轻页」拖入「应用程序」，再从访达启动。 |
+| Windows 10 / 11，x64 | [下载 Windows 版 ZIP](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-29/InkLeaf-1.0-29-windows-x64.zip) | 先解压整个文件夹，再双击里面的 `InkLeaf.exe`。 |
+| Linux，Ubuntu 20.04 / 22.04 / 24.04（x86_64） | [下载 Linux 版 DEB](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-29/InkLeaf-1.0-29-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.0-29-linux-amd64.deb`，然后在应用菜单搜索「轻页」。 |
 
 Windows 版每份文档使用独立窗口，运行时使用 .NET Framework 4.8 和 Microsoft Edge WebView2。如果应用提示缺少组件，可以从 Microsoft 安装。[Windows 使用说明](Windows/使用说明.txt) · [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) · [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)
 
@@ -38,7 +38,7 @@ Linux 版使用系统的 GTK 3 和 WebKitGTK。当前安装包已在 Ubuntu 20.0
 
 ### 用表格排本周的工作
 
-从 Excel 或 Numbers 复制几行任务，点轻页表格的起始格粘贴。按住鼠标从「负责人」栏拖到「截止日」栏，松开鼠标，在指针旁的格式面板里选一个底色，就能把即将到期的项目一起标出来。单元格内也可以直接选中文字、加粗或换色。[观看表格演示](https://bigbrotherwei.github.io/InkLeaf/#table-heading)
+从 Excel 或 Numbers 复制几行任务，点轻页表格的起始格粘贴。按住鼠标从「负责人」栏拖到「截止日」栏，松开鼠标，在指针旁的格式面板里选一个底色，就能把即将到期的项目一起标出来。把表格右边线拖到窗口边缘，按住即可继续加宽。单元格内也可以直接选中文字、加粗或换色。[观看表格演示](https://bigbrotherwei.github.io/InkLeaf/#table-heading)
 
 ### 边改步骤，边看流程图
 
@@ -68,14 +68,14 @@ Linux 版使用系统的 GTK 3 和 WebKitGTK。当前安装包已在 Ubuntu 20.0
 **Windows** · 安装 .NET SDK 和 PowerShell 7 后，在仓库根目录运行以下命令。便携版 ZIP 会生成在 `dist` 目录。Windows 用户可从官网或历史版本页下载新版 ZIP。
 
 ```powershell
-pwsh ./Windows/build.ps1 -Version 1.0 -Build 27 -OutputDir dist
+pwsh ./Windows/build.ps1 -Version 1.0 -Build 29 -OutputDir dist
 ```
 
 **Linux** · 在 Ubuntu 20.04 / 22.04 / 24.04（x86_64）仓库根目录运行以下命令构建并安装，之后可以用 `inkleaf 笔记.md` 打开文件。
 
 ```sh
-python3 Linux/build.py --version 1.0 --build 27 --output dist
-sudo apt install ./dist/InkLeaf-1.0-27-linux-amd64.deb
+python3 Linux/build.py --version 1.0 --build 29 --output dist
+sudo apt install ./dist/InkLeaf-1.0-29-linux-amd64.deb
 ```
 
 Markdown 编辑器基于 [Vditor 4.0.1](https://github.com/Vanessa219/vditor)。图表引擎、代码高亮和 KaTeX 字体随应用分发，便于离线编辑；文档引用的远程图片需要联网。[Vditor 许可证](Vendor/vditor/LICENSE) · [构建与发布指南](RELEASING.md)
