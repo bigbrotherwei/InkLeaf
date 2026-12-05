@@ -37,7 +37,7 @@ function installTableLayout(editor, publish) {
   const fillEntry = /^(\d{1,6})\.(\d{1,6})=(#[0-9a-f]{6})$/i;
   const alignMarker = /^<!-- inkleaf-table-align: (.+) -->$/;
   const alignEntry = /^(\d{1,6})\.(\d{1,6})=(left|center|right)$/;
-  const minWidth = 72;
+  const minWidth = 72, maxWidth = 999999; // Six digits in the Markdown width marker.
 
   function storedWidths(table) {
     const widths = Array(table.rows[0]?.cells.length || 0).fill(0);
@@ -160,7 +160,7 @@ function installTableLayout(editor, publish) {
   // never capture an intermediate drag position.
   const preview = document.createElement("style");
   document.head.append(preview);
-  let target = null, drag = null;
+  let target = null, drag = null, frame = null;
 
   function hide() {
     target = null;
@@ -206,18 +206,22 @@ function installTableLayout(editor, publish) {
     position();
   }
 
-  function move(x) {
+  function move(x, edgeStep = 0) {
     if (!drag.table.isConnected) { finish(false); return; }
-    const delta = x - drag.startX + drag.table.scrollLeft - drag.startScroll;
+    const scroll = drag.table.scrollLeft;
+    const delta = Math.max(drag.minimum, Math.min(drag.maximum,
+      drag.delta + x - drag.x + scroll - drag.lastScroll + edgeStep));
+    if (x !== drag.x && (drag.direction || Math.abs(x - drag.startX) >= 2)) drag.direction = Math.sign(x - drag.x);
+    drag.x = x;
+    drag.delta = delta;
     const widths = drag.original.slice();
     if (Math.abs(delta) >= 1) {
       if (drag.index === widths.length - 1) {
-        const total = widths.reduce((sum, w) => sum + w, 0);
         for (let i = 0; i < widths.length; i++) {
-          widths[i] = Math.max(Math.min(minWidth, widths[i]), Math.round(widths[i] * (1 + delta / total)));
+          widths[i] = Math.max(Math.min(minWidth, widths[i]), Math.round(widths[i] * (1 + delta / drag.total)));
         }
       } else {
-        widths[drag.index] = Math.max(minWidth, Math.round(widths[drag.index] + delta));
+        widths[drag.index] = Math.round(widths[drag.index] + delta);
       }
     }
     drag.widths = widths;
@@ -225,12 +229,40 @@ function installTableLayout(editor, publish) {
     preview.textContent = drag.selector + "::before{display:none!important}\n" + widths.map((width, i) =>
       cells + ":nth-child(" + (i + 1) + "){width:" + width + "px!important;min-width:" + width +
       "px!important;max-width:" + width + "px!important}").join("\n");
+    // Grow the scroll range before advancing through it. Record the actual
+    // scroll once so the next pointer event cannot count the same step twice.
+    if (edgeStep) drag.table.scrollLeft = scroll + edgeStep;
+    drag.lastScroll = drag.table.scrollLeft;
     position();
+  }
+
+  function edgeSpeed() {
+    if (!drag?.direction || drag.direction > 0 && drag.delta >= drag.maximum ||
+        drag.direction < 0 && (drag.delta <= drag.minimum || drag.table.scrollLeft <= 0)) return 0;
+    const grid = drag.table.getBoundingClientRect(), view = body.getBoundingClientRect();
+    const left = Math.max(0, grid.left, view.left), right = Math.min(innerWidth, grid.right, view.right);
+    const zone = Math.min(26, (right - left) / 3);
+    const distance = drag.direction > 0 ? right - drag.x : drag.x - left;
+    if (zone <= 0 || distance >= zone) return 0;
+    return drag.direction * (90 + 550 * (1 - Math.max(0, distance) / zone));
+  }
+
+  function stepAtEdge() {
+    frame = null;
+    const speed = edgeSpeed();
+    if (!speed) return;
+    const now = performance.now(), elapsed = Math.min(40, now - drag.lastTime);
+    drag.lastTime = now;
+    move(drag.x, speed * elapsed / 1000);
+    if (drag) frame = setTimeout(stepAtEdge, 16);
   }
 
   function finish(commit) {
     if (!drag) return;
-    const {table, cell, widths, original, pointerId} = drag;
+    clearTimeout(frame);
+    frame = null;
+    const {table, cell, widths, original, pointerId, startScroll} = drag;
+    const scroll = commit ? table.scrollLeft : startScroll;
     drag = null;
     preview.textContent = "";
     delete handle.dataset.dragging;
@@ -248,12 +280,20 @@ function installTableLayout(editor, publish) {
       state.undo.addToUndoStack(state);
       publish();
     }
+    if (table.isConnected) table.scrollLeft = scroll;
     hide();
   }
 
   document.addEventListener("pointermove", event => {
     if (!drag) { if (!event.buttons) hover(event); return; }
-    if (event.pointerId === drag.pointerId) move(event.clientX);
+    if (event.pointerId !== drag.pointerId) return;
+    move(event.clientX);
+    if (frame === null && edgeSpeed()) {
+      // Background WKWebViews can suspend animation frames while dispatching
+      // a captured drag. Continue ticking even when the physical mouse stops.
+      drag.lastTime = performance.now();
+      frame = setTimeout(stepAtEdge, 16);
+    }
   }, true);
   document.addEventListener("pointerdown", event => {
     if (drag || event.button !== 0) return;
@@ -262,8 +302,14 @@ function installTableLayout(editor, publish) {
     const {table, cell, index} = target;
     const original = Array.from(table.rows[0].cells, cell => Math.round(cell.getBoundingClientRect().width));
     if (!original[index]) return;
+    const total = original.reduce((sum, width) => sum + width, 0);
+    const wholeTable = index === original.length - 1;
+    const reference = wholeTable ? Math.max(...original) : original[index];
+    const scale = wholeTable ? total / reference : 1;
     drag = {table, cell, index, original, widths: original, selector: editorSelectorFor(table),
-      startX: event.clientX, startScroll: table.scrollLeft, pointerId: event.pointerId};
+      startX: event.clientX, x: event.clientX, delta: 0, direction: 0, total,
+      minimum: (Math.min(minWidth, reference) - reference) * scale, maximum: (maxWidth - reference) * scale,
+      startScroll: table.scrollLeft, lastScroll: table.scrollLeft, pointerId: event.pointerId};
     event.preventDefault();
     event.stopPropagation();
     handle.dataset.dragging = "";

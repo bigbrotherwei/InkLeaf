@@ -174,4 +174,34 @@ body.scrollTop = oldScroll;
 await pause(80);
 check(pinned.getClientRects().length && Math.abs(pinned.getBoundingClientRect().top - initial.top) <= 1,
   '滚回选区后操作面板没有回到原位');
+// A clipped starting cell can hide its entire neighbour. One move past the
+// scrollport must keep scrolling even while the pointer stands still.
+window.ink.load(fixture);
+await pause(180);
+const edgeGrid = table(), edgeStyle = document.createElement("style");
+edgeStyle.textContent = "#editor .vditor-reset table[data-block] {width:218px}";
+document.head.append(edgeStyle);
+try {
+  for (const right of [true, false]) {
+    tableSelection.reset();
+    const limit = edgeGrid.scrollWidth - edgeGrid.clientWidth;
+    edgeGrid.scrollLeft = right ? 0 : limit;
+    const box = edgeGrid.getBoundingClientRect(), x = right ? box.right - 1 : box.left + 1;
+    const row = edgeGrid.rows[1], start = [...row.cells].find(td => {
+      const r = td.getBoundingClientRect(); return r.left < x && r.right > x;
+    });
+    const clip = start.getBoundingClientRect(), y = clip.top + clip.height / 2;
+    const mouse = (el, type, clientX) => el.dispatchEvent(new MouseEvent(type, {bubbles:true,
+      cancelable:true, button:0, buttons:type === "mouseup" ? 0 : 1, clientX, clientY:y}));
+    mouse(start, "mousedown", (Math.max(clip.left, box.left) + Math.min(clip.right, box.right)) / 2);
+    const outside = right ? box.right + 8 : box.left - 8, destination = right ? limit : 0;
+    try {
+      mouse(document, "mousemove", outside);
+      for (let tick = 0; tick < 90 && Math.abs(edgeGrid.scrollLeft - destination) > 1; tick++) await pause(25);
+    } finally { mouse(document, "mouseup", outside); }
+    const end = row.cells[right ? row.cells.length - 1 : 0];
+    check(Math.abs(edgeGrid.scrollLeft - destination) <= 1 && tableSelection.cells().includes(start) &&
+      tableSelection.cells().includes(end) && await window.ink.flush() === fixture, "截断的边缘单元格无法拖选到屏外已有列");
+  }
+} finally { tableSelection.reset(); edgeStyle.remove(); }
 return true;

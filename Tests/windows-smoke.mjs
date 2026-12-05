@@ -109,6 +109,33 @@ async function launchAndCheck(round, verify) {
   }
 }
 
+async function widenTableAtEdge(send, evaluate) {
+  const geometry = await evaluate(`(() => {
+    const table = document.querySelector('.vditor-wysiwyg table');
+    table.scrollIntoView({block:'center'});
+    const last = [...table.rows[0].cells].pop().getBoundingClientRect();
+    return {start: last.right - 2, end: Math.min(innerWidth - 2, table.getBoundingClientRect().right + 8),
+      y: last.top + last.height / 2, width: table.scrollWidth};
+  })()`);
+  const mouse = (type, x, buttons) => send('Input.dispatchMouseEvent',
+    {type, x, y:geometry.y, button:type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount:type === 'mouseMoved' ? 0 : 1});
+  const metrics = `(() => { const t = document.querySelector('.vditor-wysiwyg table'); return [t.scrollWidth, t.scrollLeft]; })()`;
+  await mouse('mouseMoved',geometry.start,0);
+  await mouse('mousePressed',geometry.start,1);
+  try {
+    await mouse('mouseMoved',geometry.end,1);
+    await until('Holding the resize handle at the right edge did not extend and scroll the table', async () => {
+      const [width, offset] = await evaluate(metrics);
+      return width > geometry.width + Math.abs(geometry.end - geometry.start) + 28 && offset > 12;
+    }, 5000);
+  } finally {
+    await mouse('mouseReleased',geometry.end,0);
+  }
+  const stopped = await evaluate(metrics);
+  await sleep(220);
+  assert.deepEqual(await evaluate(metrics), stopped, 'Table continued resizing after releasing the mouse');
+}
+
 try {
   await writeFile(documentPath, source);
   await writeFile(path.join(work, 'sample.png'), Buffer.from(
@@ -132,6 +159,7 @@ try {
       document.querySelector('#app-settings').close();
     })()`);
     assert.deepEqual(await readFile(documentPath), source, 'Opening changed the document');
+    await widenTableAtEdge(send, evaluate);
     await evaluate(`(() => {
       const area = document.querySelector('.vditor-wysiwyg [contenteditable=true]') || document.querySelector('.vditor-wysiwyg[contenteditable=true]');
       const p = [...area.querySelectorAll('p')].find(p => p.textContent.includes('测试目标段落'));
@@ -160,6 +188,7 @@ try {
       document.querySelector('#app-settings').close();
     })()`);
     assert(await evaluate('window.ink.snapshot().includes(' + JSON.stringify(marker) + ')'));
+    assert(await evaluate("document.querySelector('.vditor-wysiwyg table').scrollWidth > document.querySelector('.vditor-wysiwyg table').clientWidth + 20"), 'Wider table did not survive save and reopen');
   });
   console.log('PASS: packaged Windows x64 EXE opened, rendered, edited, saved, closed and reopened the Markdown file');
 } finally {

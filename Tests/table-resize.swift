@@ -209,9 +209,71 @@ extension Verify {
         guard equal(try await widths(), widened) else { throw CheckError(message: "重做列宽失败") }
         try await drag(0, by: -36, cancel: true)
         guard equal(try await widths(), widened) else { throw CheckError(message: "取消拖动后列宽仍被改动") }
-        try await drag(2, by: 48)
+        func holdRightEdge(_ column: Int, cancel: Bool) async throws {
+            let geometry = try await js("""
+            (() => {
+              const t = \(table), row = t.rows[1];
+              t.scrollIntoView({block: 'center'});
+              t.scrollLeft = \(column) === row.cells.length-1 ? t.scrollWidth : 0;
+              const cell = row.cells[\(column)].getBoundingClientRect(), box = t.getBoundingClientRect();
+              return [cell.right-3, cell.top+cell.height/2, Math.min(innerWidth-1,box.right+3), t.scrollLeft];
+            })()
+            """)
+            guard let g = geometry as? [CGFloat], g.count == 4 else { throw CheckError(message: "无法定位表格右边缘") }
+            let before = try await widths(), edge = [g[2],g[1]]
+            let receiver = try await deliveredMouse(.leftMouseDown, in: web, at: [g[0],g[1]])
+            _ = try await deliveredMouse(.leftMouseDragged, in: web, at: edge, capturedBy: receiver)
+            guard let start = try await js("[\(table).scrollWidth, \(table).scrollLeft]") as? [Int] else {
+                throw CheckError(message: "无法测量拖到右侧时的表格")
+            }
+            try await eventually("\(table).scrollWidth > \(start[0]+45) && \(table).scrollLeft > \(start[1]+45)",
+                "静止按住右边缘时，表格没有继续扩宽并横向滚动")
+            let held = try await widths(), back = [g[2]-85,g[1]]
+            _ = try await deliveredMouse(.leftMouseDragged, in: web, at: back, capturedBy: receiver)
+            let reversed = try await widths()
+            guard reversed[column] < held[column]-3 else { throw CheckError(message: "从右边缘向内拖回时列宽未回缩") }
+            _ = try await deliveredMouse(.leftMouseDragged, in: web, at: edge, capturedBy: receiver)
+            if cancel {
+                _ = try await js("document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true})); true")
+            }
+            _ = try await deliveredMouse(.leftMouseUp, in: web, at: edge, capturedBy: receiver)
+            let after = try await widths(), scroll = try await js("\(table).scrollLeft") as? CGFloat
+            try await tick(); try await tick()
+            guard equal(try await widths(), after), try await js("\(table).scrollLeft") as? CGFloat == scroll,
+                  try await js("tableSelection.cells().length === 0 && document.documentElement.scrollWidth <= innerWidth + 2") as? Bool == true else {
+                throw CheckError(message: "结束边缘拖动后仍在改变宽度、滚动或选择正文")
+            }
+            if cancel && (!equal(before, after) || abs((scroll ?? -1)-g[3]) > 2) {
+                throw CheckError(message: "取消边缘扩宽后没有恢复原有宽度和横向阅读位置")
+            }
+        }
+        try await holdRightEdge(0, cancel: true)
+        try await holdRightEdge(2, cancel: false)
         let expanded = try await widths()
         guard expanded.reduce(0, +) > widened.reduce(0, +) + 25 else { throw CheckError(message: "拖动表格右缘后整表未变宽") }
+        _ = try await js("window.ink.history('undo'); true")
+        try await tick()
+        guard equal(try await widths(), widened) else { throw CheckError(message: "一次撤销未恢复边缘扩宽前的列宽") }
+        _ = try await js("window.ink.history('redo'); true")
+        try await tick()
+        guard equal(try await widths(), expanded) else { throw CheckError(message: "重做未恢复边缘扩宽后的列宽") }
+        let selectionPoints = try await js("""
+        (() => {
+          const t = \(table); t.scrollLeft = 0;
+          const cell = t.rows[1].cells[0].getBoundingClientRect(), grid = t.getBoundingClientRect();
+          return [cell.left+12, cell.top+cell.height/2, grid.right-2];
+        })()
+        """)
+        guard let points = selectionPoints as? [CGFloat], points.count == 3 else { throw CheckError(message: "无法定位格内拖选位置") }
+        let selectionReceiver = try await deliveredMouse(.leftMouseDown, in:web, at:[points[0],points[1]])
+        let edgePoint = [points[2],points[1]]
+        _ = try await deliveredMouse(.leftMouseDragged, in:web, at:edgePoint, capturedBy:selectionReceiver)
+        try await tick(); try await tick()
+        _ = try await deliveredMouse(.leftMouseUp, in:web, at:edgePoint, capturedBy:selectionReceiver)
+        guard equal(try await widths(), expanded), try await js("tableSelection.cells().length > 1") as? Bool == true else {
+            throw CheckError(message: "按住鼠标从格内拖到右缘时应选择单元格并保持现有宽度")
+        }
+        _ = try await js("document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true})); true")
         window.setContentSize(NSSize(width: 1400, height: 680))
         try await tick()
         guard equal(try await widths(), expanded) else { throw CheckError(message: "放大窗口时覆盖了手动设置的列宽") }

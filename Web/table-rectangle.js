@@ -24,14 +24,23 @@ function installTableRectangle(body, {preview, finish}) {
     const r = indexAt(table.rows, clamp(y,top,bottom-1), "bottom");
     const row = table.rows[r], c = indexAt(row.cells, clamp(x,left,right-1), "right");
     const end = row.cells[c];
-    if (!drag.active) {
-      if (end === start) return;
+    if (!drag.active && end === start) {
+      // The next cell may be completely offscreen. Scroll past the clipped
+      // starting cell only once the pointer has left the table's visible area.
+      const moreRight = x >= right && c < row.cells.length - 1 && table.scrollLeft < table.scrollWidth - table.clientWidth;
+      const moreLeft = x <= left && c > 0 && table.scrollLeft > 0;
+      if (!moreRight && !moreLeft) {
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = null;
+        return;
+      }
+    } else if (!drag.active) {
       drag.active = true;
       document.body.classList.add("ink-table-dragging");
       if (capture && drag.trusted && drag.pointerId !== null) body.setPointerCapture(drag.pointerId);
       getSelection().collapse(start, 0);
     }
-    if (end !== drag.end) {
+    if (drag.active && end !== drag.end) {
       drag.end = end;
       preview({axis:"rect", cell:end, firstRow:Math.min(start.parentElement.rowIndex,r),
         lastRow:Math.max(start.parentElement.rowIndex,r), firstCol:Math.min(start.cellIndex,c), lastCol:Math.max(start.cellIndex,c)});
@@ -39,15 +48,15 @@ function installTableRectangle(body, {preview, finish}) {
     if (frame !== null) return;
     const speed = (p, near, far) => p < near+18 ? -Math.ceil(Math.min(18, near+18-p)/2) :
       p > far-18 ? Math.ceil(Math.min(18,p-far+18)/2) : 0;
-    const dx = speed(x,left,right), dy = speed(y,top,bottom);
+    const dx = speed(x,left,right), dy = drag.active ? speed(y,top,bottom) : 0;
     if (!dx && !dy) return;
     frame = requestAnimationFrame(() => {
       frame = null;
-      if (!drag?.active) return;
+      if (!drag) return;
       const oldY = body.scrollTop, oldX = table.scrollLeft;
       table.scrollLeft += dx;
       body.scrollTop += clamp(dy, Math.min(0,grid.top-top), Math.max(0,grid.bottom-bottom));
-      if (body.scrollTop !== oldY || table.scrollLeft !== oldX) track();
+      if (body.scrollTop !== oldY || table.scrollLeft !== oldX) track(true);
     });
   }
   function stop(cancelled) {

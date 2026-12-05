@@ -73,6 +73,62 @@ def press(*args):
     subprocess.run(["xdotool", *args], check=True)
 
 
+def focus_document(window):
+    window.present()
+    window.web.grab_focus()
+    wid = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name", "Smoke 文档.md"], text=True).splitlines()[-1]
+    press("windowfocus", "--sync", wid)
+    return wid
+
+
+def check_table_edge_resize(window):
+    wid = focus_document(window)
+    offset_x, offset_y = window.web.translate_coordinates(window, 0, 0)
+    table = "document.querySelector('.vditor-reset table[data-block]')"
+    handle = "document.getElementById('table-column-resize')"
+    start_x, y, end_x = evaluate(window, f"""(() => {{
+        const table = {table};
+        table.scrollIntoView({{block:'center'}});
+        table.scrollLeft = table.scrollWidth;
+        const box = table.rows[1].lastElementChild.getBoundingClientRect();
+        return [Math.min(box.right, table.getBoundingClientRect().right) - 5,
+                box.top + box.height / 2, innerWidth - 3];
+    }})()""")
+    def move(x):
+        press("mousemove", "--window", wid, str(round(offset_x + x)), str(round(offset_y + y)))
+
+    def dimensions():
+        return evaluate(window, f"[{table}.scrollWidth, {table}.scrollLeft]")
+
+    def growth_since(before):
+        now = dimensions()
+        return now if all(after - prior >= 32 for after, prior in zip(now, before)) else None
+
+    move(start_x)
+    wait_for(lambda: evaluate(window, f"!{handle}.hidden"), "hover last column divider", timeout=5)
+    press("mousedown", "1")
+    try:
+        wait_for(lambda: evaluate(window, f"{handle}.hasAttribute('data-dragging')"), "resize started", timeout=5)
+        move(end_x)
+        # No mouse movement is sent between measurements. Both the underlying
+        # grid and the table's scrolling viewport must advance more than once.
+        arrived = dimensions()
+        held = wait_for(lambda: growth_since(arrived), "stationary right-edge resize", timeout=5)
+        continued = wait_for(lambda: growth_since(held), "continued stationary right-edge resize", timeout=5)
+    finally:
+        press("mouseup", "1")
+
+    wait_for(lambda: evaluate(window, f"!{handle}.hasAttribute('data-dragging')"), "resize released", timeout=5)
+    released = dimensions()
+    time.sleep(0.25)
+    stopped = dimensions()
+    assert all(abs(a - b) <= 2 for a, b in zip(released, stopped)), (released, stopped)
+    print("PASS stationary table resize (scrollWidth, scrollLeft):", arrived, held, continued, "released", stopped, flush=True)
+    evaluate(window, "window.ink.history('undo'); true")
+    wait_for(lambda: window.current == window.document.saved and evaluate(window,
+             "!document.querySelector('.vditor-reset table [data-ink-width]')"), "undo the resize", timeout=5)
+
+
 scratch = Path(sys.argv[1])
 document = scratch / "Smoke 文档.md"
 marker = "linux-installed-editor-change"
@@ -112,10 +168,7 @@ assert evaluate(window, """(() => {
     document.getElementById('app-settings').close(); return true;
 })()""")
 wait_for(lambda: PREFERENCES.exists() and json.loads(PREFERENCES.read_text())["fontSize"] == 18, "persisted settings")
-window.present()
-window.web.grab_focus()
-wid = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name", "Smoke 文档.md"], text=True).splitlines()[-1]
-press("windowfocus", "--sync", wid)
+wid = focus_document(window)
 x, y = evaluate(window, """(() => {
     const block = [...document.querySelectorAll('[data-type="code-block"]')].find(b =>
       b.querySelector('.vditor-wysiwyg__pre > code')?.textContent.includes('void review()'));
@@ -149,6 +202,8 @@ reopened = open_file()
 wait_for_diagram(reopened)
 assert evaluate(reopened, f"document.querySelector('.vditor-wysiwyg').innerText.includes({json.dumps(marker)})")
 wait_for(lambda: evaluate(reopened, "document.documentElement.style.getPropertyValue('--document-size') === '18px'"), "preferences after reopen")
+check_table_edge_resize(reopened)
+assert document.read_bytes() == saved
 reopened.close()
 wait_for(lambda: not app.get_windows(), "close reopened document")
 app.release()
