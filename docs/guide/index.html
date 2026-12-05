@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="用一份真实的海岸步道笔记，跟着轻页练习原位排版、表格框选、代码和流程图、HTML 与 PDF 导出。">
+  <title>轻页使用指南 · 从第一份 Markdown 开始</title>
+  <link rel="icon" href="../assets/lightpage.png">
+  <link rel="stylesheet" href="../site.css">
+  <link rel="stylesheet" href="guide.css">
+  <script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#guide">跳到指南正文</a>
+<header class="site-header"><div class="nav-inner">
+  <a class="brand" href="../"><img src="../assets/lightpage.png" width="43" height="43" alt="">轻页</a>
+  <nav aria-label="主导航"><a href="../#features">功能演示</a><a href="https://github.com/bigbrotherwei/InkLeaf">GitHub</a></nav>
+</div></header>
+<main class="guide-layout" id="guide">
+  <aside class="contents" aria-label="指南目录">
+    <p>使用指南</p>
+    <nav aria-label="章节"><a href="#start">打开第一份文档</a><a href="#writing">排版与阅读</a><a href="#tables">编辑表格</a><a href="#diagrams">代码与流程图</a><a href="#export">分享与导出</a><a href="#questions">常见问题</a></nav>
+  </aside>
+  <article class="guide-body">
+    <header class="guide-title">
+      <h1>轻页使用指南</h1>
+      <p>从一份《海岸步道踏勘笔记》开始，试着改一处标题、标出两行记录，再把完成的笔记发给同事。</p>
+      <a class="sample-button" href="../assets/examples/coastal-notes.md" download="海岸步道踏勘笔记.md">下载示例笔记 <span>.md</span></a>
+    </header>
+    <section id="start">
+      <h2>打开第一份文档</h2>
+      <p>把下载的笔记拖进轻页窗口，点击「南湾观潮台」就可以修改文字。你也可以一次拖入多份 Markdown 文件。Mac 会将它们放在同一窗口的标签栏，Windows 和 Linux 会分别打开文档窗口。</p>
+      <p>写完按 <kbd>⌘S</kbd>（Windows 和 Linux 用 <kbd>Ctrl+S</kbd>）。右上角出现「已保存」后，就可以从原文件所在的文件夹继续使用这份笔记。</p>
+    </section>
+    <section id="writing">
+      <h2>在正文排版，用大纲阅读</h2>
+      <p>在笔记末尾输入「返程观察」，从工具栏的段落样式选择「标题 2」。左侧大纲里随即多出这一节，点一下就能跳回来。长篇记录可以按章节折叠，把手边要改的一段留在眼前。</p>
+      <p>在空白段落输入 <kbd>/</kbd>，选「图片」插入现场照片，或选「链接」添加路线网址。也可以直接把照片拖进正文，再拖动图片边缘调大小。</p>
+    </section>
+    <section id="tables">
+      <h2>用一块选区整理表格</h2>
+      <p>想标记要复查的记录？从「南湾观潮台」的距离单元格拖到「西侧渔港」的现场记录，松手后，在选区旁选一种浅色背景。两行两列会一起着色，列线仍清晰可见。</p>
+      <figure><img loading="lazy" src="../assets/table.webp" width="1768" height="1224" alt="轻页实机截图，矩形选区旁是设置表格底色和对齐的面板"><figcaption>跨格拖动选中单元格，在同一格内拖动选中文字。</figcaption></figure>
+      <p>把鼠标移到表格边缘可选整行或整列，点左上角可选整表。拖动列线分配更多空间给「现场记录」，也可以直接从电子表格粘贴一块数据。</p>
+      <a class="text-link" href="../#table-heading">观看拖选表格演示</a>
+    </section>
+    <section id="diagrams">
+      <h2>写一段代码，或画一张流程图</h2>
+      <p>写技术笔记时，插入代码块后从左上角选 C++、Shell、JSON 等语言。关键字和注释会按语言着色，复制整段代码可保留原有缩进和换行。</p>
+      <p>记录流程时，在新段落输入 <kbd>/流程图</kbd>，插入 Mermaid，再点图表类型旁的「编辑代码」。试着把下方示例里的「拍照」改成「记录潮位」，观察图中节点怎样变化。</p>
+      <pre aria-label="可复制到轻页的 Mermaid 示例"><code>flowchart LR
+  A[到达观潮台] --&gt; B[拍照]
+  B --&gt; C[返回步道]</code></pre>
+      <a class="text-link" href="../#flow-heading">观看流程图编辑演示</a>
+    </section>
+    <section id="export">
+      <h2>把同一份笔记交给不同的人</h2>
+      <p>还要一起改稿，发 Markdown 原稿。只想让同事打开浏览器看，在「文件」菜单导出 HTML。要打印带去现场，从同一菜单导出 PDF。两种导出都会带上当前编辑的内容，原稿可以继续修改。</p>
+      <div class="samples" aria-label="同一份笔记的三种格式">
+        <a href="../assets/examples/coastal-notes.md" download="海岸步道踏勘笔记.md"><strong>下载原稿</strong><span>Markdown · 可继续编辑</span></a>
+        <a href="../assets/examples/coastal-notes.html"><strong>看网页效果</strong><span>HTML · 浏览器阅读</span></a>
+        <a href="../assets/examples/coastal-notes.pdf"><strong>看打印效果</strong><span>PDF · A4 样例</span></a>
+      </div>
+      <p>HTML 会嵌入能读取的本地图片。部分外部图片会沿用原网址，分享给离线读者时，先把这类图片保存到 Markdown 所在文件夹或其子文件夹，再插入文档。</p>
+    </section>
+    <section id="questions">
+      <h2>常见问题</h2>
+      <details><summary>Mac 上怎样只关一份文档？</summary><p>点文件标签旁的 ×，或按 <kbd>⌘W</kbd>。点窗口左上角的红色关闭按钮会退出整个轻页。文档有未保存修改时，可以保存、放弃或取消退出。</p></details>
+      <details><summary>没有网络时能写吗？</summary><p>可以，使用轻页也无需注册账号。打开和保存本地 Markdown、编辑表格、显示代码高亮和预览 Mermaid 都在本机完成。引用的网络图片和检查软件更新需要联网。</p></details>
+      <details><summary>如何查找路线名或统一改字？</summary><p>点「查找」，或按 <kbd>⌘F</kbd>（Windows 和 Linux 用 <kbd>Ctrl+F</kbd>）。输入路线名可定位正文和表格里的匹配。展开替换后，可以逐处确认，也可一次替换全部。</p></details>
+      <details><summary>如何安装或更新轻页？</summary><p>在官网选择对应系统的下载按钮。Mac 用户可从「轻页 → 检查更新」查看版本说明并安装。Windows 和 Ubuntu 用户可从官网下载新版。<a class="text-link" href="../#main-action">前往下载</a></p></details>
+    </section>
+  </article>
+</main>
+<footer class="site-footer"><a href="../">返回轻页官网</a><nav aria-label="更多资源"><a href="https://github.com/bigbrotherwei/InkLeaf/releases">历史版本</a><a href="https://github.com/bigbrotherwei/InkLeaf/issues">反馈问题</a></nav></footer>
+</body>
+</html>
