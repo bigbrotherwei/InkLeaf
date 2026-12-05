@@ -328,7 +328,7 @@ class EditorWindow(Gtk.ApplicationWindow):
             operation = WebKit2.PrintOperation.new(page)
             job["operation"] = operation
             settings = Gtk.PrintSettings.new()
-            settings.set_printer("Print to File")
+            settings.set_printer(GLib.dgettext("gtk30", "Print to File"))
             settings.set(Gtk.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf")
             settings.set(Gtk.PRINT_SETTINGS_OUTPUT_URI, output.as_uri())
             operation.set_print_settings(settings)
