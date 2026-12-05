@@ -31,6 +31,12 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertEqual(subprocess.check_output([sys.executable, scripts / "release_notes.py",
                 "v1.0-40", "--notes-dir", path], text=True), markdown)
 
+    def test_release_tag_uses_public_patch_version(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "v1.0.33.md").write_text("## 功能更新\n- 更新版本命名。\n")
+            self.assertEqual(read_notes("v1.0.33", path), {"功能更新": ["更新版本命名。"]})
+
     def test_missing_empty_and_non_bullet_notes(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp)

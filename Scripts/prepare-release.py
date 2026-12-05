@@ -14,6 +14,7 @@ import tempfile
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 from appcast import Appcast, build_of, elements
+from release_version import release_slug
 from release_notes import NOTES_DIR, notes_html, read_notes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,9 +112,10 @@ def prepare(args):
         signed = max((build_of(item) for item in history.items if elements(item, "enclosure")), default=0)
         require(build >= previous and build > signed, f"Build {build} must exceed the last downloadable build ({signed}) and cannot precede build {previous}.")
 
-    tag = f"v{version}-{build}"
+    slug = release_slug(version, build)
+    tag = "v" + slug
     description = notes_html(read_notes(tag, args.notes_dir))
-    archive_name = f"InkLeaf-{version}-{build}.zip"
+    archive_name = f"InkLeaf-{slug}.zip"
     prefix = f"https://github.com/{repo}/releases/download/{tag}/"
     out = (args.output or ROOT / ".build" / "releases" / tag).resolve()
     require(app not in out.parents and out != app, "Place the release output outside the archived app.")

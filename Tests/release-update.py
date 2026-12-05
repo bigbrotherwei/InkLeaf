@@ -65,7 +65,7 @@ def main():
         home.mkdir()
         env = dict(os.environ, CFFIXED_USER_HOME=str(home), CLANG_MODULE_CACHE_PATH=str(work / "modules"))
         # Never inherit a release maintainer's Developer ID, version, feed or signing account.
-        env.update(INKLEAF_SIGN_IDENTITY="-", INKLEAF_FEED_URL=FEED, INKLEAF_VERSION="1.9")
+        env.update(INKLEAF_SIGN_IDENTITY="-", INKLEAF_FEED_URL=FEED)
 
         def run(*args, **kwargs):
             return subprocess.run([str(arg) for arg in args], cwd=ROOT, env=env, check=True, **kwargs)
@@ -89,10 +89,12 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
         notes_dir.mkdir()
         summaries = {"101": ("功能更新", "支持在表格中拖选多个单元格。"),
                      "102": ("问题修复", "修复撤销编辑后跳到文档顶部的问题。")}
+        versions = {"101": ("1.9", "v1.9-101"), "102": ("1.9.1", "v1.9.1")}
         for build, (heading, summary) in summaries.items():
-            (notes_dir / f"v1.9-{build}.md").write_text(f"## {heading}\n- {summary}\n", encoding="utf-8")
+            version, tag = versions[build]
+            (notes_dir / f"{tag}.md").write_text(f"## {heading}\n- {summary}\n", encoding="utf-8")
             output = work / ("build-" + build)
-            env.update(INKLEAF_OUTPUT_DIR=str(output), INKLEAF_BUILD_NUMBER=build)
+            env.update(INKLEAF_OUTPUT_DIR=str(output), INKLEAF_VERSION=version, INKLEAF_BUILD_NUMBER=build)
             run("./build.sh", "--release")
             assets = work / ("assets-" + build)
             params = [ROOT / "Scripts/prepare-release.py", "--repository", REPO, "--app", output / "轻页.app",
@@ -104,7 +106,13 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
         if [entry.findtext(NS + "version") for entry in entries] != ["102", "101"]:
             raise RuntimeError("Missing ZIP release history in merged appcast.")
         for entry in entries:
-            heading, summary = summaries[entry.findtext(NS + "version")]
+            number = entry.findtext(NS + "version")
+            heading, summary = summaries[number]
+            version, tag = versions[number]
+            enclosure = entry.find("enclosure")
+            url = f"https://github.com/{REPO}/releases/download/{tag}/InkLeaf-{tag[1:]}.zip"
+            if entry.findtext(NS + "shortVersionString") != version or enclosure is None or enclosure.get("url") != url:
+                raise RuntimeError(f"Unexpected public version or URL for build {number}.")
             description = entry.findtext("description", "")
             if heading not in description or summary not in description or entry.find(NS + "releaseNotesLink") is not None:
                 raise RuntimeError(f"Release notes missing from the ZIP update window: {summary}")
@@ -117,7 +125,7 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
                                   env=env, capture_output=True, text=True)
         if unsigned.returncode == 0 or "Developer ID" not in unsigned.stderr:
             raise RuntimeError("A test signature was accepted for production distribution.")
-        archive = assets / "InkLeaf-1.9-102.zip"
+        archive = assets / "InkLeaf-1.9.1.zip"
         if archive.read_bytes() != (assets / "InkLeaf-macOS.zip").read_bytes():
             raise RuntimeError("Latest-download alias differs from the versioned artifact.")
 
@@ -125,7 +133,7 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
         run("/usr/bin/clang", "-fobjc-arc", "-F", sdk, "-framework", "Sparkle", "-framework", "AppKit",
             "-Wl,-rpath," + str(sdk), ROOT / "Tests/release-discovery.m", "-o", probe)
         item = ET.parse(previous_feed).find("./channel/item/enclosure")
-        permanent = f"https://github.com/{REPO}/releases/download/v1.9-102/{archive.name}"
+        permanent = f"https://github.com/{REPO}/releases/download/v1.9.1/{archive.name}"
         if item is None or item.get("url") != permanent:
             raise RuntimeError("Unexpected release enclosure.")
         old = work / "build-101/轻页.app"

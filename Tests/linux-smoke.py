@@ -191,7 +191,9 @@ assert evaluate(window, """(() => {
     button.click();
     return document.getElementById('app-settings').open;
 })()""")
-wait_for(lambda: evaluate(window, "document.getElementById('settings-version').textContent.length > 0"), "preferences metadata")
+installed_version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "inkleaf"], text=True)
+wait_for(lambda: evaluate(window, "document.getElementById('settings-version').textContent") == "当前版本 " + installed_version,
+         "settings show the installed package version")
 assert evaluate(window, """(() => {
     const choice = document.getElementById('setting-font-size');
     choice.value = '18'; choice.dispatchEvent(new Event('change', {bubbles: true}));

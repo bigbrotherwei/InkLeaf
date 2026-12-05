@@ -338,8 +338,7 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         let values = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? ""
-        let build = info["CFBundleVersion"] as? String ?? ""
-        var host = ["version": build.isEmpty ? version : "\(version) (\(build))", "updates": "releases"]
+        var host = ["version": version, "updates": "releases"]
         #if INKLEAF_UPDATES
         if AppUpdater.shared.isConfigured { host["updates"] = "sparkle" }
         #endif

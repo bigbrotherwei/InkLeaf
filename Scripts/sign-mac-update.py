@@ -8,6 +8,8 @@ import plistlib
 import subprocess
 import tempfile
 
+from release_version import release_slug
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -18,7 +20,8 @@ def main():
     parser.add_argument("--ed-key-file", choices=["-"], help="Read the signing key from standard input in CI")
     args = parser.parse_args()
     info = plistlib.loads((ROOT / "Info.plist").read_bytes())
-    expected = f"InkLeaf-{info['CFBundleShortVersionString']}-{info['CFBundleVersion']}.dmg"
+    slug = release_slug(info["CFBundleShortVersionString"], info["CFBundleVersion"])
+    expected = f"InkLeaf-{slug}.dmg"
     if args.dmg.name != expected or not args.dmg.is_file():
         parser.error(f"Expected the tested release DMG named {expected}")
     if args.output.suffix != ".json" or args.output.resolve() == args.dmg.resolve():

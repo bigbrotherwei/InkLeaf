@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ProcessInfo.processInfo.processName
         let application = menu(name)
-        add(application, "关于" + name, #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        add(application, "关于" + name, #selector(showAbout(_:)), target: self)
         application.addItem(.separator())
         add(application, "设置…", #selector(EditorWindow.showEditorSettings(_:)), ",")
         add(application, "检查更新", #selector(AppUpdater.checkForUpdates(_:)), target: AppUpdater.shared)
@@ -87,6 +87,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { NSDocumentController.shared.newDocument(nil) }
         return true
+    }
+
+    @objc private func showAbout(_ sender: Any?) {
+        NSApp.orderFrontStandardAboutPanel(options: [.version: ""])
     }
 
     @objc private func showExample(_ sender: Any?) {

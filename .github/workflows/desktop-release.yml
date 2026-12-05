@@ -2,7 +2,7 @@ name: Build desktop releases
 
 on:
   push:
-    tags: ['v[0-9]*-[0-9]*']
+    tags: ['v[0-9]*.[0-9]*.[0-9]*', 'v[0-9]*-[0-9]*']
   workflow_dispatch:
     inputs:
       publish:
@@ -20,6 +20,7 @@ jobs:
       version: ${{ steps.info.outputs.version }}
       build: ${{ steps.info.outputs.build }}
       tag: ${{ steps.info.outputs.tag }}
+      asset_version: ${{ steps.info.outputs.asset_version }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify Sparkle feed merging and signed updates
@@ -32,20 +33,21 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           python3 - <<'PY'
-          import os, plistlib, re
+          import os, plistlib, sys
+          sys.path.insert(0, "Scripts")
+          from release_version import release_slug
           with open("Info.plist", "rb") as source:
               info = plistlib.load(source)
           version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
-          if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", version) or not re.fullmatch(r"[1-9][0-9]*", build):
-              raise SystemExit("Info.plist 版本号或构建号无效")
-          tag = f"v{version}-{build}"
+          asset_version = release_slug(version, build)
+          tag = f"v{asset_version}"
           ref = os.environ["GITHUB_REF"]
           if ref.startswith("refs/tags/") and ref != f"refs/tags/{tag}":
               raise SystemExit(f"发布标签必须为 {tag}")
           if os.environ["WILL_PUBLISH"] == "true" and ref not in (f"refs/tags/{tag}", "refs/heads/" + os.environ["DEFAULT_BRANCH"]):
               raise SystemExit("请从默认分支或对应的版本标签发布")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              print(f"version={version}\nbuild={build}\ntag={tag}", file=out)
+              print(f"version={version}\nbuild={build}\ntag={tag}\nasset_version={asset_version}", file=out)
           PY
       - name: Check the release notes before publishing
         if: github.event_name == 'push' || inputs.publish
@@ -60,6 +62,7 @@ jobs:
     env:
       INKLEAF_VERSION: ${{ needs.version.outputs.version }}
       INKLEAF_BUILD_NUMBER: ${{ needs.version.outputs.build }}
+      ASSET_VERSION: ${{ needs.version.outputs.asset_version }}
       INKLEAF_FEED_URL: https://bigbrotherwei.github.io/InkLeaf/appcast.xml
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +72,7 @@ jobs:
           INKLEAF_UPDATE_PUBLIC_KEY=$(cat Dependencies/sparkle-public-key.txt)
           export INKLEAF_UPDATE_PUBLIC_KEY
           ./build.sh --release
-          image="dist/InkLeaf-$INKLEAF_VERSION-$INKLEAF_BUILD_NUMBER.dmg"
+          image="dist/InkLeaf-$ASSET_VERSION.dmg"
           ./Scripts/make-dmg.sh "$INKLEAF_OUTPUT_DIR/轻页.app" "$image"
           ./Tests/verify-dmg.sh "$image" "$INKLEAF_VERSION" "$INKLEAF_BUILD_NUMBER"
       - name: Sign the verified update for Sparkle
@@ -83,7 +86,7 @@ jobs:
             exit 0
           fi
           printf '%s\n' "$SPARKLE_SIGNING_KEY_INPUT" | env -u SPARKLE_SIGNING_KEY_INPUT python3 Scripts/sign-mac-update.py \
-            --dmg "dist/InkLeaf-$INKLEAF_VERSION-$INKLEAF_BUILD_NUMBER.dmg" --output "$RUNNER_TEMP/update-signature.json" --ed-key-file -
+            --dmg "dist/InkLeaf-$ASSET_VERSION.dmg" --output "$RUNNER_TEMP/update-signature.json" --ed-key-file -
           echo 'signed=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.sign.outputs.signed == 'true'
@@ -105,6 +108,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       BUILD_NUMBER: ${{ needs.version.outputs.build }}
+      ASSET_VERSION: ${{ needs.version.outputs.asset_version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -131,7 +135,7 @@ jobs:
         shell: pwsh
         run: |
           $exeDir = Join-Path $env:RUNNER_TEMP '轻页 round trip'
-          Expand-Archive -LiteralPath "dist/InkLeaf-$env:VERSION-$env:BUILD_NUMBER-windows-x64.zip" -DestinationPath $exeDir
+          Expand-Archive -LiteralPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip" -DestinationPath $exeDir
           node Tests/windows-smoke.mjs (Join-Path $exeDir 'InkLeaf.exe')
       - uses: actions/upload-artifact@v4
         with:
@@ -147,13 +151,14 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       BUILD_NUMBER: ${{ needs.version.outputs.build }}
+      ASSET_VERSION: ${{ needs.version.outputs.asset_version }}
     steps:
       - uses: actions/checkout@v4
       - name: Build Debian package and install its runtime dependencies
         run: |
           python3 Linux/build.py --version "$VERSION" --build "$BUILD_NUMBER" --output dist
           sudo apt-get update
-          sudo apt-get install -y "./dist/InkLeaf-$VERSION-$BUILD_NUMBER-linux-amd64.deb" xvfb xauth xdotool dbus-x11
+          sudo apt-get install -y "./dist/InkLeaf-$ASSET_VERSION-linux-amd64.deb" xvfb xauth xdotool dbus-x11
       - name: Open, edit, save and reopen a document in the installed GTK app
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
       - uses: actions/upload-artifact@v4

@@ -102,6 +102,25 @@ class AppcastTests(unittest.TestCase):
             invoke(signed_command, False)
             self.assertEqual(index.read_bytes(), original)
 
+    def test_public_patch_version_keeps_internal_build_and_historical_dmg(self):
+        release, info, repository = fixture(34)
+        info["CFBundleShortVersionString"] = "1.0.33"
+        tag = "v1.0.33"
+        asset = release["assets"][0]
+        release.update(tag_name=tag, html_url=f"https://github.com/{repo}/releases/tag/{tag}")
+        asset.update(name="InkLeaf-1.0.33.dmg", browser_download_url=f"https://github.com/{repo}/releases/download/v1.0.33/InkLeaf-1.0.33.dmg")
+        item = generator.release_item(release, info, repository, notes={"功能更新": ["版本号统一。"]})
+        self.assertEqual(build_of(item), 34)
+        self.assertEqual(field(item, "title"), "轻页 1.0.33")
+        self.assertEqual(field(item, "shortVersionString", SPARKLE), "1.0.33")
+        self.assertEqual(field(item, "link"), asset["browser_download_url"])
+        feed = Appcast(empty)
+        previous = signed(33)
+        feed.put(previous)
+        feed.put(item)
+        self.assertEqual([build_of(i) for i in feed.items], [34, 33])
+        self.assertEqual(feed.items[1].toxml(), previous.toxml())
+
     def test_manual_link_and_repeat(self):
         feed = Appcast(empty)
         self.assertTrue(feed.put(manual(30)))

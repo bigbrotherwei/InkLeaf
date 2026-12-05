@@ -3,12 +3,15 @@ import argparse
 import io
 import os
 import re
+import sys
 import tarfile
 import tempfile
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "Scripts"))
+from release_version import release_slug
 
 
 def tar_entry(archive, name, data, mode=0o644):
@@ -39,7 +42,8 @@ def ar_entry(output, name, data):
 
 
 def build(version, number, directory):
-    destination = directory / f"InkLeaf-{version}-{number}-linux-amd64.deb"
+    public_version = release_slug(version, number)
+    destination = directory / f"InkLeaf-{public_version}-linux-amd64.deb"
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as staging:
         data_tar = Path(staging) / "data.tar.xz"
@@ -59,11 +63,11 @@ def build(version, number, directory):
                 icon = ROOT / f"Artwork/LightPage.iconset/icon_{size}x{size}.png"
                 tar_entry(archive, f"usr/share/icons/hicolor/{size}x{size}/apps/inkleaf.png", icon.read_bytes())
                 total_size += icon.stat().st_size
-            tar_entry(archive, "usr/share/inkleaf/version", f"{version} ({number})\n".encode())
+            tar_entry(archive, "usr/share/inkleaf/version", f"{public_version}\n".encode())
             tar_entry(archive, "usr/bin/inkleaf", b'#!/bin/sh\nexec /usr/bin/python3 -B /usr/lib/inkleaf/inkleaf.py "$@"\n', 0o755)
 
         control = f"""Package: inkleaf
-Version: {version}-{number}
+Version: {public_version}
 Architecture: amd64
 Maintainer: InkLeaf contributors <bigbrotherwei@users.noreply.github.com>
 Section: editors

@@ -26,7 +26,9 @@ mounted=1
 }
 guide="$mount/安装说明.txt"
 [[ -f "$guide" ]] || { print -u2 '镜像缺少安装说明'; exit 1; }
-for expected in "轻页 $2（构建 $3）" '隐私与安全性' '仍要打开' '将损坏你的电脑' 'https://github.com/bigbrotherwei/InkLeaf/releases'; do
+title=$(python3 "$root/Scripts/release_version.py" title "$2" "$3")
+[[ "$(head -n 1 "$guide")" == "$title" ]] || { print -u2 "镜像安装说明版本标题不匹配"; exit 1; }
+for expected in '隐私与安全性' '仍要打开' '将损坏你的电脑' 'https://github.com/bigbrotherwei/InkLeaf/releases'; do
     /usr/bin/grep -Fq -- "$expected" "$guide" || { print -u2 "安装说明缺少：$expected"; exit 1; }
 done
 bundle="$work/copy/轻页.app"

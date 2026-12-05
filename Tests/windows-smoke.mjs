@@ -174,6 +174,10 @@ try {
     await evaluate("document.querySelector('#open-settings').click()");
     assert(await evaluate("document.querySelector('#app-settings').open"), 'Settings did not open from the footer');
     await until('Settings did not load', () => evaluate("!document.querySelector('#setting-font-size').disabled"));
+    if (process.env.ASSET_VERSION) {
+      await until('Settings did not show the release version', async () =>
+        (await evaluate("document.querySelector('#settings-version').textContent")) === '当前版本 ' + process.env.ASSET_VERSION);
+    }
     originalSize = await evaluate("document.querySelector('#setting-font-size').value");
     changedSize = originalSize === '18' ? '16' : '18';
     await evaluate(`(() => {

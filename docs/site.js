@@ -2,49 +2,42 @@
 
 const byId = id => document.getElementById(id);
 
-async function signedMacUpdate() {
-  const ns = "http://www.andymatuschak.org/xml-namespaces/sparkle";
-  try {
-    const response = await fetch(new URL("appcast.xml", document.baseURI), {credentials:"omit", cache:"no-cache"});
-    if (!response.ok) return;
-    const feed = new DOMParser().parseFromString(await response.text(), "application/xml");
-    if (feed.querySelector("parsererror") || feed.documentElement.localName !== "rss") return;
-    let newest;
-    for (const item of feed.querySelectorAll("channel > item")) {
-      const file = item.querySelector("enclosure");
-      if (!file) continue;
-      const value = key => (item.getElementsByTagNameNS(ns, key)[0]?.textContent || file.getAttributeNS(ns, key) || "").trim();
-      const version = value("shortVersionString"), build = value("version");
-      if (!/^[0-9]+(?:\.[0-9]+)*$/.test(version) || !/^\d+$/.test(build)) continue;
-      const signature = file.getAttributeNS(ns, "edSignature") || "";
-      if (!/^[A-Za-z0-9+/]{86}==$/.test(signature) || !(Number(file.getAttribute("length")) > 0)) continue;
-      const url = "https://github.com/bigbrotherwei/InkLeaf/releases/download/v" + version + "-" + build + "/InkLeaf-" + version + "-" + build + ".zip";
-      if (file.getAttribute("url") !== url || (newest && Number(build) <= newest.build)) continue;
-      newest = {url, version, build:Number(build)};
-    }
-    return newest;
-  } catch {
-    return null;
+// New releases use vMAJOR.MINOR.PATCH. Earlier tags include the internal build.
+function parseReleaseTag(tag) {
+  if (typeof tag !== "string") return null;
+  const match = /^v(\d+\.\d+(?:\.\d+)?)(?:-(\d+))?$/.exec(tag);
+  if (!match) return null;
+  const version = match[1], parts = version.split(".").map(Number);
+  const build = match[2] === undefined ? null : Number(match[2]);
+  if (!parts.every(Number.isSafeInteger) || (build === null ? parts.length !== 3 : !Number.isSafeInteger(build))) return null;
+  return {tag, version, parts, build};
+}
+
+function compareReleases(a, b) {
+  for (let i = 0; i < 3; i++) {
+    const difference = (a.parts[i] ?? 0) - (b.parts[i] ?? 0);
+    if (difference) return difference;
   }
+  if (a.build === null || b.build === null) return Number(a.build === null) - Number(b.build === null);
+  return a.build - b.build;
 }
 
 async function latestDesktopRelease() {
   const repository = "bigbrotherwei/InkLeaf";
-  const endpoint = "https://api.github.com/repos/" + repository + "/releases?per_page=30";
   try {
-    const response = await fetch(endpoint, {credentials: "omit"});
+    const response = await fetch("https://api.github.com/repos/" + repository + "/releases?per_page=30", {
+      credentials: "omit", cache: "no-cache"
+    });
     if (!response.ok) return null;
     let newest;
     for (const release of await response.json()) {
-      const match = /^v(\d+(?:\.\d+)*)-(\d+)$/.exec(release.tag_name);
-      if (release.draft || !match || !Array.isArray(release.assets)) continue;
-      const [, version, number] = match, build = Number(number);
-      if (!Number.isSafeInteger(build) || (newest && build <= newest.build)) continue;
-      const base = "https://github.com/" + repository + "/releases/download/" + match[0] + "/InkLeaf-" + version + "-" + number;
+      const parsed = parseReleaseTag(release.tag_name);
+      if (!parsed || release.draft || !Array.isArray(release.assets) || (newest && compareReleases(parsed, newest) <= 0)) continue;
+      const base = "https://github.com/" + repository + "/releases/download/" + parsed.tag + "/InkLeaf-" + parsed.tag.slice(1);
       const mac = base + ".dmg", windows = base + "-windows-x64.zip", linux = base + "-linux-amd64.deb";
       const files = new Set(release.assets.filter(asset => asset.state === "uploaded" && asset.size > 0)
         .map(asset => asset.browser_download_url));
-      if (files.has(mac) && files.has(windows) && files.has(linux)) newest = {version, build, mac, windows, linux, preview: release.prerelease};
+      if (files.has(mac) && files.has(windows) && files.has(linux)) newest = {...parsed, mac, windows, linux, preview: release.prerelease};
     }
     return newest;
   } catch {
@@ -54,23 +47,17 @@ async function latestDesktopRelease() {
 
 async function showAvailableRelease() {
   if (!["http:", "https:"].includes(location.protocol)) return;
-  const mac = byId("main-action"), windows = byId("windows-action"), linux = byId("linux-action"), note = byId("release-note");
-  const fallback = /\/v([\d.]+)-(\d+)\//.exec(mac.pathname);
-  const [release, signed] = await Promise.all([latestDesktopRelease(), signedMacUpdate()]);
-  if (!fallback) return;
-  let version = fallback[1], build = Number(fallback[2]);
-  if (release && release.build >= build) {
-    ({version, build} = release);
-    mac.href = release.mac;
-    windows.href = release.windows;
-    linux.href = release.linux;
-    note.textContent = (release.preview ? "测试版 " : "正式版 ") + version + " · 构建 " + build;
-  }
-  // Use the Sparkle archive only when it belongs to the same published release.
-  if (signed && signed.version === version && signed.build === build) {
-    mac.href = signed.url;
-    note.textContent = "正式版 " + version + " · 构建 " + build;
-  }
+  const mac = byId("main-action");
+  const pinned = parseReleaseTag(/\/releases\/download\/([^/]+)\//.exec(mac.pathname)?.[1]);
+  if (!pinned) return;
+  // Sparkle can also serve update-only ZIPs. The website offers full installers for all three platforms.
+  const release = await latestDesktopRelease();
+  if (!release || compareReleases(release, pinned) < 0) return;
+  mac.href = release.mac;
+  byId("windows-action").href = release.windows;
+  byId("linux-action").href = release.linux;
+  byId("release-note").textContent = (release.preview ? "测试版 " : "正式版 ") + release.version +
+    (release.build === null ? "" : " · 构建 " + release.build);
 }
 
 function installTableDemo() {

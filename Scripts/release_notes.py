@@ -9,7 +9,7 @@ SECTIONS = ("功能更新", "问题修复")
 
 
 def read_notes(tag, directory=NOTES_DIR):
-    if not re.fullmatch(r"v[0-9]+(?:\.[0-9]+){0,2}-[1-9][0-9]*", tag):
+    if not re.fullmatch(r"v(?:[0-9]+(?:\.[0-9]+){0,2}-[1-9][0-9]*|[0-9]+\.[0-9]+\.[0-9]+)", tag):
         raise ValueError(f"Invalid release tag: {tag}")
     path = directory / f"{tag}.md"
     if not path.is_file():

@@ -2,11 +2,12 @@
 # Called after all three desktop platforms have independently tested their downloadable packages.
 set -euo pipefail
 : "${VERSION:?}" "${BUILD_NUMBER:?}" "${GITHUB_SHA:?}" "${GITHUB_REPOSITORY:?}"
-tag="v$VERSION-$BUILD_NUMBER"
+tag=$(python3 Scripts/release_version.py tag "$VERSION" "$BUILD_NUMBER")
+title=$(python3 Scripts/release_version.py title "$VERSION" "$BUILD_NUMBER")
 changes=$(python3 Scripts/release_notes.py "$tag")
-mac="InkLeaf-$VERSION-$BUILD_NUMBER.dmg"
-windows="InkLeaf-$VERSION-$BUILD_NUMBER-windows-x64.zip"
-linux="InkLeaf-$VERSION-$BUILD_NUMBER-linux-amd64.deb"
+mac="InkLeaf-${tag#v}.dmg"
+windows="InkLeaf-${tag#v}-windows-x64.zip"
+linux="InkLeaf-${tag#v}-linux-amd64.deb"
 assets=("$mac" "$windows" "$linux")
 marker="<!-- inkleaf-desktop:$GITHUB_SHA -->"
 for name in "${assets[@]}"; do test -s "dist/$name"; done
@@ -25,7 +26,7 @@ if [[ -z "$release" ]]; then
   notes=$(mktemp)
   trap 'rm -f "$notes"' EXIT
   cat > "$notes" <<EOF
-轻页 ${VERSION}（构建 ${BUILD_NUMBER}）
+$title
 
 $changes
 
@@ -38,7 +39,7 @@ $changes
 $marker
 EOF
   release=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
-    -f "tag_name=$tag" -f "target_commitish=$GITHUB_SHA" -f "name=轻页 ${VERSION}（构建 ${BUILD_NUMBER}）" \
+    -f "tag_name=$tag" -f "target_commitish=$GITHUB_SHA" -f "name=$title" \
     -F "body=@$notes" -F draft=true -F prerelease=true)
 fi
 if ! jq -e --arg marker "$marker" '.draft and (.body | contains($marker))' <<<"$release" >/dev/null; then

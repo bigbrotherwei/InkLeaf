@@ -33,8 +33,9 @@ contents="$stage/contents"
 mkdir "$contents"
 /usr/bin/ditto "$bundle" "$contents/轻页.app"
 ln -s /Applications "$contents/Applications"
+title=$(python3 "${0:A:h}/release_version.py" title "$version" "$build")
 cat > "$contents/安装说明.txt" <<TXT
-轻页 $version（构建 $build）
+$title
 
 安装与首次打开
 

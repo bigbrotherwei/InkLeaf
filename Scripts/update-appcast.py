@@ -11,6 +11,7 @@ import re
 from xml.dom import minidom
 
 from appcast import Appcast, SPARKLE
+from release_version import release_slug, release_title
 from release_notes import NOTES_DIR, read_notes, set_description
 
 
@@ -45,11 +46,12 @@ def release_item(release, info, repository, signature_file=None, *, notes=None):
         raise ValueError("Invalid version, build or minimum macOS version in Info.plist")
     if info.get("SURequireSignedFeed"):
         raise ValueError("The application's feed requires a private feed signature")
-    tag = f"v{version}-{build}"
+    slug = release_slug(version, build)
+    tag = "v" + slug
     release_url = f"https://github.com/{repository}/releases/tag/{tag}"
     if release.get("draft") is not False or release.get("tag_name") != tag or release.get("html_url") != release_url:
         raise ValueError(f"Expected the published release {release_url}")
-    name = f"InkLeaf-{version}-{build}.dmg"
+    name = f"InkLeaf-{slug}.dmg"
     download = f"https://github.com/{repository}/releases/download/{tag}/{name}"
     matches = [asset for asset in release.get("assets", []) if asset.get("name") == name]
     if len(matches) != 1:
@@ -64,7 +66,7 @@ def release_item(release, info, repository, signature_file=None, *, notes=None):
     doc = minidom.Document()
     item = doc.createElement("item")
     item.setAttribute("data-inkleaf", "signed-dmg" if signature_file else "manual-download")
-    for key, value in (("title", f"轻页 {version}（构建 {build}）"), ("sparkle:version", build),
+    for key, value in (("title", release_title(version, build)), ("sparkle:version", build),
                        ("sparkle:shortVersionString", version), ("sparkle:minimumSystemVersion", minimum),
                        ("pubDate", format_datetime(date.astimezone(datetime.timezone.utc), usegmt=True)),
                        ("link", download)):

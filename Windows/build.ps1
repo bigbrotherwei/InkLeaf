@@ -8,17 +8,21 @@ $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
 $output = [IO.Path]::GetFullPath($OutputDir)
 New-Item -ItemType Directory -Force $output | Out-Null
-$name = "InkLeaf-$Version-$Build-windows-x64.zip"
+$numericVersion = [Version]$Version
+$assetVersion = $Version
+$fileVersion = $Version
+if ($numericVersion.Build -lt 0) {
+    $assetVersion = "$Version-$Build"
+    $fileVersion = "$Version.0.$Build"
+}
+$name = "InkLeaf-$assetVersion-windows-x64.zip"
 $destination = Join-Path $output $name
 if (Test-Path $destination) { throw "Output already exists: $destination" }
 $temporary = Join-Path $output ('.pack-' + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $temporary 'portable'
 New-Item -ItemType Directory -Force $stage | Out-Null
 try {
-    $numericVersion = [Version]$Version
-    $patch = [Math]::Max(0,$numericVersion.Build)
-    $fileVersion = "$($numericVersion.Major).$($numericVersion.Minor).$patch.$Build"
-    & dotnet build (Join-Path $PSScriptRoot 'InkLeaf.csproj') --configuration Release --output $stage "-p:Version=$Version" "-p:FileVersion=$fileVersion" "-p:InformationalVersion=$Version ($Build)"
+    & dotnet build (Join-Path $PSScriptRoot 'InkLeaf.csproj') --configuration Release --output $stage "-p:Version=$Version" "-p:FileVersion=$fileVersion" "-p:InformationalVersion=$assetVersion" "-p:IncludeSourceRevisionInInformationalVersion=false"
     if ($LASTEXITCODE -ne 0) { throw "dotnet build failed: $LASTEXITCODE" }
     $assets = Join-Path $stage 'assets'
     New-Item -ItemType Directory -Force (Join-Path $assets 'Windows') | Out-Null
