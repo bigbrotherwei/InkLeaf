@@ -87,7 +87,7 @@ def latest_release(current):
     return select_release(json.loads(data), current)
 
 
-def verified_download(release, directory):
+def verified_download(release, directory, progress=None):
     destination = directory / release["name"]
     digest = hashlib.sha256()
     count = 0
@@ -101,6 +101,8 @@ def verified_download(release, directory):
                 raise ValueError("下载大小不符。")
             output.write(block)
             digest.update(block)
+            if progress:
+                progress(count / release["size"])
     if count != release["size"] or digest.hexdigest() != release["digest"]:
         raise ValueError("安装包校验失败，请重新检查更新。")
     fields = subprocess.check_output(["/usr/bin/dpkg-deb", "--show",
@@ -171,14 +173,57 @@ class DesktopUpdater:
             self.glib.idle_add(finished, result, error)
         threading.Thread(target=worker, daemon=True).start()
 
+    def progress(self, parent, title):
+        dialog = self.gtk.Dialog(title=title, transient_for=parent, modal=True, destroy_with_parent=True)
+        dialog.add_button("取消", self.gtk.ResponseType.CANCEL)
+        bar = self.gtk.ProgressBar()
+        bar.set_size_request(260, -1)
+        area = dialog.get_content_area()
+        area.set_border_width(16)
+        area.add(bar)
+        cancelled = threading.Event()
+        determinate = False
+
+        def tick():
+            if not determinate:
+                bar.pulse()
+            return True
+
+        timer = self.glib.timeout_add(120, tick)
+        dialog.connect("destroy", lambda *_: (cancelled.set(), self.glib.source_remove(timer)))
+        dialog.connect("response", lambda *_: dialog.destroy())
+        dialog.show_all()
+
+        def advance(value):
+            if cancelled.is_set():
+                raise InterruptedError()
+            def draw():
+                nonlocal determinate
+                determinate = True
+                if not cancelled.is_set():
+                    bar.set_fraction(value)
+                return False
+            self.glib.idle_add(draw)
+
+        def finish():
+            if cancelled.is_set():
+                return False
+            dialog.destroy()
+            return True
+
+        return advance, finish
+
     def check(self, parent, automatic=False):
         if self.busy:
             if not automatic:
                 self.dialog("正在检查或安装更新")
             return
         self.busy = True
+        finish = None if automatic else self.progress(parent, "正在检查轻页更新")[1]
         def checked(release, error):
             self.busy = False
+            if finish and not finish():
+                return False
             if error:
                 if not automatic:
                     self.dialog("无法检查更新", error)
@@ -198,15 +243,20 @@ class DesktopUpdater:
 
     def download(self, release):
         self.busy = True
+        advance, finish = self.progress(self.app.get_active_window(), "正在下载轻页 " + release["version"])
         def fetch():
             tmp = tempfile.TemporaryDirectory(prefix="inkleaf-update-")
             try:
-                return tmp, verified_download(release, Path(tmp.name))
+                return tmp, verified_download(release, Path(tmp.name), advance)
             except Exception:
                 tmp.cleanup()
                 raise
         def downloaded(result, error):
             self.busy = False
+            if not finish():
+                if result:
+                    result[0].cleanup()
+                return False
             if error:
                 self.dialog("无法下载更新", error)
                 return False

@@ -14,7 +14,6 @@ $installed=Join-Path $scratch '轻页 portable'
 $cache=Join-Path $scratch 'download'
 $inspect=Join-Path $scratch 'inspection'
 $utf8=New-Object Text.UTF8Encoding($false)
-$flags=[Reflection.BindingFlags]'Static,NonPublic'
 function Hash([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function Wait-Until([scriptblock]$check,[string]$message) {
     for($i=0;$i -lt 160;$i++) { $answer=& $check; if($answer){return $answer}; Start-Sleep -Milliseconds 250 }
@@ -41,17 +40,41 @@ try {
     }
     $helper=[Reflection.Assembly]::LoadFrom((Join-Path $inspect 'InkLeaf.Update.exe')).GetType('InkLeaf.Update.Install')
     $app=[Reflection.Assembly]::LoadFrom((Join-Path $inspect 'InkLeaf.exe')).GetType('InkLeaf.Windows.DesktopUpdater')
-    $latest=$app.GetMethod('Newest',$flags)
+    # Windows PowerShell wraps pipeline strings in PSObject during reflection binding.
+    # A typed harness also ensures each negative test fails for the intended reason.
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Reflection;
+public static class InkLeafUpdateQA {
+    const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+    public static string[] Discover(Type app, string json, string version) {
+        var offer=app.GetMethod("Newest",flags).Invoke(null,new object[]{json,Version.Parse(version)});
+        if(offer==null) return new string[0];
+        var fields=BindingFlags.Instance | BindingFlags.NonPublic;
+        return new []{offer.GetType().GetField("Version",fields).GetValue(offer).ToString(),
+                      (string)offer.GetType().GetField("Notes",fields).GetValue(offer)};
+    }
+    public static bool Reject(Type helper, string root, string zip, string digest, string version, bool restartFailure) {
+        Action launch=delegate { throw new IOException("InjectedRestartFailure"); };
+        try { helper.GetMethod("ReplaceFiles",flags).Invoke(null,new object[]{root,zip,digest,version,launch}); }
+        catch(TargetInvocationException e) {
+            return restartFailure ? e.InnerException.Message=="InjectedRestartFailure" : e.InnerException.Message.Contains("SHA-256");
+        }
+        return false;
+    }
+}
+'@
     $draft=FakeEntry '3.0.0'; $draft.draft=$true
     $wrong=FakeEntry '4.0.0'; $wrong.assets[0].browser_download_url='https://example.org/other.zip'
     $corrupt=FakeEntry '5.0.0'; $corrupt.assets[0].digest='sha256:invalid'
     $entries=@((FakeEntry '1.10.0'),(FakeEntry '1.9.2'),$draft,$wrong,$corrupt)
     $catalog=ConvertTo-Json -InputObject $entries -Depth 6
-    $offer=$latest.Invoke($null,@($catalog,[Version]'1.9.10'))
-    if (!$offer -or $offer.GetType().GetField('Version','Instance,NonPublic').GetValue($offer).ToString() -ne '1.10.0') {throw 'Release selection or semantic version order failed'}
-    $notes=$offer.GetType().GetField('Notes','Instance,NonPublic').GetValue($offer)
+    $offer=[InkLeafUpdateQA]::Discover($app,$catalog,'1.9.10')
+    if ($offer.Count -ne 2 -or $offer[0] -ne '1.10.0') {throw 'Release selection or semantic version order failed'}
+    $notes=$offer[1]
     if ($notes -notmatch '功能更新' -or $notes -notmatch '问题修复' -or $notes -match 'ignore') {throw 'Grouped update notes missing'}
-    if ($null -ne $latest.Invoke($null,@($catalog,[Version]'1.10.0'))) {throw 'Offered same version or an unofficial download'}
+    if ([InkLeafUpdateQA]::Discover($app,$catalog,'1.10.0').Length -ne 0) {throw 'Offered same version or an unofficial download'}
     Write-Host 'PASS official release discovery, prerelease, version comparison and grouped notes'
 
     $exe=Join-Path $installed 'InkLeaf.exe'
@@ -77,13 +100,10 @@ internal class Old {
     [IO.File]::WriteAllText($md,'# personal note',$utf8)
     [IO.File]::WriteAllText($other,'# second note',$utf8)
     $personalHash=Hash $md; $oldHash=Hash $exe; $manifestHash=Hash (Join-Path $installed 'InkLeaf.files')
-    $replace=$helper.GetMethod('ReplaceFiles',$flags)
     $sha=Hash $zip
     foreach($attempt in @('bad digest','launch failure')) {
         $digest=if($attempt -eq 'bad digest'){'0'*64}else{$sha}
-        $caught=$false
-        try { $replace.Invoke($null,@($installed,$zip,$digest,$version,[Action]{ throw 'Injected restart failure' })) }
-        catch { $caught=$true }
+        $caught=[InkLeafUpdateQA]::Reject($helper,$installed,$zip,$digest,$version,($attempt -eq 'launch failure'))
         if (!$caught -or (Hash $md) -ne $personalHash -or (Hash $exe) -ne $oldHash -or (Hash (Join-Path $installed 'InkLeaf.files')) -ne $manifestHash -or !(Test-Path $previous)) {throw "Failed rollback or digest protection: $attempt"}
     }
     Write-Host 'PASS bad downloads and failed installs preserve the previous program, manifest and personal notes'

@@ -8,6 +8,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -239,6 +240,10 @@ namespace InkLeaf.Windows {
                 // Once a user accepts an offer, also surface errors from an automatic check.
                 automatic=false;
                 string root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+                using (var identity=WindowsIdentity.GetCurrent()) {
+                    if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                        throw new IOException("请退出轻页，以普通用户身份打开后再更新。若当前目录需要管理员权限，请先将整个轻页文件夹复制到自己的「文档」目录。");
+                }
                 Install.EnsureWritable(root);
                 string cache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InkLeaf","Updates");
                 Directory.CreateDirectory(cache);
