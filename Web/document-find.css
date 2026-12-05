@@ -20,6 +20,7 @@
 #document-find output { flex: none; min-width: 3em; text-align: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 #document-find svg { width: 16px; height: 16px; }
 #document-find [data-find=expand][aria-expanded=false] svg { transform: rotate(-90deg); }
-::highlight(ink-find-results) { background-color: #fff0ac; color: #29220e; }
-::highlight(ink-find-active) { background-color: #ffc55b; color: #29220e; }
+/* WebKit can otherwise paint the active range on text in a modal dialog. */
+#editor .vditor-reset ::highlight(ink-find-results) { background-color: #fff0ac; color: #29220e; }
+#editor .vditor-reset ::highlight(ink-find-active) { background-color: #ffc55b; color: #29220e; }
 #find-match-marker { position: fixed; z-index: 3; pointer-events: none; background: #ffd17070; outline: 1px solid #c48019; }

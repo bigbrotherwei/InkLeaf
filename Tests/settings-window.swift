@@ -17,8 +17,9 @@ import WebKit
         let suite = "InkLeaf.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        func open() -> (MarkdownDocument, EditorWindow) {
+        func open(_ markdown: String = "") throws -> (MarkdownDocument, EditorWindow) {
             let doc = MarkdownDocument()
+            try doc.read(from: Data(markdown.utf8), ofType: "Markdown")
             let window = EditorWindow(document: doc, resources: resources, readingDefaults: defaults, joinOpenDocuments: false)
             doc.addWindowController(window)
             window.showWindow(nil)
@@ -31,13 +32,42 @@ import WebKit
             }
             throw NSError(domain: "Settings", code: 1, userInfo: [NSLocalizedDescriptionKey: expr])
         }
-        let (doc, first) = open()
+        let (doc, first) = try open("这里有 bare，这里也有 bare。")
         try await expect(first, "window.ink?.ready === true")
         try await expect(first, "!!document.querySelector('footer #open-settings')?.getClientRects().length")
-        let (otherDoc, second) = open()
+        let (otherDoc, second) = try open()
         try await expect(second, "window.ink?.ready === true")
-        _ = try await first.web.evaluateJavaScript("document.querySelector('#open-settings').click()")
+        first.openFind(replace: false)
+        try await expect(first, "document.activeElement.name === 'query'")
+        _ = try await first.web.evaluateJavaScript("""
+            (() => {
+              const input = document.activeElement, button = document.querySelector('#open-settings');
+              input.value = 'bare';
+              input.dispatchEvent(new Event('input', {bubbles:true}));
+              document.querySelector('[data-find="next"]').click();
+              input.setSelectionRange(1, 2);
+              if (button.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, cancelable:true}))) button.focus();
+              button.click();
+            })()
+            """)
         try await expect(first, "document.querySelector('#app-settings').open")
+        try await expect(first, """
+            (() => {
+              if (!window.Highlight || !CSS.highlights || !CSS.supports('selector(::highlight(ink-find-active))')) return true;
+              const color = (el, name) => getComputedStyle(el, '::highlight(' + name + ')').backgroundColor;
+              return ['ink-find-active','ink-find-results'].every(name =>
+                color(document.querySelector('#settings-title'), name) === 'rgba(0, 0, 0, 0)' &&
+                color(document.querySelector('.vditor-wysiwyg .vditor-reset p'), name) !== 'rgba(0, 0, 0, 0)');
+            })()
+            """)
+        _ = try await first.web.evaluateJavaScript("document.querySelector('[data-settings-close]').click()")
+        try await expect(first, """
+            document.activeElement.name === 'query' && document.activeElement.value === 'bare' &&
+            document.activeElement.selectionStart === 1 && document.activeElement.selectionEnd === 2 &&
+            document.querySelector('#document-find output').textContent === '2 / 2'
+            """)
+        first.showEditorSettings(nil)
+        try await expect(first, "document.activeElement.id === 'settings-tab-general'")
         _ = try await first.web.evaluateJavaScript("""
             (() => {
               let field = document.querySelector('#setting-font-size');
@@ -50,7 +80,7 @@ import WebKit
             """)
         let size = "getComputedStyle(document.querySelector('.vditor-wysiwyg > .vditor-reset')).fontSize === '18px'"
         try await expect(second, size)
-        let (newDoc, reopened) = open()
+        let (newDoc, reopened) = try open()
         try await expect(reopened, "window.ink?.ready === true")
         try await expect(reopened, size)
         _ = try await reopened.web.evaluateJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'F9',bubbles:true}))")

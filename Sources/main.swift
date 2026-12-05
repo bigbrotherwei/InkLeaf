@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(application, "关于" + name, #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
         application.addItem(.separator())
         add(application, "设置…", #selector(EditorWindow.showEditorSettings(_:)), ",")
-        add(application, "检查更新…", #selector(AppUpdater.checkForUpdates(_:)), target: AppUpdater.shared)
+        add(application, "检查更新", #selector(AppUpdater.checkForUpdates(_:)), target: AppUpdater.shared)
         add(application, "自动检查更新", #selector(AppUpdater.toggleAutomaticChecks(_:)), target: AppUpdater.shared)
         application.addItem(.separator())
         add(application, "隐藏" + name, #selector(NSApplication.hide(_:)), "h")

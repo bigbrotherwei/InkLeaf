@@ -68,9 +68,9 @@ function installSettings(post, toggleOutline, showFind) {
     loaded = true;
     panel.querySelectorAll("[data-preference-control]").forEach(el => { el.disabled = false; });
     document.getElementById("settings-version").textContent = host.version ? "当前版本 " + host.version : "";
-    document.getElementById("settings-check").textContent = host.updates === "sparkle" ? "检查更新…" : "查看最新版本";
+    document.getElementById("settings-check").textContent = host.updates === "sparkle" ? "检查更新" : "查看最新版本";
     document.getElementById("settings-update-description").textContent = host.updates === "sparkle"
-      ? "有新版本时，可在更新窗口中查看说明并安装。" : "在 GitHub 查看最新版本、发行说明和下载文件。";
+      ? "发现新版本时，可查看版本说明并前往下载。" : "在 GitHub 查看最新版本、发行说明和下载文件。";
     render();
   }
   function activate(tab) {
@@ -89,6 +89,10 @@ function installSettings(post, toggleOutline, showFind) {
     panel.showModal();
     tabs[0].focus({preventScroll: true});
   }
+  entry.addEventListener("mousedown", event => {
+    // Let the dialog return focus to the active find or replace field on close.
+    if (event.button === 0 && document.activeElement?.closest("#document-find")) event.preventDefault();
+  });
   entry.addEventListener("click", open);
   panel.querySelector("[data-settings-close]").addEventListener("click", () => panel.close());
   panel.addEventListener("close", () => setRecording());
