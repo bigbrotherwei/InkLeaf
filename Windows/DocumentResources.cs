@@ -41,10 +41,13 @@ namespace InkLeaf.Windows {
             core.WebResourceRequested += (_, e) => {
                 try {
                     var uri = new Uri(e.Request.Uri);
+                    bool exportedImage = (e.ResourceContext == CoreWebView2WebResourceContext.XmlHttpRequest ||
+                        e.ResourceContext == CoreWebView2WebResourceContext.Fetch) &&
+                        uri.Query.TrimStart('?').Split('&').Contains("inkleaf-export-image=1");
                     string path = null, mime = null;
                     if (e.Request.Method == "GET" && e.ResourceContext == CoreWebView2WebResourceContext.Document && uri.AbsoluteUri == Page) {
                         path = Path.Combine(Assets,"Web","index.html"); mime = "text/html; charset=utf-8";
-                    } else if (e.Request.Method == "GET" && e.ResourceContext == CoreWebView2WebResourceContext.Image) {
+                    } else if (e.Request.Method == "GET" && (e.ResourceContext == CoreWebView2WebResourceContext.Image || exportedImage)) {
                         path = LocalPath(uri);
                         if (path != null) ImageTypes.TryGetValue(Path.GetExtension(path),out mime);
                     }
