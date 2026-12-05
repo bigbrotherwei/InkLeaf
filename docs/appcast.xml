@@ -24,35 +24,5 @@
       <description><![CDATA[<h3>功能更新</h3><ul><li>轻页改用三段版本号。打开设置、检查更新或到官网下载时，都可以用同一个版本号核对，例如 1.0.33。</li></ul>]]></description>
       <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0.33/InkLeaf-1.0.33.dmg" length="5156007" type="application/octet-stream" sparkle:edSignature="ngJWLVGqmeEoXNmaUwcELMdA5k9IzN57jEY59qXBcop7eCM0lhj3n2CVgPIG8XZWMXUlf6Yxmwtl41MJTXXYAg=="/>
     </item>
-    <item data-inkleaf="signed-dmg">
-      <title>轻页 1.0（构建 33）</title>
-      <sparkle:version>33</sparkle:version>
-      <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <pubDate>Sat, 05 Dec 2026 08:21:23 GMT</pubDate>
-      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-33/InkLeaf-1.0-33.dmg</link>
-      <description><![CDATA[<h3>功能更新</h3><ul><li>插入和编辑链接时，显示文字、链接地址和可选提示分行显示，每项都有独立标签。</li><li>检查到新版本时，更新窗口会分别列出本次的功能更新和问题修复。</li></ul><h3>问题修复</h3><ul><li>修复了在文档第一行插入链接时，输入提示被顶部工具栏遮挡的问题。</li><li>修复了刚编辑完一个链接，又给表格里选中的文字加链接时，编辑面板有时打不开的问题。</li></ul>]]></description>
-      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-33/InkLeaf-1.0-33.dmg" length="5152763" type="application/octet-stream" sparkle:edSignature="a0ncQ5TtkWC8JdCRFWzvf6x27rJtsICtgtdcuOZRzIh5oaYYlDT12q0x/rLpE3RZy7+I7LVlNsNHMFKnAyA+DA=="/>
-    </item>
-    <item data-inkleaf="signed-dmg">
-      <title>轻页 1.0（构建 32）</title>
-      <sparkle:version>32</sparkle:version>
-      <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <pubDate>Sat, 05 Dec 2026 07:54:36 GMT</pubDate>
-      <description><![CDATA[<h3>功能更新</h3><ul><li>Mac 安装包从 6.67 MiB 缩小到 4.91 MiB，Apple 芯片和 Intel Mac 使用同一份安装包。</li><li>安装后的应用从 8.28 MiB 缩小到 7.89 MiB，流程图、公式和代码高亮仍可离线使用。</li></ul>]]></description>
-      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-32/InkLeaf-1.0-32.dmg</link>
-      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-32/InkLeaf-1.0-32.dmg" length="5150727" type="application/octet-stream" sparkle:edSignature="YR9kWJCTo4AfhZR4rew5jB0VICvLxgjDcjow6a9b9YymMNsCtqP9asdEyGuuSKiMX+G6pS62eig07h7nt9yyAA=="/>
-    </item>
-    <item data-inkleaf="signed-dmg">
-      <title>轻页 1.0（构建 31）</title>
-      <sparkle:version>31</sparkle:version>
-      <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <pubDate>Sat, 05 Dec 2026 07:22:04 GMT</pubDate>
-      <description><![CDATA[<h3>功能更新</h3><ul><li>代码块的常用语言新增 Shell、YAML、XML、JSON、Protobuf、INI 和 PHP，点语言名称即可切换高亮。</li><li>可以用 sh、yml 或 proto 搜索对应语言。保存并重新打开文档后会保留所选语言。</li></ul>]]></description>
-      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-31/InkLeaf-1.0-31.dmg</link>
-      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-31/InkLeaf-1.0-31.dmg" length="6990036" type="application/octet-stream" sparkle:edSignature="cVCSGMvg2G2qaq8JyS7kjLdgXMxeb+2vjS8Ozps6bR+lNjRvf4qHGHuNxdMtBOFp1C20zoCi5BmUsuYlx1rHCQ=="/>
-    </item>
   </channel>
 </rss>
