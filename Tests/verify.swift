@@ -525,8 +525,8 @@ enum Verify {
             target: event.target.outerHTML.slice(0, 160)};
         }, {capture: true, once: true}); true
         """)
-        try mouse(.leftMouseDown, in: web, at: point)
-        try mouse(.leftMouseUp, in: web, at: point)
+        let receiver = try await deliveredMouse(.leftMouseDown, in: web, at: point)
+        _ = try await deliveredMouse(.leftMouseUp, in: web, at: point, capturedBy: receiver)
         var click: [String: Any]?
         for _ in 0..<60 {
             click = try await web.evaluateJavaScript("window.__copyClick") as? [String: Any]

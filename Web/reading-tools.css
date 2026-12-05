@@ -18,10 +18,12 @@
 }
 #diagram-viewer[open] { display: flex; }
 .diagram-view-tools {
-  display: flex; align-items: center; gap: 5px; padding: 7px 10px 7px 15px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 7px 10px 7px 15px;
   border-bottom: 1px solid var(--line); background: var(--bar); font: 13px var(--ui-font);
 }
-.diagram-view-tools strong { margin-right: auto; color: var(--heading); }
+.diagram-view-source, .diagram-view-actions { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.diagram-view-source strong { color: var(--heading); }
+.diagram-view-actions { margin-inline-start: auto; }
 .diagram-view-tools button {
   min-width: 28px; height: 29px; padding: 0 7px; border: 0; border-radius: 5px;
   cursor: pointer; background: transparent; color: var(--ink); font: inherit;

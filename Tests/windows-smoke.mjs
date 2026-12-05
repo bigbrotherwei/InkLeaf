@@ -14,7 +14,7 @@ const work = await mkdtemp(path.join(os.tmpdir(), 'InkLeaf smoke '));
 const documentPath = path.join(work, '工作记录.md');
 const marker = ' 已在 Windows 验证保存';
 const body = ['# 中文工作记录', '', '| 阶段 | 说明 |', '| --- | --- |', '| 记录 | 已打开 |',
-  '', '![相对图片](sample.png)', '', '测试目标段落', ''].join('\r\n');
+  '', '~~~mermaid', 'flowchart LR', 'A --> B', '~~~', '', '![相对图片](sample.png)', '', '测试目标段落', ''].join('\r\n');
 const source = Buffer.from('\uFEFF' + body);
 const notes = [];
 
@@ -113,8 +113,13 @@ try {
   await writeFile(documentPath, source);
   await writeFile(path.join(work, 'sample.png'), Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGPccuIOAwMDEwMYAAAcIgJc9antpQAAAABJRU5ErkJggg==', 'base64'));
+  const diagramPosition = await readFile(new URL('./diagram-toolbar-position.js', import.meta.url), 'utf8');
   let originalSize, changedSize;
   await launchAndCheck(1, async (send, evaluate) => {
+    for (const label of ['编辑代码', '收起代码']) {
+      await until('Diagram toolbar placement: ' + label, () => evaluate(diagramPosition + '(' + JSON.stringify(label) + ')'));
+      await evaluate("document.querySelector('.diagram-edit-toggle').click()");
+    }
     await evaluate("document.querySelector('#open-settings').click()");
     assert(await evaluate("document.querySelector('#app-settings').open"), 'Settings did not open from the footer');
     await until('Settings did not load', () => evaluate("!document.querySelector('#setting-font-size').disabled"));

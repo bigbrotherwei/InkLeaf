@@ -61,7 +61,7 @@ document = scratch / "Smoke 文档.md"
 marker = "linux-installed-editor-change"
 image = scratch / "pixel.png"
 image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDUEAAAAASUVORK5CYII="))
-original = "# 已安装的轻页\r\n\r\n| A | B |\r\n| --- | --- |\r\n| 1 | 2 |\r\n\r\n![Pixel](pixel.png)\r\n\r\nLast paragraph.\r\n"
+original = "# 已安装的轻页\r\n\r\n| A | B |\r\n| --- | --- |\r\n| 1 | 2 |\r\n\r\n~~~mermaid\r\nflowchart LR\r\nA --> B\r\n~~~\r\n\r\n![Pixel](pixel.png)\r\n\r\nLast paragraph.\r\n"
 document.write_bytes(codecs.BOM_UTF8 + original.encode())
 app = InkLeaf()
 app.register(None)
@@ -69,6 +69,11 @@ app.hold()
 window = open_file()
 assert evaluate(window, "Boolean(document.querySelector('.vditor-reset table td'))")
 wait_for(lambda: evaluate(window, "Boolean(document.querySelector('.vditor-reset img')?.naturalWidth)"), "relative image")
+diagram_position = Path(__file__).with_name("diagram-toolbar-position.js").read_text()
+for label in ("编辑代码", "收起代码"):
+    check = diagram_position + "(" + json.dumps(label) + ")"
+    wait_for(lambda: evaluate(window, check), "diagram toolbar placement: " + label)
+    evaluate(window, "document.querySelector('.diagram-edit-toggle').click(); true")
 assert evaluate(window, """(() => {
     const button = document.getElementById('open-settings');
     if (!button?.getClientRects().length) return false;

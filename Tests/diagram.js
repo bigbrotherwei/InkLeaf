@@ -72,7 +72,17 @@ function replaceLastLine(i, newText) {
 }
 await until(() => graphic(0) && graphic(1), "测试图表未绘出");
 check(control(0), "图表工具栏缺少直接编辑代码入口");
+function checkHeader(button) {
+  const toolbar = button.parentElement, type = toolbar.querySelector(".code-language-toggle").getBoundingClientRect();
+  const edit = button.getBoundingClientRect(), copy = toolbar.querySelector(".code-copy").getBoundingClientRect();
+  const bounds = toolbar.getBoundingClientRect();
+  check(type.width > 0 && type.left - bounds.left < 40 && edit.left >= type.right - 1 &&
+    edit.left - type.right <= 12 && Math.abs(type.top + type.height / 2 - edit.top - edit.height / 2) < 2 &&
+    edit.right <= copy.left + 1 && copy.right <= bounds.right + 1,
+    "图表类型、编辑及复制按钮错位 " + toolbar.querySelector(".code-language-toggle").dataset.label);
+}
 function checkButtonLabel(button, text) {
+  checkHeader(button);
   button.scrollIntoView({block:"nearest"});
   const caption = [...button.children].find(el => el.innerText === text && el.offsetWidth);
   check(caption, "图表按钮缺少可见文字 " + text);
@@ -107,6 +117,7 @@ document.head.append(limited);
 limited.textContent = '#editor [data-type="code-block"]{width:350px;max-width:100%}';
 const narrowLeft = source(0).getBoundingClientRect(), narrowRight = graphic(0).closest("pre").getBoundingClientRect();
 check(narrowRight.top >= narrowLeft.bottom - 2 && narrowRight.width >= 220, "窄栏应将完整图表放在代码下方");
+checkHeader(control(0));
 limited.remove();
 check(await window.ink.flush() === simple, "打开代码编辑改变了 Markdown");
 const updated = "flowchart LR\nStart --> Complete";
@@ -139,7 +150,9 @@ for (const [lang, code, shape] of otherTypes) {
   window.ink.load(doc);
   const figure = () => rich.querySelector('.vditor-wysiwyg__preview > .language-' + lang + ' ' + shape);
   await until(() => figure() && control(0), lang + " 未在本地绘出");
+  checkHeader(control(0));
   control(0).click();
+  checkHeader(control(0));
   await until(() => source(0).offsetWidth && figure()?.getBoundingClientRect().width &&
     (shape !== "canvas" || figure().getBoundingClientRect().width <= figure().closest("pre").clientWidth),
     lang + " 未适应代码侧边预览");
@@ -148,4 +161,8 @@ for (const [lang, code, shape] of otherTypes) {
 window.ink.load("~~~swift\nlet answer = 42\n~~~");
 await until(() => rich.querySelector(".code-copy"), "普通代码块未渲染");
 check(!control(0), "普通代码块仍显示图表编辑控件");
+const plainBar = rich.querySelector(".vditor-copy");
+check(plainBar.querySelector(".code-language-toggle").getBoundingClientRect().left - plainBar.getBoundingClientRect().left < 40 &&
+  plainBar.getBoundingClientRect().right - plainBar.querySelector(".code-copy").getBoundingClientRect().right < 15,
+  "普通代码块的语言和复制位置发生变化");
 return true;

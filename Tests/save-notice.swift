@@ -90,8 +90,8 @@ extension Verify {
             """, arguments: ["name": action], in: nil, contentWorld: .page)
             guard let coordinates = center as? [CGFloat] else { throw CheckError(message: "未取得缩放按钮位置") }
             let point = coordinates.map { $0 * web.pageZoom }
-            let receiver = try mouse(.leftMouseDown, in: web, at: point)
-            try mouse(.leftMouseUp, in: web, at: point, capturedBy: receiver)
+            let receiver = try await deliveredMouse(.leftMouseDown, in: web, at: point)
+            _ = try await deliveredMouse(.leftMouseUp, in: web, at: point, capturedBy: receiver)
             try await expect("document.querySelector('[data-zoom=zoomReset]').textContent === '\(target)%'", "缩放百分比没有随按钮更新")
             guard Int((web.pageZoom * 100).rounded()) == target else { throw CheckError(message: "缩放未应用到真实编辑器") }
         }

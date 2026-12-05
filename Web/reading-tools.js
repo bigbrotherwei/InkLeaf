@@ -167,7 +167,16 @@ function installDiagramViewer(editor) {
   const dialog = document.createElement("dialog");
   dialog.id = "diagram-viewer";
   dialog.setAttribute("aria-label", "图表放大查看");
-  dialog.innerHTML = '<div class="diagram-view-tools"><strong>图表</strong><button type="button" data-view="out" aria-label="缩小">−</button><output></output><button type="button" data-view="in" aria-label="放大">+</button><button type="button" data-view="fit">适应窗口</button><button type="button" data-view="edit">编辑代码</button><button type="button" data-view="close" aria-label="关闭图表">×</button></div><div class="diagram-viewport" tabindex="0" aria-label="图表，可拖动平移"></div>';
+  dialog.innerHTML = `
+    <div class="diagram-view-tools">
+      <div class="diagram-view-source"><strong></strong><button type="button" data-view="edit">编辑代码</button></div>
+      <div class="diagram-view-actions">
+        <button type="button" data-view="out" aria-label="缩小">−</button><output></output>
+        <button type="button" data-view="in" aria-label="放大">+</button>
+        <button type="button" data-view="fit">适应窗口</button><button type="button" data-view="close" aria-label="关闭图表">×</button>
+      </div>
+    </div>
+    <div class="diagram-viewport" tabindex="0" aria-label="图表，可拖动平移"></div>`;
   document.body.append(dialog);
   const stage = dialog.querySelector(".diagram-viewport"), output = dialog.querySelector("output");
   const canvas = document.createElement("div");
@@ -205,6 +214,8 @@ function installDiagramViewer(editor) {
   function open(svg) {
     if (dialog.open) return;
     origin = svg;
+    dialog.querySelector(".diagram-view-source strong").textContent =
+      svg.closest("pre").querySelector(".code-language-toggle")?.dataset.label || "图表";
     previousFocus = document.activeElement;
     previousScroll = [body.scrollLeft, body.scrollTop];
     const rect = svg.getBoundingClientRect(), box = svg.viewBox.baseVal;

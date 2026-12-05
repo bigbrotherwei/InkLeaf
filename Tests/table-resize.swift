@@ -73,7 +73,8 @@ extension Verify {
           for (const type of types) window.addEventListener(type, received, { capture: true, signal: abort.signal });
         });
         """
-        _ = try await web.callAsyncJavaScript(script, arguments: ["phase":phase, "x":point[0], "y":point[1]],
+        let cssPoint = point.map { $0 / web.pageZoom }
+        _ = try await web.callAsyncJavaScript(script, arguments: ["phase":phase, "x":cssPoint[0], "y":cssPoint[1]],
                                               in: nil, contentWorld: .page)
         let receiver = try Verify.mouse(kind, in: web, at: point, capturedBy: capturedBy, clickCount: clickCount)
         let delivered = try await web.callAsyncJavaScript("return await window.tableTestMouseDelivery",

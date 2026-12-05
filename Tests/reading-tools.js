@@ -41,6 +41,10 @@ svg.dispatchEvent(new MouseEvent("click", {bubbles:true, cancelable:true}));
 const viewer = document.getElementById("diagram-viewer"), surface = viewer.querySelector(".diagram-surface");
 check(viewer.open && surface.shadowRoot.querySelector("svg .edgePaths") && !svg.closest("pre").previousElementSibling.getClientRects().length,
   "点图应打开独立大图");
+const kind = viewer.querySelector(".diagram-view-tools strong");
+const edit = viewer.querySelector('[data-view="edit"]').getBoundingClientRect(), label = kind.getBoundingClientRect();
+check(kind.textContent === "Mermaid" && edit.left >= label.right - 1 && edit.left - label.right <= 12 &&
+  Math.abs(label.top + label.height / 2 - edit.top - edit.height / 2) < 2, "放大图中的编辑按钮应紧邻左侧图表类型");
 const scale = () => parseFloat(viewer.querySelector("output").value);
 let base = scale();
 viewer.querySelector('[data-view="in"]').click();
