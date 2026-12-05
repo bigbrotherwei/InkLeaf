@@ -88,8 +88,8 @@ Windows 版使用 .NET Framework 4.8 和 Microsoft Edge WebView2。按系统提�
 
 [macOS 使用手册](Documentation/mac-guide.md) · [完整演示](https://bigbrotherwei.github.io/InkLeaf/#features) · [反馈问题或建议](https://github.com/bigbrotherwei/InkLeaf/issues)
 
-## 开源许可与原作者
+## 使用许可与原作者
 
-轻页原作者为 **bigbrotherwei**。本项目原创代码基于 **GNU Affero General Public License v3.0（AGPL-3.0-only）** 开源。分发原版或修改版时须保留适用的版权、许可和作者声明，修改版还应标注改动及日期。[许可证全文](LICENSE) · [原作者署名](NOTICE)
+轻页原作者为 **bigbrotherwei**。个人学习、写私人笔记及其他个人非商业用途可以免费使用。欢迎分享官方下载链接，或免费转交保留原作者署名和许可的官方原版安装包。
 
-如果你修改轻页并通过网络提供服务，且用户可通过网络与修改版交互，须向这些用户显著提供免费获取该运行版本完整对应源代码的途径。随软件分发的第三方组件遵循其各自的许可证。
+公司内部办公、接单、商业服务，以及修改、移植或发布衍生版本，均须事先取得书面授权。公开源码供个人学习阅读，第三方组件遵循各自的许可证。[个人非商业使用许可协议](LICENSE) · [原作者声明](NOTICE)
