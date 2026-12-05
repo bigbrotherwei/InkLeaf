@@ -30,7 +30,7 @@ function installTableRectangle(body, {preview, finish}) {
       const moreRight = x >= right && c < row.cells.length - 1 && table.scrollLeft < table.scrollWidth - table.clientWidth;
       const moreLeft = x <= left && c > 0 && table.scrollLeft > 0;
       if (!moreRight && !moreLeft) {
-        if (frame !== null) cancelAnimationFrame(frame);
+        if (frame !== null) clearTimeout(frame);
         frame = null;
         return;
       }
@@ -50,20 +50,21 @@ function installTableRectangle(body, {preview, finish}) {
       p > far-18 ? Math.ceil(Math.min(18,p-far+18)/2) : 0;
     const dx = speed(x,left,right), dy = drag.active ? speed(y,top,bottom) : 0;
     if (!dx && !dy) return;
-    frame = requestAnimationFrame(() => {
+    // WKWebView can pause display frames while a pressed pointer stands still.
+    frame = setTimeout(() => {
       frame = null;
       if (!drag) return;
       const oldY = body.scrollTop, oldX = table.scrollLeft;
       table.scrollLeft += dx;
       body.scrollTop += clamp(dy, Math.min(0,grid.top-top), Math.max(0,grid.bottom-bottom));
       if (body.scrollTop !== oldY || table.scrollLeft !== oldX) track(true);
-    });
+    }, 16);
   }
   function stop(cancelled) {
     if (!drag) return;
     const {active, pointerId, start, x, y} = drag;
     drag = null;
-    if (frame !== null) cancelAnimationFrame(frame);
+    if (frame !== null) clearTimeout(frame);
     frame = null;
     if (!active) return;
     if (pointerId !== null && body.hasPointerCapture(pointerId)) body.releasePointerCapture(pointerId);

@@ -181,29 +181,42 @@ await pause(180);
 const edgeGrid = table(), edgeStyle = document.createElement("style");
 edgeStyle.textContent = "#editor .vditor-reset table[data-block] {width:218px}";
 document.head.append(edgeStyle);
-try {
-  for (const right of [true, false]) {
-    tableSelection.reset();
-    const limit = edgeGrid.scrollWidth - edgeGrid.clientWidth;
-    edgeGrid.scrollLeft = right ? 0 : limit;
-    const box = edgeGrid.getBoundingClientRect(), x = right ? box.right - 1 : box.left + 1;
-    const row = edgeGrid.rows[1], start = [...row.cells].find(td => {
-      const r = td.getBoundingClientRect(); return r.left < x && r.right > x;
-    });
-    const clip = start.getBoundingClientRect(), y = clip.top + clip.height / 2;
-    const press = [(Math.max(clip.left, box.left) + Math.min(clip.right, box.right)) / 2, y];
-    const outside = [right ? box.right + 8 : box.left - 8, y], destination = right ? limit : 0;
+async function dragFromClippedCell(right) {
+  tableSelection.reset();
+  const limit = edgeGrid.scrollWidth - edgeGrid.clientWidth;
+  edgeGrid.scrollLeft = right ? 0 : limit;
+  const box = edgeGrid.getBoundingClientRect(), x = right ? box.right - 1 : box.left + 1;
+  const row = edgeGrid.rows[1], start = [...row.cells].find(td => {
+    const rect = td.getBoundingClientRect(); return rect.left < x && rect.right > x;
+  });
+  const clip = start.getBoundingClientRect(), y = clip.top + clip.height / 2;
+  const press = [(Math.max(clip.left, box.left) + Math.min(clip.right, box.right)) / 2, y];
+  const outside = [right ? box.right + 8 : box.left - 8, y], destination = right ? limit : 0;
+  let interrupted = false;
+  const onBlur = () => { interrupted = true; };
+  window.addEventListener("blur", onBlur);
+  try {
     await native({down:press});
     try {
       await native({move:outside});
-      for (let tick = 0; tick < 120 && Math.abs(edgeGrid.scrollLeft - destination) > 1; tick++) await pause(25);
+      for (let tick = 0; !interrupted && tick < 120 && Math.abs(edgeGrid.scrollLeft - destination) > 1; tick++) await pause(25);
     } finally { await native({up:outside}); }
-    const end = row.cells[right ? row.cells.length - 1 : 0];
-    const selected = tableSelection.cells(), unchanged = await window.ink.flush() === fixture;
-    check(Math.abs(edgeGrid.scrollLeft - destination) <= 1 && selected.includes(start) && selected.includes(end) && unchanged,
-      "截断的边缘单元格无法拖选到屏外已有列 " + JSON.stringify({right, destination, offset:edgeGrid.scrollLeft,
-        selected:selected.map(cell => cell.cellIndex), start:start.cellIndex, end:end.cellIndex, y,
-        viewport:body.getBoundingClientRect().toJSON(), hidden:document.hidden, unchanged}));
+  } finally { window.removeEventListener("blur", onBlur); }
+  if (interrupted) return false;
+  const end = row.cells[right ? row.cells.length - 1 : 0];
+  const selected = tableSelection.cells(), unchanged = await window.ink.flush() === fixture;
+  check(Math.abs(edgeGrid.scrollLeft - destination) <= 1 && selected.includes(start) && selected.includes(end) && unchanged,
+    "截断的边缘单元格无法拖选到屏外已有列 " + JSON.stringify({right, destination, offset:edgeGrid.scrollLeft,
+      selected:selected.map(cell => cell.cellIndex), start:start.cellIndex, end:end.cellIndex, unchanged}));
+  return true;
+}
+try {
+  for (const right of [true, false]) {
+    // Switching away from the test window correctly cancels a held drag.
+    // Only retry if macOS actually took window focus during the gesture.
+    let completed = false;
+    for (let attempt = 0; !completed && attempt < 3; attempt++) completed = await dragFromClippedCell(right);
+    check(completed, "系统持续打断鼠标拖动，无法验证表格边缘选区");
   }
 } finally { tableSelection.reset(); edgeStyle.remove(); }
 return true;
