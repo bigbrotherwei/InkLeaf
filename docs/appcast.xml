@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.0.34</title>
+      <sparkle:version>35</sparkle:version>
+      <sparkle:shortVersionString>1.0.34</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Sat, 05 Dec 2026 08:50:09 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0.34/InkLeaf-1.0.34.dmg</link>
+      <description><![CDATA[<h3>功能更新</h3><ul><li>Mac 窗口顶部为红黄绿按钮留出独立的窄栏。格式工具栏与「文档大纲」排在同一行，侧栏用留白分隔品牌和目录。</li></ul><h3>问题修复</h3><ul><li>修复 Mac 版文件标签比「轻页」图标高一行的问题。打开多个文档时，文件名与图标保持居中对齐。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0.34/InkLeaf-1.0.34.dmg" length="5159307" type="application/octet-stream" sparkle:edSignature="7vNy59WE9OwPeX3rmbxGNrVtOpueNpu7srkLlGNn3ntB8VyNzSp2yI2IRhITrB6R5Iylexn1BMTzDjQhPXm9Ag=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.0.33</title>
       <sparkle:version>34</sparkle:version>
       <sparkle:shortVersionString>1.0.33</sparkle:shortVersionString>
