@@ -11,8 +11,9 @@ mkdir -p "$XDG_CACHE_HOME"
 export GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1
 export WEBKIT_DISABLE_COMPOSITING_MODE=1
 timeout 150s /usr/bin/python3 -B "$(dirname "$0")/linux-smoke.py" "$scratch"
-# Use a separate display: the existing geometry/drag smoke drives an unmanaged Xvfb.
-timeout 75s dbus-run-session -- xvfb-run -a bash -c '
+# Start a WM only after the preceding geometry/drag checks have finished.
+# Reuse their existing D-Bus session and display so WebKit's portals stay reachable.
+timeout 95s bash -c '
     set -eu
     openbox --sm-disable >"$XDG_CACHE_HOME/inkleaf-wm.log" 2>&1 &
     wm=$!

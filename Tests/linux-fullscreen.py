@@ -11,8 +11,8 @@ gi.require_version("GdkX11", "3.0")
 from gi.repository import GdkX11
 
 
-def wait_for(condition, description):
-    deadline = time.monotonic() + 8
+def wait_for(condition, description, timeout=10):
+    deadline = time.monotonic() + timeout
     context = GLib.MainContext.default()
     while time.monotonic() < deadline:
         while context.pending():
@@ -47,7 +47,7 @@ app.register(None)
 app.hold()
 page = app.new_document()
 host = page.get_toplevel()
-wait_for(lambda: page.ready, "editor startup")
+wait_for(lambda: page.ready and script("window.ink.ready"), "editor startup", timeout=40)
 host.present()
 page.web.grab_focus()
 subprocess.run(["xdotool", "windowactivate", "--sync", str(GdkX11.X11Window.get_xid(host.get_window()))], check=True)
