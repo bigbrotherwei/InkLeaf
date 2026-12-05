@@ -99,7 +99,11 @@ function installCodeCopy(area) {
     const content = code.getClientRects().length && code.querySelector("br, div, p") ? code.innerText : code.textContent;
     const text = content.replace(/\n$/, "");
     let copied = false;
-    try { copied = await window.webkit.messageHandlers.copyCode.postMessage(text); }
+    try {
+      copied = window.inkLeafClipboard
+        ? await window.inkLeafClipboard.writeText(text)
+        : await window.webkit.messageHandlers.copyCode.postMessage(text);
+    }
     catch { /* Show the same retry hint if the native clipboard is unavailable. */ }
     clearTimeout(feedbackTimer);
     lastButton?.setAttribute("aria-label", "复制");

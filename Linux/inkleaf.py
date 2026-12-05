@@ -8,10 +8,14 @@ from urllib.parse import unquote, urlsplit
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-gi.require_version("WebKit2", "4.1")
-gi.require_version("JavaScriptCore", "4.1")
-gi.require_version("Soup", "3.0")
-from gi.repository import Gdk, Gio, GLib, Gtk, JavaScriptCore, Soup, WebKit2
+try:
+    gi.require_version("WebKit2", "4.1")
+    WEBKIT_API = "4.1"
+except ValueError:
+    gi.require_version("WebKit2", "4.0")
+    WEBKIT_API = "4.0"
+gi.require_version("Soup", "3.0" if WEBKIT_API == "4.1" else "2.4")
+from gi.repository import Gdk, Gio, GLib, Gtk, Soup, WebKit2
 
 from document import Document, write_atomically
 
@@ -29,7 +33,7 @@ ASSET_TYPES = {**IMAGE_TYPES, ".css": "text/css", ".js": "text/javascript", ".wo
 def child_file(directory, name):
     directory = directory.resolve()
     path = (directory / name.lstrip("/")).resolve()
-    if not path.is_relative_to(directory) or not path.is_file():
+    if directory not in path.parents or not path.is_file():
         raise ValueError("文件不存在")
     return path
 
@@ -51,7 +55,11 @@ def serve_resource(request, _data=None):
         else:
             raise ValueError("未知地址")
         stream = Gio.File.new_for_path(str(path)).read(None)
-        response = WebKit2.URISchemeResponse.new(stream, path.stat().st_size)
+        length = path.stat().st_size
+        if not hasattr(request, "finish_with_response"):
+            request.finish(stream, length, mime)
+            return
+        response = WebKit2.URISchemeResponse.new(stream, length)
         headers = Soup.MessageHeaders.new(Soup.MessageHeadersType.RESPONSE)
         headers.append("Access-Control-Allow-Origin", "*")
         headers.append("Content-Type", mime)
@@ -117,8 +125,9 @@ class EditorWindow(Gtk.ApplicationWindow):
         manager = WebKit2.UserContentManager.new()
         manager.connect("script-message-received::leaf", self.on_message)
         manager.register_script_message_handler("leaf")
-        manager.connect("script-message-with-reply-received::copyCode", self.copy_code)
-        manager.register_script_message_handler_with_reply("copyCode", None)
+        bridge = (Path(__file__).with_name("clipboard.js")).read_text(encoding="utf-8")
+        manager.add_script(WebKit2.UserScript.new(bridge, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                           WebKit2.UserScriptInjectionTime.START, [PAGE], None))
         self.web = WebKit2.WebView(web_context=app.context, user_content_manager=manager)
         self.web.connect("decide-policy", self.policy)
         self.web.connect("web-process-terminated", self.web_terminated)
@@ -128,8 +137,23 @@ class EditorWindow(Gtk.ApplicationWindow):
         self.show_all()
         self.web.load_uri(PAGE)
 
-    def script(self, source):
-        self.web.evaluate_javascript(source, -1, None, None, None, None, None)
+    def script(self, source, callback=None):
+        current_api = hasattr(self.web, "evaluate_javascript")
+
+        def complete(web, task, _data):
+            try:
+                result = (web.evaluate_javascript_finish(task) if current_api else
+                          web.run_javascript_finish(task).get_js_value())
+            except GLib.Error as error:
+                callback(None, error)
+            else:
+                callback(result, None)
+
+        finished = complete if callback else None
+        if current_api:
+            self.web.evaluate_javascript(source, -1, None, None, None, finished, None)
+        else:
+            self.web.run_javascript(source, None, finished, None)
 
     def refresh(self):
         title = self.document.path.name if self.document.path else "未命名"
@@ -196,21 +220,26 @@ class EditorWindow(Gtk.ApplicationWindow):
             except (OSError, ValueError) as error:
                 self.alert(str(error))
 
-    def copy_code(self, manager, value, reply):
-        success = self.web.get_uri() == PAGE and value.is_string()
-        if success:
-            clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-            clipboard.set_text(value.to_string(), -1)
-            clipboard.store()
-        reply.return_value(JavaScriptCore.Value.new_boolean(value.get_context(), success))
-        return True
-
     def on_message(self, manager, js):
         if self.web.get_uri() != PAGE:
             return
         message = json.loads(js.get_js_value().to_json(0))
         kind = message.get("type")
-        if kind == "boot":
+        if kind == "copyCode":
+            token, text = message.get("id"), message.get("text")
+            if type(token) is not int:
+                return
+            copied = False
+            if isinstance(text, str) and "\0" not in text:
+                try:
+                    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                    clipboard.set_text(text, -1)
+                    clipboard.store()
+                    copied = True
+                except (GLib.Error, UnicodeError):
+                    pass
+            self.script(f"window.inkLeafClipboard.finish({token}, {json.dumps(copied)})")
+        elif kind == "boot":
             self.ready = True
             self.script(f"window.ink.load({json.dumps(self.current)})")
             self.refresh()

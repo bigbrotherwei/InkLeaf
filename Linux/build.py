@@ -52,7 +52,7 @@ def build(version, number, directory):
                     data = path.read_bytes()
                     tar_entry(archive, "usr/share/inkleaf/" + path.relative_to(ROOT).as_posix(), data)
                     total_size += len(data)
-            for name in ("document.py", "inkleaf.py"):
+            for name in ("document.py", "inkleaf.py", "clipboard.js"):
                 tar_entry(archive, "usr/lib/inkleaf/" + name, (ROOT / "Linux" / name).read_bytes())
             tar_entry(archive, "usr/share/applications/inkleaf.desktop", (ROOT / "Linux/inkleaf.desktop").read_bytes())
             for size in (16, 32, 128, 256, 512):
@@ -69,7 +69,7 @@ Maintainer: InkLeaf contributors <bigbrotherwei@users.noreply.github.com>
 Section: editors
 Priority: optional
 Installed-Size: {(total_size + 1023) // 1024}
-Depends: python3 (>= 3.9), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 (>= 2.40)
+Depends: python3 (>= 3.8), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 (>= 2.40) | gir1.2-webkit2-4.0 (>= 2.38.6)
 Homepage: https://github.com/bigbrotherwei/InkLeaf
 Description: InkLeaf desktop Markdown editor
  Edit Markdown visually with tables, images, diagrams and syntax highlighting.

@@ -28,7 +28,7 @@ if [[ -z "$release" ]]; then
 
 - macOS 13 及以上：下载 \`$mac\`，打开后按「安装说明.txt」将轻页拖入「应用程序」。
 - Windows x64：下载 \`$windows\`，完整解压后运行 \`InkLeaf.exe\`。
-- Ubuntu 22.04 / 24.04（x86_64）：下载 \`$linux\`，在下载目录运行 \`sudo apt install ./$linux\`，然后从应用菜单打开轻页。
+- Ubuntu 20.04 / 22.04 / 24.04（x86_64）：下载 \`$linux\`，在下载目录运行 \`sudo apt install ./$linux\`，然后从应用菜单打开轻页。
 
 $marker
 EOF

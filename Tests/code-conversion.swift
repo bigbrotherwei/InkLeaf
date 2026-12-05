@@ -32,8 +32,8 @@ extension Verify {
                   return [r.left + r.width/2, r.top + r.height/2]; })()
                 """) as? [CGFloat], point.count == 2 else { throw CheckError(message: "找不到代码段按钮") }
                 try mouse(.mouseMoved, in: web, at: point)
-                let receiver = try mouse(.leftMouseDown, in: web, at: point)
-                try mouse(.leftMouseUp, in: web, at: point, capturedBy: receiver)
+                let receiver = try await deliveredMouse(.leftMouseDown, in: web, at: point)
+                _ = try await deliveredMouse(.leftMouseUp, in: web, at: point, capturedBy: receiver)
             }
             try await phase("converted", sample)
             try await phase("history", sample)

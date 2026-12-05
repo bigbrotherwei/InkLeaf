@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/inkleaf")
-from inkleaf import Gio, GLib, InkLeaf, PREFERENCES
+from inkleaf import Gdk, GLib, Gtk, InkLeaf, PREFERENCES, WEBKIT_API, WebKit2
 
 
 def wait_for(condition, description, timeout=20):
@@ -27,14 +27,16 @@ def wait_for(condition, description, timeout=20):
 def evaluate(window, script):
     result = []
 
-    def finished(web, task, _):
+    def finished(value, error):
+        if error:
+            result.append((False, error))
+            return
         try:
-            value = web.evaluate_javascript_finish(task)
             result.append((True, json.loads(value.to_json(0))))
         except (GLib.Error, ValueError, TypeError) as error:
             result.append((False, error))
 
-    window.web.evaluate_javascript(script, -1, None, None, None, finished, None)
+    window.script(script, finished)
     wait_for(lambda: result, "JavaScript result", timeout=8)
     ok, value = result[0]
     if not ok:
@@ -61,11 +63,16 @@ document = scratch / "Smoke 文档.md"
 marker = "linux-installed-editor-change"
 image = scratch / "pixel.png"
 image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDUEAAAAASUVORK5CYII="))
-original = "# 已安装的轻页\r\n\r\n| A | B |\r\n| --- | --- |\r\n| 1 | 2 |\r\n\r\n~~~mermaid\r\nflowchart LR\r\nA --> B\r\n~~~\r\n\r\n![Pixel](pixel.png)\r\n\r\nLast paragraph.\r\n"
+code = "void review() {\n  return;\n}"
+original = ("# 已安装的轻页\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
+            "~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n![Pixel](pixel.png)\n\n"
+            f"~~~cpp\n{code}\n~~~\n\nLast paragraph.\n").replace("\n", "\r\n")
 document.write_bytes(codecs.BOM_UTF8 + original.encode())
 app = InkLeaf()
 app.register(None)
 app.hold()
+print(f"Python {sys.version.split()[0]}, WebKitGTK {WebKit2.get_major_version()}.{WebKit2.get_minor_version()}."
+      f"{WebKit2.get_micro_version()} (GI {WEBKIT_API})", flush=True)
 window = open_file()
 assert evaluate(window, "Boolean(document.querySelector('.vditor-reset table td'))")
 wait_for(lambda: evaluate(window, "Boolean(document.querySelector('.vditor-reset img')?.naturalWidth)"), "relative image")
@@ -74,6 +81,10 @@ for label in ("编辑代码", "收起代码"):
     check = diagram_position + "(" + json.dumps(label) + ")"
     wait_for(lambda: evaluate(window, check), "diagram toolbar placement: " + label)
     evaluate(window, "document.querySelector('.diagram-edit-toggle').click(); true")
+wait_for(lambda: evaluate(window, "!!document.querySelector('.language-mermaid > svg')"), "rendered Mermaid SVG")
+report = evaluate(window, Path(__file__).with_name("linux-web.js").read_text())
+print("WebKit web QA:", report, flush=True)
+assert not report["failures"], report
 assert evaluate(window, """(() => {
     const button = document.getElementById('open-settings');
     if (!button?.getClientRects().length) return false;
@@ -91,6 +102,19 @@ window.present()
 window.web.grab_focus()
 wid = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name", "Smoke 文档.md"], text=True).splitlines()[-1]
 press("windowfocus", "--sync", wid)
+x, y = evaluate(window, """(() => {
+    const block = [...document.querySelectorAll('[data-type="code-block"]')].find(b =>
+      b.querySelector('.vditor-wysiwyg__pre > code')?.textContent.includes('void review()'));
+    const button = block.querySelector('button.code-copy');
+    button.scrollIntoView({block:'center',behavior:'auto'});
+    const r = button.getBoundingClientRect(); return [r.x + r.width/2, r.y + r.height/2];
+})()""")
+offset_x, offset_y = window.web.translate_coordinates(window, 0, 0)
+clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+clipboard.set_text("before copy", -1)
+press("mousemove", "--window", wid, str(round(offset_x + x)), str(round(offset_y + y)), "click", "1")
+wait_for(lambda: evaluate(window, """!!document.querySelector('.code-copy[aria-label="已复制"]')"""), "copy acknowledgement")
+assert clipboard.wait_for_text() == code, "Clipboard must contain precisely one copy with the original line breaks"
 assert evaluate(window, """(() => {
     const area = document.querySelector('.vditor-wysiwyg [contenteditable=true],.vditor-wysiwyg[contenteditable=true]');
     area.focus();
@@ -104,6 +128,7 @@ press("key", "ctrl+s")
 wait_for(lambda: marker.encode() in document.read_bytes(), "Ctrl+S wrote the file")
 saved = document.read_bytes()
 assert saved.startswith(codecs.BOM_UTF8) and b"\r\n" in saved and b"\n" not in saved.replace(b"\r\n", b"")
+assert saved.count(b"void review()") == 1, "Copy must not insert a second code block"
 press("key", "ctrl+w")
 wait_for(lambda: not app.get_windows(), "Ctrl+W closed the saved document")
 reopened = open_file()
