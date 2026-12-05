@@ -12,6 +12,22 @@
   const area = document.querySelector(".vditor-wysiwyg > .vditor-reset");
   const diagram = area.querySelector(".diagram-edit-toggle").closest('[data-type="code-block"]');
   const toolbar = diagram.querySelector(".vditor-copy");
+  const svg = diagram.querySelector(".language-mermaid > svg");
+  function chartMetrics() {
+    const dimensions = el => {
+      const box = el.getBoundingClientRect(), css = getComputedStyle(el);
+      return [el.tagName, Math.round(box.width), Math.round(box.height), css.display, css.visibility, css.width, css.maxWidth];
+    };
+    const rendered = svg.getBBox();
+    return {error:svg.parentElement.querySelector("small")?.textContent, text:svg.textContent.slice(-240),
+      width:svg.getAttribute("width"),height:svg.getAttribute("height"),style:svg.getAttribute("style"),
+      viewBox:svg.getAttribute("viewBox"),nodes:svg.querySelectorAll(".node").length,contentWidth:rendered.width,
+      errorText: svg.parentElement.querySelector("small")?.innerText,
+      svgSnippet: svg.outerHTML.slice(0,480), parentText: svg.parentElement.innerText.slice(-480),
+      ancestry:[svg, svg.parentElement, svg.closest("pre"), diagram].map(dimensions)};
+  }
+  const beforeResize = chartMetrics();
+  let compactDiagram;
   const originalWidth = diagram.style.width;
   const top = area.scrollTop;
   try {
@@ -22,7 +38,8 @@
     const copy = toolbar.querySelector(".code-copy").getBoundingClientRect();
     check(type.width > 0 && edit.left >= type.right - 1 && edit.left - type.right <= 12 &&
       copy.left >= edit.right - 1 && copy.right <= bar.right + 1, "compact diagram header");
-    check(diagram.querySelector(".language-mermaid > svg").getBoundingClientRect().width > 0, "Mermaid SVG width");
+    compactDiagram = chartMetrics();
+    check(svg.getBoundingClientRect().width > 0, "Mermaid SVG width");
   } finally {
     diagram.style.width = originalWidth;
   }
@@ -53,5 +70,5 @@
     tableSelection.reset();
     area.scrollTop = top;
   }
-  return {capabilities, failures};
+  return {capabilities, failures, ...(failures.length ? {beforeResize, compactDiagram} : {})};
 })()
