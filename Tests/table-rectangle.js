@@ -191,17 +191,19 @@ try {
       const r = td.getBoundingClientRect(); return r.left < x && r.right > x;
     });
     const clip = start.getBoundingClientRect(), y = clip.top + clip.height / 2;
-    const mouse = (el, type, clientX) => el.dispatchEvent(new MouseEvent(type, {bubbles:true,
-      cancelable:true, button:0, buttons:type === "mouseup" ? 0 : 1, clientX, clientY:y}));
-    mouse(start, "mousedown", (Math.max(clip.left, box.left) + Math.min(clip.right, box.right)) / 2);
-    const outside = right ? box.right + 8 : box.left - 8, destination = right ? limit : 0;
+    const press = [(Math.max(clip.left, box.left) + Math.min(clip.right, box.right)) / 2, y];
+    const outside = [right ? box.right + 8 : box.left - 8, y], destination = right ? limit : 0;
+    await native({down:press});
     try {
-      mouse(document, "mousemove", outside);
-      for (let tick = 0; tick < 90 && Math.abs(edgeGrid.scrollLeft - destination) > 1; tick++) await pause(25);
-    } finally { mouse(document, "mouseup", outside); }
+      await native({move:outside});
+      for (let tick = 0; tick < 120 && Math.abs(edgeGrid.scrollLeft - destination) > 1; tick++) await pause(25);
+    } finally { await native({up:outside}); }
     const end = row.cells[right ? row.cells.length - 1 : 0];
-    check(Math.abs(edgeGrid.scrollLeft - destination) <= 1 && tableSelection.cells().includes(start) &&
-      tableSelection.cells().includes(end) && await window.ink.flush() === fixture, "截断的边缘单元格无法拖选到屏外已有列");
+    const selected = tableSelection.cells(), unchanged = await window.ink.flush() === fixture;
+    check(Math.abs(edgeGrid.scrollLeft - destination) <= 1 && selected.includes(start) && selected.includes(end) && unchanged,
+      "截断的边缘单元格无法拖选到屏外已有列 " + JSON.stringify({right, destination, offset:edgeGrid.scrollLeft,
+        selected:selected.map(cell => cell.cellIndex), start:start.cellIndex, end:end.cellIndex, y,
+        viewport:body.getBoundingClientRect().toJSON(), hidden:document.hidden, unchanged}));
   }
 } finally { tableSelection.reset(); edgeStyle.remove(); }
 return true;

@@ -122,7 +122,7 @@ async function widenTableAtEdge(send, evaluate) {
     return {start, end:innerWidth - 2, y, hit:hit?.id || hit?.tagName, lastRight:last.right, tableRight:box.right};
   })()`);
   const mouse = (type, x, buttons) => send('Input.dispatchMouseEvent',
-    {type, x, y:geometry.y, button:type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount:type === 'mouseMoved' ? 0 : 1});
+    {type, x, y:geometry.y, button:type === 'mouseMoved' && buttons === 0 ? 'none' : 'left', buttons, clickCount:type === 'mouseMoved' ? 0 : 1});
   const metrics = `(() => { const t = document.querySelector('.vditor-wysiwyg table'); return [t.scrollWidth, t.scrollLeft]; })()`;
   const handle = "document.getElementById('table-column-resize')";
   await mouse('mouseMoved',geometry.start,0);
@@ -156,7 +156,6 @@ try {
       await until('Diagram toolbar placement: ' + label, () => evaluate(diagramPosition + '(' + JSON.stringify(label) + ')'));
       await evaluate("document.querySelector('.diagram-edit-toggle').click()");
     }
-    await widenTableAtEdge(send, evaluate);
     await evaluate("document.querySelector('#open-settings').click()");
     assert(await evaluate("document.querySelector('#app-settings').open"), 'Settings did not open from the footer');
     await until('Settings did not load', () => evaluate("!document.querySelector('#setting-font-size').disabled"));
@@ -169,6 +168,7 @@ try {
       document.querySelector('#app-settings').close();
     })()`);
     assert.deepEqual(await readFile(documentPath), source, 'Opening changed the document');
+    await widenTableAtEdge(send, evaluate);
     await evaluate(`(() => {
       const area = document.querySelector('.vditor-wysiwyg [contenteditable=true]') || document.querySelector('.vditor-wysiwyg[contenteditable=true]');
       const p = [...area.querySelectorAll('p')].find(p => p.textContent.includes('测试目标段落'));
