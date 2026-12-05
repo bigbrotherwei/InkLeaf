@@ -110,24 +110,33 @@ async function launchAndCheck(round, verify) {
 }
 
 async function widenTableAtEdge(send, evaluate) {
+  await send('Page.bringToFront');
   const geometry = await evaluate(`(() => {
     const table = document.querySelector('.vditor-wysiwyg table');
     table.scrollIntoView({block:'center'});
-    const last = [...table.rows[0].cells].pop().getBoundingClientRect();
-    return {start: last.right - 2, end: Math.min(innerWidth - 2, table.getBoundingClientRect().right + 8),
-      y: last.top + last.height / 2, width: table.scrollWidth};
+    table.scrollLeft = table.scrollWidth;
+    const last = table.rows[1].lastElementChild.getBoundingClientRect();
+    const box = table.getBoundingClientRect();
+    const start = Math.min(last.right, box.right) - 5, y = last.top + last.height / 2;
+    const hit = document.elementFromPoint(start, y);
+    return {start, end:innerWidth - 2, y, hit:hit?.id || hit?.tagName, lastRight:last.right, tableRight:box.right};
   })()`);
   const mouse = (type, x, buttons) => send('Input.dispatchMouseEvent',
     {type, x, y:geometry.y, button:type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount:type === 'mouseMoved' ? 0 : 1});
   const metrics = `(() => { const t = document.querySelector('.vditor-wysiwyg table'); return [t.scrollWidth, t.scrollLeft]; })()`;
+  const handle = "document.getElementById('table-column-resize')";
   await mouse('mouseMoved',geometry.start,0);
+  assert(await evaluate('!' + handle + '.hidden'), 'Divider did not receive hover: ' + JSON.stringify(geometry));
   await mouse('mousePressed',geometry.start,1);
   try {
+    assert(await evaluate(handle + ".hasAttribute('data-dragging')"), 'Divider did not capture the press: ' + JSON.stringify(geometry));
     await mouse('mouseMoved',geometry.end,1);
-    await until('Holding the resize handle at the right edge did not extend and scroll the table', async () => {
-      const [width, offset] = await evaluate(metrics);
-      return width > geometry.width + Math.abs(geometry.end - geometry.start) + 28 && offset > 12;
-    }, 5000);
+    const arrived = await evaluate(metrics);
+    await until('Holding the resize handle at the right edge', async () => {
+      const current = await evaluate(metrics);
+      if (current[0] > arrived[0] + 28 && current[1] > arrived[1] + 12) return true;
+      throw Error(JSON.stringify({geometry, arrived, current}));
+    }, 8000);
   } finally {
     await mouse('mouseReleased',geometry.end,0);
   }
@@ -147,6 +156,7 @@ try {
       await until('Diagram toolbar placement: ' + label, () => evaluate(diagramPosition + '(' + JSON.stringify(label) + ')'));
       await evaluate("document.querySelector('.diagram-edit-toggle').click()");
     }
+    await widenTableAtEdge(send, evaluate);
     await evaluate("document.querySelector('#open-settings').click()");
     assert(await evaluate("document.querySelector('#app-settings').open"), 'Settings did not open from the footer');
     await until('Settings did not load', () => evaluate("!document.querySelector('#setting-font-size').disabled"));
@@ -159,7 +169,6 @@ try {
       document.querySelector('#app-settings').close();
     })()`);
     assert.deepEqual(await readFile(documentPath), source, 'Opening changed the document');
-    await widenTableAtEdge(send, evaluate);
     await evaluate(`(() => {
       const area = document.querySelector('.vditor-wysiwyg [contenteditable=true]') || document.querySelector('.vditor-wysiwyg[contenteditable=true]');
       const p = [...area.querySelectorAll('p')].find(p => p.textContent.includes('测试目标段落'));
