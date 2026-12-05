@@ -87,3 +87,9 @@ Windows 版使用 .NET Framework 4.8 和 Microsoft Edge WebView2。按系统提�
 - [ ] **文件夹与跨文档查找**　打开一份笔记目录，按文件名或正文检索，点击结果跳到对应章节。
 
 [macOS 使用手册](Documentation/mac-guide.md) · [完整演示](https://bigbrotherwei.github.io/InkLeaf/#features) · [反馈问题或建议](https://github.com/bigbrotherwei/InkLeaf/issues)
+
+## 使用许可与原作者
+
+轻页原作者为 **bigbrotherwei**。个人学习、写私人笔记及其他个人非商业用途可以免费使用。欢迎分享官方下载链接，或免费转交保留原作者署名和许可的官方原版安装包。
+
+公司内部办公、接单、商业服务，以及修改、移植或发布衍生版本，均须事先取得书面授权。公开源码供个人学习阅读，第三方组件遵循各自的许可证。[个人非商业使用许可协议](LICENSE) · [原作者声明](NOTICE)
