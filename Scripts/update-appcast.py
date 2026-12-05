@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Publishable informational Sparkle item for an already public GitHub desktop release."""
+"""Generate a Sparkle item for the DMG of a published GitHub desktop release."""
 import argparse
+import base64
 import datetime
 from email.utils import format_datetime
 import json
@@ -12,7 +13,31 @@ from xml.dom import minidom
 from appcast import Appcast, SPARKLE
 
 
-def informational_item(release, info, repository):
+def signed_enclosure(doc, asset, proof_path):
+    proof = json.loads(proof_path.read_bytes())
+    if not isinstance(proof, dict):
+        raise ValueError("Expected a JSON object containing the DMG signature, length and SHA-256")
+    digest = proof.get("sha256")
+    if (not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)
+            or asset.get("digest") != "sha256:" + digest.lower()):
+        raise ValueError("The signed DMG's SHA-256 differs from the published asset")
+    if type(proof.get("length")) is not int or proof["length"] != asset["size"]:
+        raise ValueError("The signed DMG's length differs from the published asset")
+    signature = proof.get("signature")
+    if not isinstance(signature, str):
+        raise ValueError("Missing DMG Ed25519 signature")
+    raw = base64.b64decode(signature, validate=True)
+    if len(raw) != 64 or base64.b64encode(raw).decode("ascii") != signature:
+        raise ValueError("Invalid DMG Ed25519 signature")
+    enclosure = doc.createElement("enclosure")
+    enclosure.setAttribute("url", asset["browser_download_url"])
+    enclosure.setAttribute("length", str(asset["size"]))
+    enclosure.setAttribute("type", "application/octet-stream")
+    enclosure.setAttributeNS(SPARKLE, "sparkle:edSignature", signature)
+    return enclosure
+
+
+def release_item(release, info, repository, signature_file=None):
     version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
     minimum = info["LSMinimumSystemVersion"]
     if not re.fullmatch(r"\d+(?:\.\d+){1,2}", version) or not re.fullmatch(r"[1-9][0-9]*", build) or not re.fullmatch(r"\d+(?:\.\d+)*", minimum):
@@ -25,24 +50,32 @@ def informational_item(release, info, repository):
         raise ValueError(f"Expected the published release {release_url}")
     name = f"InkLeaf-{version}-{build}.dmg"
     download = f"https://github.com/{repository}/releases/download/{tag}/{name}"
-    if not any(asset.get("name") == name and asset.get("state") == "uploaded" and asset.get("size", 0) > 0
-               and asset.get("browser_download_url") == download for asset in release.get("assets", [])):
-        raise ValueError("The published release is missing its versioned Mac DMG")
+    matches = [asset for asset in release.get("assets", []) if asset.get("name") == name]
+    if len(matches) != 1:
+        raise ValueError("Expected one versioned Mac DMG in the published release")
+    asset = matches[0]
+    if (asset.get("state") != "uploaded" or type(asset.get("size")) is not int or asset["size"] <= 0
+            or asset.get("browser_download_url") != download):
+        raise ValueError("The published Mac DMG is incomplete or has an unexpected URL")
     date = datetime.datetime.fromisoformat(release["published_at"].replace("Z", "+00:00"))
     if date.tzinfo is None:
         raise ValueError("Release timestamp must include a timezone")
     doc = minidom.Document()
     item = doc.createElement("item")
-    item.setAttribute("data-inkleaf", "manual-download")
+    item.setAttribute("data-inkleaf", "signed-dmg" if signature_file else "manual-download")
+    description = ("点击安装更新，轻页会下载新版本并在原位置更新。"
+                   if signature_file else "打开下载链接获取此版本的 Mac 安装包，然后将轻页拖入「应用程序」。")
     for key, value in (("title", f"轻页 {version}（构建 {build}）"), ("sparkle:version", build),
                        ("sparkle:shortVersionString", version), ("sparkle:minimumSystemVersion", minimum),
                        ("pubDate", format_datetime(date.astimezone(datetime.timezone.utc), usegmt=True)),
-                       ("description", "打开下载链接获取此版本的 Mac 安装包，然后将轻页拖入「应用程序」。"),
-                       ("link", download)):
+                       ("description", description), ("link", download)):
         item.appendChild(doc.createTextNode("\n      "))
         node = doc.createElementNS(SPARKLE, key) if key.startswith("sparkle:") else doc.createElement(key)
         node.appendChild(doc.createTextNode(value))
         item.appendChild(node)
+    if signature_file:
+        item.appendChild(doc.createTextNode("\n      "))
+        item.appendChild(signed_enclosure(doc, asset, signature_file))
     item.appendChild(doc.createTextNode("\n    "))
     return item
 
@@ -51,11 +84,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--release-json", required=True, type=Path)
+    parser.add_argument("--signature-file", type=Path, help="JSON proof for the signed DMG with signature, length, sha256")
     parser.add_argument("--info-plist", type=Path, default=Path("Info.plist"))
     parser.add_argument("--appcast", required=True, type=Path)
     parser.add_argument("--check", action="store_true", help="Verify the item in an existing feed without writing it")
     args = parser.parse_args()
-    item = informational_item(json.loads(args.release_json.read_bytes()), plistlib.loads(args.info_plist.read_bytes()), args.repository)
+    item = release_item(json.loads(args.release_json.read_bytes()), plistlib.loads(args.info_plist.read_bytes()),
+                        args.repository, args.signature_file)
     feed = Appcast(args.appcast.read_bytes())
     if feed.put(item):
         if args.check:

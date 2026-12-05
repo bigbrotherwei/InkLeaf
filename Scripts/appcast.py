@@ -46,12 +46,20 @@ class Appcast:
 
     def put(self, item):
         same = self.matches(item)
-        if any(elements(old, "enclosure") for old in same):
-            if elements(item, "enclosure"):
-                raise ValueError("A downloadable update already exists for this build")
-            return False
         if len(same) > 1:
-            raise ValueError("Multiple informational updates for the same build and channel")
+            raise ValueError("Multiple updates for the same build and channel")
+        old_archives = elements(same[0], "enclosure") if same else []
+        if old_archives:
+            archives = elements(item, "enclosure")
+            if not archives:
+                return False
+            if (item.getAttribute("data-inkleaf") == same[0].getAttribute("data-inkleaf") == "signed-dmg"
+                    and len(archives) == len(old_archives) == 1
+                    and dict(archives[0].attributes.items()) == dict(old_archives[0].attributes.items())
+                    and all(field(item, key, ns) == field(same[0], key, ns) for key, ns in
+                            (("link", None), ("minimumSystemVersion", SPARKLE), ("shortVersionString", SPARKLE)))):
+                return False
+            raise ValueError("A different downloadable update already exists for this build")
         # A late-finishing release cannot replace a more recent notice for the same
         # macOS floor. Different minimum versions remain useful to older machines.
         generated = item.getAttribute("data-inkleaf") == "manual-download"

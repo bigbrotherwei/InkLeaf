@@ -22,7 +22,7 @@ jobs:
       tag: ${{ steps.info.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-      - name: Verify Sparkle notice merging and manual downloads
+      - name: Verify Sparkle feed merging and signed updates
         run: python3 Tests/appcast.py
       - id: info
         env:
@@ -50,21 +50,42 @@ jobs:
     needs: version
     runs-on: macos-15
     timeout-minutes: 25
+    outputs:
+      signed_update: ${{ steps.sign.outputs.signed }}
     env:
       INKLEAF_VERSION: ${{ needs.version.outputs.version }}
       INKLEAF_BUILD_NUMBER: ${{ needs.version.outputs.build }}
       INKLEAF_FEED_URL: https://bigbrotherwei.github.io/InkLeaf/appcast.xml
-      # Public verification key embedded in build 23. The private key stays with the publisher.
-      INKLEAF_UPDATE_PUBLIC_KEY: d1cD9D60E1bshjADtxI8ni/2N/OPSEW1PVXVLVU0hw0=
     steps:
       - uses: actions/checkout@v4
       - name: Build universal app and verify the downloaded-install workflow
         run: |
           export INKLEAF_OUTPUT_DIR="$RUNNER_TEMP/inkleaf-app"
+          INKLEAF_UPDATE_PUBLIC_KEY=$(cat Dependencies/sparkle-public-key.txt)
+          export INKLEAF_UPDATE_PUBLIC_KEY
           ./build.sh --release
           image="dist/InkLeaf-$INKLEAF_VERSION-$INKLEAF_BUILD_NUMBER.dmg"
           ./Scripts/make-dmg.sh "$INKLEAF_OUTPUT_DIR/轻页.app" "$image"
           ./Tests/verify-dmg.sh "$image" "$INKLEAF_VERSION" "$INKLEAF_BUILD_NUMBER"
+      - name: Sign the verified update for Sparkle
+        id: sign
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          SPARKLE_SIGNING_KEY_INPUT: ${{ secrets.INKLEAF_SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$SPARKLE_SIGNING_KEY_INPUT" ]]; then
+            echo 'The desktop packages can be published. Sign the released DMG on the publishing Mac to enable the in-app update.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          printf '%s\n' "$SPARKLE_SIGNING_KEY_INPUT" | env -u SPARKLE_SIGNING_KEY_INPUT python3 Scripts/sign-mac-update.py \
+            --dmg "dist/InkLeaf-$INKLEAF_VERSION-$INKLEAF_BUILD_NUMBER.dmg" --output "$RUNNER_TEMP/update-signature.json" --ed-key-file -
+          echo 'signed=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: sparkle-update-signature
+          path: ${{ runner.temp }}/update-signature.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ needs.version.outputs.tag }}
@@ -197,7 +218,8 @@ jobs:
         run: bash Scripts/publish-desktop.sh
 
   appcast:
-    needs: [version, publish]
+    needs: [version, mac, publish]
+    if: needs.mac.outputs.signed_update == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -205,8 +227,13 @@ jobs:
       pages: write
     steps:
       - uses: actions/checkout@v4
-      - name: Publish and verify the Sparkle update notice
+      - uses: actions/download-artifact@v4
+        with:
+          name: sparkle-update-signature
+          path: ${{ runner.temp }}
+      - name: Publish and verify the signed Sparkle update
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
+          SIGNATURE_FILE: ${{ runner.temp }}/update-signature.json
         run: bash Scripts/publish-appcast.sh

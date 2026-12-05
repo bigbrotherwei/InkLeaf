@@ -1,6 +1,11 @@
-"""Exercise the exact informational-feed generator used by the release workflow."""
+"""Exercise the release workflow's Sparkle feed generator."""
+import base64
+import json
 from pathlib import Path
+import plistlib
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from xml.dom import minidom
 from importlib.util import module_from_spec, spec_from_file_location
@@ -27,7 +32,7 @@ def fixture(build, minimum="13.0"):
 
 
 def manual(build, minimum="13.0"):
-    return generator.informational_item(*fixture(build, minimum))
+    return generator.release_item(*fixture(build, minimum))
 
 
 def signed(build):
@@ -39,6 +44,54 @@ def signed(build):
 
 
 class AppcastTests(unittest.TestCase):
+    def test_release_signature_binds_to_exact_published_dmg(self):
+        signature = base64.b64encode(bytes(range(64))).decode()
+        release, info, repository = fixture(32)
+        asset = release["assets"][0]
+        asset["digest"] = "sha256:" + "ab" * 32
+        proof = {"length": asset["size"], "sha256": "ab" * 32, "signature": signature}
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            index, manifest, plist, signing = (base / name for name in ("feed.xml", "release.json", "Info.plist", "signature.json"))
+            index.write_text(empty)
+            plist.write_bytes(plistlib.dumps(info))
+            manifest.write_text(json.dumps(release))
+            signing.write_text(json.dumps(proof))
+            command = [sys.executable, str(scripts / "update-appcast.py"), "--repository", repository,
+                       "--appcast", str(index), "--release-json", str(manifest), "--info-plist", str(plist)]
+            signed_command = [*command, "--signature-file", str(signing)]
+
+            def invoke(args, succeeds):
+                run = subprocess.run(args, capture_output=True, text=True)
+                self.assertEqual(run.returncode == 0, succeeds, run.stderr)
+
+            invoke(command, True)
+            invoke([*signed_command, "--check"], False)
+            invoke(signed_command, True)
+            original = index.read_bytes()
+            item, = Appcast(original).items
+            enclosure, = elements(item, "enclosure")
+            self.assertEqual(enclosure.getAttribute("url"), asset["browser_download_url"])
+            self.assertEqual(enclosure.getAttribute("length"), str(asset["size"]))
+            self.assertEqual(enclosure.getAttribute("type"), "application/octet-stream")
+            self.assertEqual(enclosure.getAttributeNS(SPARKLE, "edSignature"), signature)
+            for args in ([*signed_command, "--check"], signed_command, command):
+                invoke(args, True)
+                self.assertEqual(index.read_bytes(), original)
+            for invalid in (None, {}, {**proof, "sha256": None}, {**proof, "length": True},
+                            {**proof, "sha256": "cd" * 32}, {**proof, "length": 101},
+                            {**proof, "signature": "not base64"}, {**proof, "signature": "YQ=="},
+                            {**proof, "signature": base64.b64encode(bytes(64)).decode()}):
+                with self.subTest(proof=invalid):
+                    signing.write_text(json.dumps(invalid))
+                    invoke(signed_command, False)
+                    self.assertEqual(index.read_bytes(), original)
+            signing.write_text(json.dumps(proof))
+            del asset["digest"]
+            manifest.write_text(json.dumps(release))
+            invoke(signed_command, False)
+            self.assertEqual(index.read_bytes(), original)
+
     def test_manual_link_and_repeat(self):
         feed = Appcast(empty)
         self.assertTrue(feed.put(manual(30)))
@@ -73,11 +126,11 @@ class AppcastTests(unittest.TestCase):
     def test_unpublished_or_mismatched_archive_rejected(self):
         for change in ({"draft": True}, {"tag_name": "v1.0-29"}, {"assets": []}, {"html_url": "https://other.test/"}):
             release, info, repository = fixture(30)
-            self.assertRaises(ValueError, generator.informational_item, {**release, **change}, info, repository)
+            self.assertRaises(ValueError, generator.release_item, {**release, **change}, info, repository)
         for change in ({"browser_download_url": "https://other.test/"}, {"state": "new"}, {"size": 0}):
             release, info, repository = fixture(30)
             release["assets"][0].update(change)
-            self.assertRaises(ValueError, generator.informational_item, release, info, repository)
+            self.assertRaises(ValueError, generator.release_item, release, info, repository)
 
 
 if __name__ == "__main__":

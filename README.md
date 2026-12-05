@@ -19,6 +19,8 @@
 | Windows 10 / 11，x64 | [下载 Windows 版 ZIP](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-31/InkLeaf-1.0-31-windows-x64.zip) | 先解压整个文件夹，再双击里面的 `InkLeaf.exe`。 |
 | Linux，Ubuntu 20.04 / 22.04 / 24.04（x86_64） | [下载 Linux 版 DEB](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.0-31/InkLeaf-1.0-31-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.0-31-linux-amd64.deb`，然后在应用菜单搜索「轻页」。 |
 
+Mac 后续更新可在「应用程序」里的轻页中完成。从「轻页 → 检查更新」进入更新窗口，点「安装更新」。下载完成后点「安装并重启应用」。新版会替换原位置的轻页。首次安装后，可以从访达推出名为「轻页 1.0」的安装盘。
+
 Windows 版每份文档使用独立窗口，运行时使用 .NET Framework 4.8 和 Microsoft Edge WebView2。如果应用提示缺少组件，可以从 Microsoft 安装。[Windows 使用说明](Windows/使用说明.txt) · [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) · [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)
 
 Linux 版使用系统的 GTK 3 和 WebKitGTK。当前安装包已在 Ubuntu 20.04、22.04 和 24.04 的 x86_64 桌面验证，安装时 apt 会一并处理桌面组件依赖。Ubuntu 20.04 可先运行 `sudo apt update`，从官方更新源取得对应版本的 WebKitGTK。

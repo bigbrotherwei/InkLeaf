@@ -10,19 +10,22 @@
 
 macOS 构建包含 Apple 芯片和 Intel 两套可执行代码。工作流挂载 DMG，复制并启动 App，确认能显示含相对路径图片的文档。Windows 构建在 Windows runner 上解压交付的 ZIP，以桌面 EXE 打开 Markdown，实际输入文字并用 Ctrl+S 保存，再退出重开。Linux 构建生成一份 DEB，在 Ubuntu 20.04、22.04 和 24.04 分别安装同一文件及其依赖，20.04 使用 Canonical 的 x86_64 虚拟机和 5.4 内核。三个环境都在虚拟显示器中启动桌面程序，验证流程图节点与连线、表格操作、代码复制、设置和保存重开。三个平台均通过后才进入发布任务。三份附件会先进入草稿，待 GitHub 返回的 SHA-256 与测试包逐一匹配，再公开此 Release。工作流不会覆盖已经公开的文件；上传意外中断时可在同次运行中重试失败的任务。
 
-Release 公开后，工作流会把 Mac 更新提示写入官网的 `appcast.xml`，请求 GitHub Pages 构建，并从线上重新读取验证。已安装 Sparkle 版本的用户可以在轻页中检查更新，打开链接下载该构建的 DMG，再拖入「应用程序」。这个流程只需要已发布的安装包。后续发布签名 ZIP 时，同一更新源也支持在应用内安装。
+### 发布 Mac 应用内更新
 
-若 Release 已公开而更新提示发布失败，在 GitHub Actions 中重试失败的 `appcast` 任务即可。它只更新 Pages 发布分支上的 `docs/appcast.xml`。并发修改会重新读取并合并。相同最低 macOS 版本保留最新手动下载提示，较早系统可用的提示和签名安装条目继续保留。
+首次安装和应用内更新使用同一份 DMG。Sparkle 用旧版轻页内置的公钥校验更新签名，随后下载的应用会替换原有副本。发行用公钥在 `Dependencies/sparkle-public-key.txt`。
 
-可用已发布构建的元数据在本地演练。请在该构建对应的提交中运行，下列命令只写临时文件。
+使用发布 Mac 的钥匙串账号 `InkLeaf` 时，在与待发布版本号一致的工作区执行以下命令。签名前，将下载文件的 SHA-256 与本次通过测试的构建产物核对。签名脚本会先用内置公钥验签，发布脚本会核对公开附件的大小和 SHA-256，再检查线上更新源。
 
 ```sh
-gh api repos/bigbrotherwei/InkLeaf/releases/tags/v1.0-31 > /tmp/inkleaf-release-31.json
-cp docs/appcast.xml /tmp/inkleaf-appcast.xml
-python3 Scripts/update-appcast.py --repository bigbrotherwei/InkLeaf --release-json /tmp/inkleaf-release-31.json --appcast /tmp/inkleaf-appcast.xml
-python3 Scripts/update-appcast.py --check --repository bigbrotherwei/InkLeaf --release-json /tmp/inkleaf-release-31.json --appcast /tmp/inkleaf-appcast.xml
-python3 Tests/appcast.py
+export GITHUB_REPOSITORY=bigbrotherwei/InkLeaf TAG=v1.0-31
+mkdir -p ".build/published/$TAG"
+gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.dmg' --dir ".build/published/$TAG"
+export SIGNATURE_FILE="$PWD/.build/published/$TAG/update-signature.json"
+python3 Scripts/sign-mac-update.py --dmg ".build/published/$TAG/InkLeaf-1.0-31.dmg" --output "$SIGNATURE_FILE"
+bash Scripts/publish-appcast.sh
 ```
+
+若发布者已在仓库配置对应的 Actions secret `INKLEAF_SPARKLE_PRIVATE_KEY`，发布工作流会在 macOS runner 上签署通过测试的 DMG。三端安装包公开后，`appcast` 任务使用公开签名发布更新源；部署失败可以重试该任务。采用本机钥匙串发布时，工作流先发布三端安装包，更新源在上述本地签名步骤完成后生效。
 
 ## 源码与官网
 
@@ -32,11 +35,11 @@ python3 Tests/appcast.py
 
 1. 在发行 Mac 安装包含私钥的 Developer ID Application 证书，使用 `security find-identity -v -p codesigning` 核对身份。
 2. 使用 `xcrun notarytool store-credentials` 为公证服务保存一个钥匙串配置，下面使用名称 `InkLeaf-notary`。
-3. 运行以下命令，为轻页创建专用的 Sparkle 更新签名密钥。私钥保存在本机钥匙串。后续版本沿用这把密钥。
+3. 沿用已发布版本的 Sparkle 密钥。用下面的命令读取公钥，并和 `Dependencies/sparkle-public-key.txt` 核对。
 
 ```zsh
 sdk_dir=$(./Dependencies/fetch-sparkle.sh)
-"$sdk_dir/bin/generate_keys" --account InkLeaf
+"$sdk_dir/bin/generate_keys" --account InkLeaf -p
 ```
 
 ## 制作 macOS 正式更新包
