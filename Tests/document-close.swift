@@ -14,7 +14,7 @@ private final class FullScreenTransition: NSObject {
 @main
 enum VerifyClose {
     @MainActor static func main() {
-        let app = NSApplication.shared
+        let app = InkLeafApplication.shared
         app.setActivationPolicy(.regular)
         app.activate(ignoringOtherApps: true)
         Task { @MainActor in
@@ -24,8 +24,8 @@ enum VerifyClose {
                 let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
                 defer { try? FileManager.default.removeItem(at: scratch) }
+                try checkFileDropTypes(in: scratch)
                 try await checkDocumentClose(resources: resources, scratch: scratch)
-                print("PASS · 多文档关闭、后台标签关闭、取消、放弃与保存修改")
             } catch {
                 print("FAIL · \(error.localizedDescription)")
                 exit(1)
@@ -36,6 +36,22 @@ enum VerifyClose {
         app.run()
         print("FAIL · 关闭测试提前退出")
         exit(1)
+    }
+
+    @MainActor static func checkFileDropTypes(in scratch: URL) throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let urls = ["甲 #1.MD", "乙.markdown", "丙.mdwn"].map { scratch.appendingPathComponent($0) }
+        board.writeObjects(urls as [NSURL])
+        guard MarkdownDocument.draggedFiles(from: board) == urls else { throw CheckError(message: "多个 Markdown 文件的拖入顺序或路径有误") }
+        for other in [scratch.appendingPathComponent("照片.png"), scratch.appendingPathComponent("目录.md", isDirectory: true)] {
+            board.clearContents()
+            board.writeObjects([urls[0] as NSURL, other as NSURL])
+            guard MarkdownDocument.draggedFiles(from: board) == nil else { throw CheckError(message: "不应接管图像或目录的拖放") }
+        }
+        board.clearContents()
+        board.setString("正文中的文字", forType: .string)
+        guard MarkdownDocument.draggedFiles(from: board) == nil else { throw CheckError(message: "接管了普通文字拖放") }
     }
 
     @MainActor static func checkDocumentClose(resources: URL, scratch: URL) async throws {
@@ -341,8 +357,9 @@ enum VerifyClose {
         try click(tabControl(firstEditor, name: firstName + ".md", id: "tabClose"))
         try await answer(firstEditor.window!, "\r", ["Save", "存储", "保存"])
         try await wait("保存后没有关闭文档") { !isOpen(first) }
-        guard try String(contentsOf: firstFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) == firstName + "已修改" else {
-            throw CheckError(message: "从关闭确认框保存时丢失了最后的修改")
+        let savedFirstText = try String(contentsOf: firstFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard savedFirstText == firstName + "已修改" else {
+            throw CheckError(message: "从关闭确认框保存的内容有误 " + savedFirstText.debugDescription)
         }
 
         let blank = MarkdownDocument()
@@ -397,9 +414,12 @@ enum VerifyClose {
         try click(tabControl(active, name: group[1].1.documentName, id: "tabClose"))
         try await wait("全屏中关闭后台标签失败") { !isOpen(group[1].0) }
         try checkFullScreenTabs(active, names: [blankEditor.documentName, group[0].1.documentName, active.documentName])
-        guard let red = fullHost.standardWindowButton(.closeButton), red.isEnabled else { throw CheckError(message: "没有可用的系统关闭按钮") }
-        red.performClick(nil)
-        try await wait("全屏中系统关闭按钮未关闭当前文档") { !isOpen(group[2].0) }
+        guard let red = fullHost.standardWindowButton(.closeButton), red.isEnabled,
+              red.target === NSApp, red.action == #selector(NSApplication.terminate(_:)) else {
+            throw CheckError(message: "全屏中的红色按钮应连接到应用退出")
+        }
+        fullHost.performClose(nil)
+        try await wait("全屏中关闭文档命令未关闭当前标签") { !isOpen(group[2].0) }
         try checkFullScreenTabs(blankEditor, names: [blankEditor.documentName, group[0].1.documentName])
         let blankChrome = try await blankEditor.web.evaluateJavaScript("""
         (() => { const visible = selector => !!document.querySelector(selector)?.getClientRects().length;
@@ -414,6 +434,33 @@ enum VerifyClose {
         try checkFullScreenTabs(blankEditor, names: [blankEditor.documentName])
         try await toggleFullScreen(enter: false)
         try checkStrip(blankEditor, expected: [blankEditor.documentName])
-        print("PASS · 全屏中关闭当前及后台标签、系统红色关闭按钮、退出全屏和未命名页大纲")
+        // Close confirmation must be delivered to the edited document even
+        // when the red light belongs to another window. Check cancellation
+        // before allowing the application to terminate for real.
+        let (dirty, dirtyEditor, dirtyURL) = try open("退出保存测试", join: false)
+        try await edit(dirtyEditor)
+        let (_, cleanEditor, _) = try open("另一个退出窗口", join: false)
+        guard let close = cleanEditor.window?.standardWindowButton(.closeButton) else {
+            throw CheckError(message: "未找到红色关闭按钮")
+        }
+        close.performClick(nil)
+        try await answer(dirtyEditor.window!, "\u{1b}", ["Cancel", "取消"])
+        guard isOpen(dirty), dirty.isDocumentEdited else { throw CheckError(message: "取消退出丢失了未保存文档") }
+        let retry = try open("再试一次", join: false)
+        let expected = "退出保存测试已修改"
+        let observer = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+            object: NSApp, queue: .main) { _ in
+            guard (try? String(contentsOf: dirtyURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)) == expected,
+                  NSDocumentController.shared.documents.isEmpty else {
+                print("FAIL · 退出时未保存最终编辑内容或仍残留打开的文档"); exit(1)
+            }
+            try? FileManager.default.removeItem(at: scratch)
+            print("PASS · Markdown 拖入识别、多文档和全屏标签关闭、红色按钮退出进程、取消与保存最后的修改")
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        retry.1.window?.standardWindowButton(.closeButton)?.performClick(nil)
+        try await answer(dirtyEditor.window!, "\r", ["Save", "存储", "保存"])
+        try await Task.sleep(nanoseconds: 6_000_000_000)
+        throw CheckError(message: "保存并关闭所有文档后，应用仍在运行")
     }
 }

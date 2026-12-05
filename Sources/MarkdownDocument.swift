@@ -53,6 +53,29 @@ final class MarkdownDocument: NSDocument {
         }
     }
 
+    // Only take Finder file drags. A selection inside the editor, a remote
+    // link, or a picture must still reach WebKit's original drop handler.
+    static func draggedFiles(from pasteboard: NSPasteboard) -> [URL]? {
+        guard let items = pasteboard.pasteboardItems, !items.isEmpty else { return nil }
+        let extensions: Set<String> = ["md", "markdown", "mdown", "mkd", "mkdn", "mdwn"]
+        var files: [URL] = []
+        for item in items {
+            guard let path = item.string(forType: .fileURL), let url = URL(string: path),
+                  url.isFileURL, !url.hasDirectoryPath, extensions.contains(url.pathExtension.lowercased()) else { return nil }
+            files.append(url)
+        }
+        return files
+    }
+
+    @MainActor
+    static func openDroppedFiles(_ files: [URL], in window: NSWindow?) -> Bool {
+        guard window?.attachedSheet == nil,
+              files.allSatisfy({ (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == false }) else { return false }
+        window?.makeKeyAndOrderFront(nil)
+        openFiles(files[...])
+        return true
+    }
+
     override func read(from data: Data, ofType typeName: String) throws {
         let formats: [(Data, String.Encoding)] = [
             (Data([0xff, 0xfe, 0x00, 0x00]), .utf32LittleEndian),

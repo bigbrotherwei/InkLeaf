@@ -26,8 +26,9 @@ final class WebResources: NSObject, WKURLSchemeHandler {
         let key = ObjectIdentifier(task)
         active.insert(key)
         let root = self.root
+        let documentDirectory = webView.url?.deletingLastPathComponent()
         io.async {
-            let result = Result { try Self.resource(for: url, root: root) }
+            let result = Result { try Self.resource(for: url, root: root, documentDirectory: documentDirectory) }
             DispatchQueue.main.async {
                 guard self.active.remove(key) != nil else { return }
                 switch result {
@@ -47,7 +48,7 @@ final class WebResources: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { active.remove(ObjectIdentifier(task)) }
 
-    private static func resource(for url: URL, root: URL) throws -> (Data, String) {
+    private static func resource(for url: URL, root: URL, documentDirectory: URL?) throws -> (Data, String) {
         let file: URL
         let mime: String
         if url.scheme == "inkui", url.host == "bundle" {
@@ -72,7 +73,12 @@ final class WebResources: NSObject, WKURLSchemeHandler {
                 file = root.appendingPathComponent("Web/index.html")
                 mime = "text/html; charset=utf-8"
             } else {
-                file = URL(fileURLWithPath: url.path)
+                file = URL(fileURLWithPath: url.path).standardizedFileURL.resolvingSymlinksInPath()
+                if URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "inkleaf-export-image" }) == true {
+                    guard let directory = documentDirectory, directory.path != "/" else { throw URLError(.noPermissionsToReadFile) }
+                    let base = URL(fileURLWithPath: directory.path).standardizedFileURL.resolvingSymlinksInPath()
+                    guard file.path.hasPrefix(base.path + "/") else { throw URLError(.noPermissionsToReadFile) }
+                }
                 guard let type = UTType(filenameExtension: file.pathExtension), type.conforms(to: .image),
                       let mediaType = type.preferredMIMEType else { throw URLError(.unsupportedURL) }
                 mime = mediaType

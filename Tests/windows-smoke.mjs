@@ -97,7 +97,7 @@ async function launchAndCheck(round, verify) {
       document.querySelector('.vditor-wysiwyg table td')?.textContent.includes('记录') &&
       [...document.querySelectorAll('.vditor-wysiwyg img')].some(img => img.alt === '相对图片' && img.naturalWidth > 0)
     `));
-    await verify(send, evaluate);
+    await verify(send, evaluate, app.pid, port, page.id);
     socket.close();
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       'if (-not (Get-Process -Id ' + app.pid + ').CloseMainWindow()) { exit 1 }']);
@@ -160,13 +160,96 @@ async function widenTableAtEdge(send, evaluate) {
   assert.deepEqual(await evaluate(metrics), stopped, 'Table continued resizing after releasing the mouse');
 }
 
+async function checkExports(send, pid) {
+  for (const [ext, name] of [['html', 'E'], ['pdf', 'P']]) {
+    const key = {key:name, code:'Key' + name, modifiers:10, windowsVirtualKeyCode:name.charCodeAt(0)};
+    await send('Input.dispatchKeyEvent', {type:'rawKeyDown', ...key});
+    await send('Input.dispatchKeyEvent', {type:'keyUp', ...key});
+    // Accept only the native Save dialog owned by the test process, even on a runner without foreground focus.
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+      Add-Type @'
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+public class SaveDialog {
+  delegate bool WindowVisitor(IntPtr w, IntPtr data);
+  [DllImport("user32")] static extern bool EnumThreadWindows(int thread, WindowVisitor callback, IntPtr data);
+  [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder name, int size);
+  [DllImport("user32")] static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32")] static extern IntPtr GetDlgItem(IntPtr w, int id);
+  [DllImport("user32")] static extern bool PostMessage(IntPtr w, int msg, IntPtr wp, IntPtr lp);
+  public static bool Accept(int pid) {
+    bool found = false;
+    foreach (ProcessThread t in Process.GetProcessById(pid).Threads) {
+      EnumThreadWindows(t.Id, delegate(IntPtr w, IntPtr data) {
+        var cls = new StringBuilder(128); GetClassName(w, cls, cls.Capacity);
+        if (!IsWindowVisible(w) || cls.ToString() != "#32770") return true;
+        IntPtr button = GetDlgItem(w, 1);
+        if (button == IntPtr.Zero) return true;
+        found = PostMessage(w, 0x111, (IntPtr)1, button);
+        return !found;
+      }, IntPtr.Zero);
+      if (found) break;
+    }
+    return found;
+  }
+}
+'@
+      for ($i=0; $i -lt 80; $i++) {
+        if ([SaveDialog]::Accept(${pid})) { exit 0 }
+        Start-Sleep -Milliseconds 125
+      }
+      throw 'The native export Save dialog did not open.'
+    `], {timeout:20000});
+    const file = await until('File was not exported as ' + ext, () => readFile(path.join(work, '工作记录.' + ext)), 50000);
+    if (ext === 'html') {
+      const html = file.toString();
+      for (const fragment of ['中文工作记录', marker.trim(), '<table', 'data:image/svg+xml', 'data:image/png']) assert(html.includes(fragment), fragment);
+      assert(!html.includes('contenteditable='));
+    } else {
+      assert(file.subarray(0, 5).toString() === '%PDF-');
+      assert([...file.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length >= 2, 'PDF should have multiple pages');
+    }
+  }
+}
+
+async function checkFileDrop(send, port, originalId) {
+  const names = ['Drop A.md', 'Drop B.markdown'];
+  const files = names.map(name => path.join(work, name));
+  await Promise.all(files.map((file, i) => writeFile(file, '# ' + names[i] + '\n')));
+  const data = {items:[], files, dragOperationsMask:1};
+  for (const type of ['dragEnter', 'dragOver', 'drop']) await send('Input.dispatchDragEvent', {type, x:510, y:260, data});
+  const pages = await until('Two dragged files did not open', async () => {
+    const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+    const fresh = list.filter(p => p.id !== originalId && p.type === 'page' && p.url.startsWith('https://document.inkleaf.invalid/'));
+    return fresh.length === 2 ? fresh : null;
+  });
+  const titles = [];
+  for (const page of pages) {
+    const ws = new WebSocket(page.webSocketDebuggerUrl);
+    await once(ws, 'open');
+    try {
+      const rpc = cdpConnection(ws);
+      titles.push(await until('Dragged Markdown heading did not render', async () =>
+        (await rpc('Runtime.evaluate', {expression:"document.querySelector('.vditor-wysiwyg h1')?.textContent", returnByValue:true})).result.value));
+      await rpc('Runtime.evaluate', {expression:"window.webkit.messageHandlers.leaf.postMessage({type:'close'})"});
+    } finally { ws.close(); }
+  }
+  assert.deepEqual(titles.sort(), names);
+  await until('Dragged document windows did not close', async () => {
+    const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+    return pages.every(closed => !list.some(p => p.id === closed.id));
+  });
+}
+
 try {
   await writeFile(documentPath, source);
   await writeFile(path.join(work, 'sample.png'), Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGPccuIOAwMDEwMYAAAcIgJc9antpQAAAABJRU5ErkJggg==', 'base64'));
   const diagramPosition = await readFile(new URL('./diagram-toolbar-position.js', import.meta.url), 'utf8');
   let originalSize, changedSize;
-  await launchAndCheck(1, async (send, evaluate) => {
+  await launchAndCheck(1, async (send, evaluate, pid) => {
     for (const label of ['编辑代码', '收起代码']) {
       await until('Diagram toolbar placement: ' + label, () => evaluate(diagramPosition + '(' + JSON.stringify(label) + ')'));
       await evaluate("document.querySelector('.diagram-edit-toggle').click()");
@@ -197,6 +280,7 @@ try {
     })()`);
     await send('Input.insertText', {text: marker});
     await until('Editor did not accept typed text', () => evaluate('window.ink.snapshot().includes(' + JSON.stringify(marker) + ')'));
+    await checkExports(send, pid);
     const key = {key: 's', code: 'KeyS', modifiers: 2, windowsVirtualKeyCode: 83};
     await send('Input.dispatchKeyEvent', {type:'rawKeyDown', ...key});
     await send('Input.dispatchKeyEvent', {type:'keyUp', ...key});
@@ -205,7 +289,7 @@ try {
     assert(saved.startsWith('\uFEFF') && saved.includes('\r\n') && !/(?<!\r)\n/.test(saved), 'Encoding/newlines changed');
     for (const part of ['中文工作记录', '已打开', 'sample.png', '测试目标段落' + marker]) assert(saved.includes(part), part);
   });
-  await launchAndCheck(2, async (send, evaluate) => {
+  await launchAndCheck(2, async (send, evaluate, pid, port, originalId) => {
     await evaluate("document.querySelector('#open-settings').click()");
     await until('Preferences did not survive relaunch', () => evaluate(
       "document.querySelector('#setting-font-size').value === " + JSON.stringify(changedSize)));
@@ -218,6 +302,7 @@ try {
     assert(await evaluate('window.ink.snapshot().includes(' + JSON.stringify(marker) + ')'));
     assert(await evaluate("document.querySelector('.vditor-wysiwyg table').scrollWidth > document.querySelector('.vditor-wysiwyg table').clientWidth + 20"), 'Wider table did not survive save and reopen');
     await scrollOnTableDivider(send, evaluate);
+    await checkFileDrop(send, port, originalId);
   });
   console.log('PASS: packaged Windows x64 EXE opened, rendered, edited, saved, closed and reopened the Markdown file');
 } finally {

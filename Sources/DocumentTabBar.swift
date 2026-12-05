@@ -75,7 +75,7 @@ private final class DocumentPages: NSView {
     }
 }
 
-final class DocumentHostWindow: NSWindow {
+final class DocumentHostWindow: NSWindow, NSDraggingDestination {
     let tabBar = DocumentTabBar()
     private let pages = DocumentPages()
     fileprivate weak var pendingFocus: NSView?
@@ -94,12 +94,12 @@ final class DocumentHostWindow: NSWindow {
     }
 
     func installEditorArea(resources: URL) {
-        // The system close action exits the full-screen Space before it asks
-        // the document to close. Route the native button to the tab owner first.
+        // Keep the red traffic light distinct from the per-document ⌘W action.
         if let closeButton = standardWindowButton(.closeButton) {
-            closeButton.target = self
-            closeButton.action = #selector(performClose(_:))
+            closeButton.target = NSApp
+            closeButton.action = #selector(NSApplication.terminate(_:))
         }
+        registerForDraggedTypes([.fileURL])
         let surface = NSView()
         contentView = surface
         tabBar.setBrandIcon(from: resources)
@@ -167,6 +167,15 @@ final class DocumentHostWindow: NSWindow {
     override func performClose(_ sender: Any?) {
         guard let editor = windowController as? EditorWindow else { super.performClose(sender); return }
         editor.closeTab(sender)
+    }
+
+    func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        MarkdownDocument.draggedFiles(from: sender.draggingPasteboard) == nil ? [] : .copy
+    }
+
+    func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let files = MarkdownDocument.draggedFiles(from: sender.draggingPasteboard) else { return false }
+        return MarkdownDocument.openDroppedFiles(files, in: self)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -251,6 +260,7 @@ private final class DocumentTab: NSView {
         closeButton.target = editor
         closeButton.action = #selector(EditorWindow.closeTab(_:))
         icon.identifier = .init("tabIcon")
+        icon.unregisterDraggedTypes()
         icon.image = symbol("doc.text", size: 13)
         icon.imageScaling = .scaleProportionallyDown
         addSubview(icon); addSubview(pick); addSubview(closeButton)
@@ -362,6 +372,7 @@ final class DocumentTabBar: NSView {
         super.init(frame:.zero)
         identifier = .init("documentTabBar")
         brandIcon.identifier = .init("brandIcon")
+        brandIcon.unregisterDraggedTypes()
         brandIcon.imageScaling = .scaleProportionallyUpOrDown
         brandIcon.setAccessibilityElement(false)
         brandName.identifier = .init("brandName")

@@ -2,6 +2,7 @@
 import base64
 import codecs
 import json
+import re
 import subprocess
 import sys
 import time
@@ -79,6 +80,69 @@ def focus_document(window):
     wid = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name", "Smoke 文档.md"], text=True).splitlines()[-1]
     press("windowfocus", "--sync", wid)
     return wid
+
+
+def check_file_drop(window):
+    files = [scratch / "Drop A.md", scratch / "Drop B.markdown"]
+    for path in files:
+        path.write_text("# " + path.stem)
+    source = Gtk.Window(type=Gtk.WindowType.POPUP)
+    source.set_default_size(90, 50)
+    source.move(0, 0)
+    button = Gtk.Button(label="Drag files")
+    source.add(button)
+    button.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
+    button.connect("drag-data-get", lambda widget, context, data, info, time: data.set_uris([p.as_uri() for p in files]))
+    target = focus_document(window)
+    source.show_all()
+    source.get_display().sync()
+    press("mousemove", "35", "22", "mousedown", "1")
+    try:
+        for x, y in [(55, 24), (80, 26), (150, 90), (350, 240), (380, 242)]:
+            coords = ["--window", target, str(x), str(y)] if x >= 150 else [str(x), str(y)]
+            press("mousemove", *coords)
+            # GTK needs a main-loop turn for the Xdnd position and selection exchange.
+            deadline = time.monotonic() + 0.10
+            wait_for(lambda: time.monotonic() >= deadline, "GTK drag motion")
+        wait_for(lambda: window.drag_files[1] == files, "native file-manager drag data", timeout=5)
+        press("mousemove", "--window", target, "410", "242")
+        deadline = time.monotonic() + 0.10
+        wait_for(lambda: time.monotonic() >= deadline, "final drag position")
+    finally:
+        press("mouseup", "1")
+    try:
+        wait_for(lambda: set(files) <= {w.document.path for w in app.get_windows() if w.ready}, "open both dropped documents")
+    finally:
+        source.destroy()
+    for opened in app.get_windows():
+        if opened.document.path in files:
+            opened.close()
+    wait_for(lambda: app.get_windows() == [window], "close dropped documents")
+    print("PASS dragging two Markdown files opens two documents", flush=True)
+
+
+def check_export(window):
+    original_choose, original_alert = window.choose, window.alert
+    errors = []
+    window.alert = lambda message, *args: errors.append(message)
+    try:
+        for format in ("html", "pdf"):
+            output = scratch / ("Articles." + format)
+            window.choose = lambda action, title, name: output
+            window.export_document(format)
+            wait_for(lambda: errors or output.is_file(), format.upper() + " export", timeout=80)
+            assert not errors, errors
+            if format == "html":
+                html = output.read_text()
+                assert all(part in html for part in (marker, "<table", "data:image/svg+xml", "data:image/png")), html[:1000]
+                assert "void review()" in re.sub("<[^>]+>", "", html)
+                assert "contenteditable=" not in html
+            else:
+                pdf = output.read_bytes()
+                assert pdf.startswith(b"%PDF-") and len(re.findall(rb"/Type\s*/Page\b", pdf)) >= 2
+    finally:
+        window.choose, window.alert = original_choose, original_alert
+    print("PASS exported standalone HTML and paginated PDF", flush=True)
 
 
 def check_wheel_over_table_divider(window):
@@ -166,7 +230,7 @@ image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC
 code = "void review() {\n  return;\n}"
 original = ("# 已安装的轻页\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
             "~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n![Pixel](pixel.png)\n\n"
-            f"~~~cpp\n{code}\n~~~\n\n" + "\n\n".join(f"Observation {number}." for number in range(12))
+            f"~~~cpp\n{code}\n~~~\n\n" + "\n\n".join(f"Observation {number}." for number in range(40))
             + "\n\nLast paragraph.\n").replace("\n", "\r\n")
 document.write_bytes(codecs.BOM_UTF8 + original.encode())
 app = InkLeaf()
@@ -223,6 +287,8 @@ assert evaluate(window, """(() => {
 press("key", "End", "space")
 press("type", "--delay", "8", marker)
 wait_for(lambda: marker in window.current, "native keyboard editing")
+check_export(window)
+focus_document(window)
 press("key", "ctrl+s")
 wait_for(lambda: marker.encode() in document.read_bytes(), "Ctrl+S wrote the file")
 saved = document.read_bytes()
@@ -236,6 +302,7 @@ assert evaluate(reopened, f"document.querySelector('.vditor-wysiwyg').innerText.
 wait_for(lambda: evaluate(reopened, "document.documentElement.style.getPropertyValue('--document-size') === '18px'"), "preferences after reopen")
 check_wheel_over_table_divider(reopened)
 check_table_edge_resize(reopened)
+check_file_drop(reopened)
 assert document.read_bytes() == saved
 reopened.close()
 wait_for(lambda: not app.get_windows(), "close reopened document")

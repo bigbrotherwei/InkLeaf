@@ -27,6 +27,26 @@ private final class CodeClipboard: NSObject, WKScriptMessageHandlerWithReply {
 }
 
 private final class EditorWebView: WKWebView {
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if MarkdownDocument.draggedFiles(from: sender.draggingPasteboard) != nil { return .copy }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if MarkdownDocument.draggedFiles(from: sender.draggingPasteboard) != nil { return .copy }
+        return super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if MarkdownDocument.draggedFiles(from: sender.draggingPasteboard) != nil { return true }
+        return super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let files = MarkdownDocument.draggedFiles(from: sender.draggingPasteboard) else { return super.performDragOperation(sender) }
+        return MarkdownDocument.openDroppedFiles(files, in: window)
+    }
+
     // The Edit menu sends selectAll: directly to the first responder without
     // a DOM keydown. Keep selection and subsequent typing in the same IPC queue.
     override func selectAll(_ sender: Any?) {
@@ -97,6 +117,7 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         config.userContentController.add(relay, name: "leaf")
         config.userContentController.addScriptMessageHandler(CodeClipboard(codePasteboard), contentWorld: .page, name: "copyCode")
         web = EditorWebView(frame: .zero, configuration: config)
+        web.registerForDraggedTypes(web.registeredDraggedTypes + [.fileURL])
         let window = DocumentHostWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 780),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init(window: window)
@@ -420,6 +441,41 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
                                 in: nil, in: .page, completionHandler: nil)
     }
 
+    @objc func exportHTML(_ sender: Any?) { chooseExport(pdf: false) }
+    @objc func exportPDF(_ sender: Any?) { chooseExport(pdf: true) }
+
+    private func chooseExport(pdf: Bool) {
+        guard let window, hydrated else { return }
+        let panel = NSSavePanel()
+        let type = pdf ? "PDF" : "HTML"
+        panel.title = "导出 " + type
+        panel.prompt = "导出"
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [pdf ? .pdf : .html]
+        panel.directoryURL = model?.fileURL?.deletingLastPathComponent()
+        panel.nameFieldStringValue = (documentName as NSString).deletingPathExtension + "." + type.lowercased()
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let destination = panel.url, let self else { return }
+            Task { @MainActor in
+                do { try await self.writeExport(to: destination, pdf: pdf) }
+                catch { NSApp.presentError(error) }
+            }
+        }
+    }
+
+    func writeExport(to destination: URL, pdf: Bool) async throws {
+        guard hydrated, let window else { throw LeafError.editorUnavailable }
+        if let source = model?.fileURL, source.standardizedFileURL.resolvingSymlinksInPath() == destination.standardizedFileURL.resolvingSymlinksInPath() {
+            throw NSError(domain: "InkLeaf.Export", code: 1, userInfo: [NSLocalizedDescriptionKey: "请选择其他文件名，以保留 Markdown 原稿。"])
+        }
+        let title = (documentName as NSString).deletingPathExtension
+        let result = try await web.callAsyncJavaScript("return await window.ink.exportHTML(title)",
+            arguments: ["title": title], in: nil, contentWorld: .page)
+        guard let html = result as? String else { throw LeafError.editorUnavailable }
+        let data = pdf ? try await PDFExportPage().render(html, for: window) : Data(html.utf8)
+        try data.write(to: destination, options: .atomic)
+    }
+
     private func chooseImage() {
         guard let window else { return }
         let panel = NSOpenPanel()
@@ -464,5 +520,67 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
             if action.navigationType == .linkActivated { follow(url) }
             decisionHandler(.cancel)
         }
+    }
+}
+
+// Use WebKit's printing layout for real pages, selectable text, and working links.
+@MainActor private final class PDFExportPage: NSObject, WKNavigationDelegate {
+    private let web: WKWebView
+    private var loading: CheckedContinuation<Void, Error>?
+
+    private var printing: CheckedContinuation<Bool, Never>?
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        web = WKWebView(frame: CGRect(x: 0, y: 0, width: 680, height: 960), configuration: config)
+        super.init()
+        web.navigationDelegate = self
+    }
+
+    func render(_ html: String, for window: NSWindow) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            loading = continuation
+            web.loadHTMLString(html, baseURL: nil)
+        }
+        _ = try await web.callAsyncJavaScript("await document.fonts.ready; return true", arguments: [:], in: nil, contentWorld: .page)
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: target) }
+        let info = NSPrintInfo(dictionary: [.jobSavingURL: target, .headerAndFooter: false])
+        info.paperSize = NSSize(width: 595.28, height: 841.89)
+        info.leftMargin = 42; info.rightMargin = 42; info.topMargin = 42; info.bottomMargin = 42
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.jobDisposition = .save
+        let print = web.printOperation(with: info)
+        print.showsPrintPanel = false
+        print.showsProgressPanel = false
+        // WebKit computes page bounds on its worker while the AppKit run loop handles IPC.
+        print.canSpawnSeparateThread = true
+        let saved = await withCheckedContinuation { continuation in
+            printing = continuation
+            print.runModal(for: window, delegate: self, didRun: #selector(didPrint(_:success:context:)), contextInfo: nil)
+        }
+        guard saved else {
+            throw NSError(domain: "InkLeaf.Export", code: 2, userInfo: [NSLocalizedDescriptionKey: "PDF 排版失败，请重新导出。"])
+        }
+        return try Data(contentsOf: target)
+    }
+
+    @objc private func didPrint(_ operation: NSPrintOperation, success: Bool, context: UnsafeMutableRawPointer?) {
+        let pending = printing
+        printing = nil
+        pending?.resume(returning: success)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(.success(())) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(.failure(error)) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(.failure(error)) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(.failure(LeafError.editorUnavailable)) }
+    private func finish(_ result: Result<Void, Error>) {
+        let pending = loading
+        loading = nil
+        pending?.resume(with: result)
     }
 }

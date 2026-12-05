@@ -26,7 +26,7 @@ swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
     Tests/reading-position.swift -o .build/verify
 run_suite .build/verify
 swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
-    "${sources[@]}" Tests/document-close.swift -o .build/verify-close
+    "${sources[@]}" Sources/AppUpdater.swift Tests/document-close.swift -o .build/verify-close
 run_suite .build/verify-close
 swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
     Tests/finder-open.swift -o .build/verify-finder-open
@@ -34,3 +34,6 @@ run_suite .build/verify-finder-open
 swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
     "${sources[@]}" Tests/settings-window.swift -o .build/verify-settings
 run_suite .build/verify-settings
+swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
+    "${sources[@]}" Tests/export-document.swift -o .build/verify-export
+run_suite .build/verify-export

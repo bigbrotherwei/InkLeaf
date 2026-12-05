@@ -2,7 +2,8 @@
 
 1. 将整个 ZIP 解压到自己的文件夹。
 2. 双击 InkLeaf.exe 启动。保留同目录中的 DLL 和 assets 文件夹。
-3. 按 Ctrl+O 打开 Markdown，按 Ctrl+S 保存。按 Ctrl+N 创建新文档。每个文档在独立窗口中打开。
+3. 按 Ctrl+O 或把一份或多份 Markdown 文件拖入轻页来打开。每个文档使用独立窗口，按 Ctrl+N 新建，按 Ctrl+S 保存。
+4. 需要分享时，在「文件」菜单中选择导出 HTML 或 PDF，指定要保存的位置。
 
 本程序使用 Windows 10/11 x64、.NET Framework 4.8 及 Microsoft Edge WebView2 运行时。
 若提示缺少 WebView2，请从微软官网下载 Evergreen Runtime，安装后重开轻页：

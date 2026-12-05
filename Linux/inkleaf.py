@@ -2,6 +2,8 @@
 import base64
 import json
 import sys
+import tempfile
+import uuid
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -28,6 +30,7 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp", ".svg": "image/svg+xml"}
 ASSET_TYPES = {**IMAGE_TYPES, ".css": "text/css", ".js": "text/javascript", ".woff": "font/woff",
                ".woff2": "font/woff2", ".ttf": "font/ttf"}
+MARKDOWN_TYPES = {".md", ".markdown", ".mdown", ".mkd", ".mkdn", ".mdwn"}
 
 
 def child_file(directory, name):
@@ -87,6 +90,8 @@ class EditorWindow(Gtk.ApplicationWindow):
         self.current = document.saved
         self.ready = False
         self.pending = None
+        self.export_request = None
+        self.drag_files = (None, [])
         self.zoom = 100
         self.set_default_size(1120, 780)
         self.set_icon_name("inkleaf")
@@ -103,6 +108,8 @@ class EditorWindow(Gtk.ApplicationWindow):
                                     ("打开…", "<Primary>o", self.open_file),
                                     ("保存", "<Primary>s", lambda: self.flush("save")),
                                     ("另存为…", "<Primary><Shift>s", lambda: self.flush("saveAs")),
+                                    ("导出为 HTML…", "<Primary><Shift>e", lambda: self.export_document("html")),
+                                    ("导出为 PDF…", "<Primary><Shift>p", lambda: self.export_document("pdf")),
                                     ("关闭", "<Primary>w", self.close)):
             item = Gtk.MenuItem.new_with_label(title)
             key, mods = Gtk.accelerator_parse(keys)
@@ -131,6 +138,9 @@ class EditorWindow(Gtk.ApplicationWindow):
         self.web = WebKit2.WebView(web_context=app.context, user_content_manager=manager)
         self.web.connect("decide-policy", self.policy)
         self.web.connect("web-process-terminated", self.web_terminated)
+        self.web.connect("drag-data-received", self.read_drag_files)
+        self.web.connect("drag-motion", self.drag_motion)
+        self.web.connect("drag-drop", self.drop_files)
         layout.pack_end(self.web, True, True, 0)
         self.connect("delete-event", self.closing)
         self.refresh()
@@ -173,7 +183,48 @@ class EditorWindow(Gtk.ApplicationWindow):
     def web_terminated(self, web, reason):
         self.ready = False
         self.pending = None
+        if self.export_request and self.export_request[3] is not None:
+            GLib.source_remove(self.export_request[3])
+            self.export_request = None
         self.alert("编辑器已停止，可重新打开文档。")
+
+    def read_drag_files(self, web, context, x, y, selection, info, timestamp):
+        if selection.get_target().name() != "text/uri-list" or Gtk.drag_get_source_widget(context) == web:
+            return
+        paths = []
+        for uri in selection.get_uris() or ():
+            path = Gio.File.new_for_uri(uri).get_path()
+            if not path or Path(path).suffix.lower() not in MARKDOWN_TYPES or not Path(path).is_file():
+                paths = []
+                break
+            paths.append(Path(path))
+        self.drag_files = context, paths
+        if paths:
+            # WebKit preloads the URI list on drag enter. Claim documents here before its
+            # asynchronous drag-status reply can change the cursor back to "unavailable".
+            web.stop_emission_by_name("drag-data-received")
+            Gdk.drag_status(context, Gdk.DragAction.COPY, timestamp)
+
+    def drag_motion(self, web, context, x, y, timestamp):
+        active, paths = self.drag_files
+        if context != active or not paths:
+            return False
+        Gdk.drag_status(context, Gdk.DragAction.COPY, timestamp)
+        return True
+
+    def drop_files(self, web, context, x, y, timestamp):
+        active, paths = self.drag_files
+        if context != active or not paths:
+            return False
+        self.drag_files = (None, [])
+        Gtk.drag_finish(context, True, False, timestamp)
+        app = self.get_application()
+        def open_files():
+            for path in dict.fromkeys(paths):
+                app.open_document(path).present()
+            return False
+        GLib.idle_add(open_files)
+        return True
 
     def alert(self, message, choices=(("确定", Gtk.ResponseType.OK),)):
         dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.INFO, text=message)
@@ -207,6 +258,93 @@ class EditorWindow(Gtk.ApplicationWindow):
         path = self.choose(Gtk.FileChooserAction.OPEN, "打开 Markdown 文档")
         if path:
             self.get_application().open_document(path)
+
+    def export_document(self, format):
+        if not self.ready or self.export_request:
+            return
+        title = self.document.path.stem if self.document.path else "未命名"
+        path = self.choose(Gtk.FileChooserAction.SAVE, "导出为 " + format.upper(), title + "." + format)
+        if not path:
+            return
+        if not path.suffix:
+            path = path.with_suffix("." + format)
+            if path.exists() and self.alert("覆盖已有的导出文件？", (("取消", Gtk.ResponseType.CANCEL),
+                                             ("覆盖", Gtk.ResponseType.YES))) != Gtk.ResponseType.YES:
+                return
+        if path.suffix.lower() != "." + format or path == self.document.path:
+            self.alert("请选择独立的 ." + format + " 文件。")
+            return
+        token = uuid.uuid4().hex
+        def timeout():
+            if self.export_request and self.export_request[0] == token:
+                self.export_request = None
+                self.alert("导出文档超时，请重试。")
+            return False
+        timer = GLib.timeout_add_seconds(60, timeout)
+        self.export_request = (token, format, path, timer)
+        self.script(f"""window.ink.exportHTML({json.dumps(title)}).then(
+           value => window.webkit.messageHandlers.leaf.postMessage({{type:'exported', id:'{token}', value}}),
+           error => window.webkit.messageHandlers.leaf.postMessage({{type:'exportError', id:'{token}', message:String(error)}}))""")
+
+    def print_pdf(self, html, destination):
+        temporary = tempfile.TemporaryDirectory(dir=str(destination.parent), prefix=".inkleaf-export-")
+        output = Path(temporary.name) / "document.pdf"
+        frame = Gtk.OffscreenWindow()
+        frame.set_default_size(800, 1060)
+        page = WebKit2.WebView.new()
+        page.get_settings().set_enable_javascript(False)
+        frame.add(page)
+        frame.show_all()
+        job = {"finished": False, "error": None}
+        connections = []
+
+        def finish(error=None):
+            if job["finished"]:
+                return False
+            job["finished"] = True
+            if job.get("timer"):
+                GLib.source_remove(job["timer"])
+            try:
+                if error:
+                    raise OSError(error)
+                with output.open("rb") as stream:
+                    if stream.read(5) != b"%PDF-":
+                        raise OSError("未生成有效的 PDF 文件。")
+                output.replace(destination)
+            except OSError as problem:
+                self.alert("无法导出 PDF。" + str(problem))
+            finally:
+                for obj, connection in connections:
+                    obj.disconnect(connection)
+                connections.clear()
+                frame.destroy()
+                temporary.cleanup()
+                self.export_request = None
+            return False
+
+        def loaded(view, state):
+            if state != WebKit2.LoadEvent.FINISHED or job["finished"] or "operation" in job:
+                return
+            operation = WebKit2.PrintOperation.new(page)
+            job["operation"] = operation
+            settings = Gtk.PrintSettings.new()
+            settings.set_printer("Print to File")
+            settings.set(Gtk.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf")
+            settings.set(Gtk.PRINT_SETTINGS_OUTPUT_URI, output.as_uri())
+            operation.set_print_settings(settings)
+            operation.set_page_setup(Gtk.PageSetup.new())
+            connections.append((operation, operation.connect("failed", lambda _, error: job.update(error=error.message))))
+            connections.append((operation, operation.connect("finished", lambda _: finish(job["error"]))))
+            operation.print_()
+
+        def failed(view, stage, uri, error):
+            finish(error.message)
+            return True
+        connections.append((page, page.connect("load-changed", loaded)))
+        connections.append((page, page.connect("load-failed", failed)))
+        connections.append((page, page.connect("web-process-terminated", lambda *_: finish("PDF 排版进程已退出。"))))
+        job["timer"] = GLib.timeout_add_seconds(120, lambda: finish("PDF 排版超时。"))
+        page.load_html(html, None)
 
     def insert_image(self):
         path = self.choose(Gtk.FileChooserAction.OPEN, "插入图片", images=True)
@@ -249,6 +387,23 @@ class EditorWindow(Gtk.ApplicationWindow):
             self.refresh()
         elif kind == "save":
             self.flush("save")
+        elif kind in ("exported", "exportError") and self.export_request:
+            token, format, path, timer = self.export_request
+            if message.get("id") != token or timer is None:
+                return
+            GLib.source_remove(timer)
+            self.export_request = None
+            try:
+                if kind == "exportError" or not isinstance(message.get("value"), str):
+                    raise ValueError(str(message.get("message", "")))
+                if format == "pdf":
+                    self.export_request = (token, format, path, None)
+                    self.print_pdf(message["value"], path)
+                else:
+                    write_atomically(path, message["value"].encode("utf-8"))
+            except (GLib.Error, OSError, ValueError) as error:
+                self.export_request = None
+                self.alert("无法导出文档。" + str(error))
         elif kind == "flushed" and self.pending:
             operation, self.pending = self.pending, None
             self.current = message["value"]
@@ -320,6 +475,8 @@ class EditorWindow(Gtk.ApplicationWindow):
                 self.alert("保存失败。" + str(error))
 
     def closing(self, *_):
+        if self.export_request:
+            return True
         if self.ready:
             self.flush("close")
             return True

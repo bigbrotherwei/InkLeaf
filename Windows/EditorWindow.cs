@@ -23,6 +23,8 @@ namespace InkLeaf.Windows {
         private bool booted, ready, closing, mayClose, failed, wasReady;
         private string current, flushId;
         private TaskCompletionSource<string> pendingFlush;
+        private TaskCompletionSource<string> pendingExport;
+        private string exportId;
         private readonly string markdownFilter = "Markdown 文档|*.md;*.markdown;*.mdown;*.mkd;*.mkdn;*.mdwn|所有文件|*.*";
         internal EditorWindow(string path, string draft, Action<string,string> openDocument) {
             open = openDocument;
@@ -40,6 +42,10 @@ namespace InkLeaf.Windows {
             Add(docs,"打开…","Ctrl+O",OpenDialog);
             Add(docs,"保存","Ctrl+S",() => Run(() => SaveDocumentAsync(false)));
             Add(docs,"另存为…","Ctrl+Shift+S",() => Run(() => SaveDocumentAsync(true)));
+            docs.DropDownItems.Add(new ToolStripSeparator());
+            Add(docs,"导出为 &HTML…","Ctrl+Shift+E",() => Run(() => ExportDocumentAsync(false)));
+            Add(docs,"导出为 &PDF…","Ctrl+Shift+P",() => Run(() => ExportDocumentAsync(true)));
+            docs.DropDownItems.Add(new ToolStripSeparator());
             Add(docs,"关闭","Ctrl+W",Close);
             var edit = new ToolStripMenuItem("编辑(&E)");
             Add(edit,"撤销","Ctrl+Z",() => Run(() => Script("window.ink.history('undo')")));
@@ -96,12 +102,19 @@ namespace InkLeaf.Windows {
                         e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) {
                         failed=true; ready=false;
                         pendingFlush?.TrySetException(new IOException("编辑器进程意外退出。"));
+                        pendingExport?.TrySetException(new IOException("编辑器进程意外退出。"));
                         MessageBox.Show(this,"编辑器意外退出。可以使用「文件 → 另存为」保存已接收的文字。","轻页");
                     }
                 };
                 core.WebMessageReceived += (_, e) => {
                     if (e.Source != DocumentResources.Page || IsDisposed) return;
                     var message = e.WebMessageAsJson;
+                    if (message == "\"openDropped\"") {
+                        var files = (e.AdditionalObjects ?? Array.Empty<object>()).OfType<CoreWebView2File>().Select(f => f.Path)
+                            .Where(p => File.Exists(p) && IsMarkdown(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                        BeginInvoke((Action)(() => { foreach (var path in files) open(path,null); }));
+                        return;
+                    }
                     BeginInvoke((Action)(() => Run(() => Receive(message))));
                 };
                 core.Navigate(DocumentResources.Page);
@@ -133,6 +146,12 @@ namespace InkLeaf.Windows {
                 case "flushError":
                     if (get("id")==flushId) pendingFlush?.TrySetException(new IOException(get("message")??"编辑器暂时无法保存。"));
                     break;
+                case "exported":
+                    if (get("id")==exportId && get("value")!=null) pendingExport?.TrySetResult(get("value"));
+                    break;
+                case "exportError":
+                    if (get("id")==exportId) pendingExport?.TrySetException(new IOException(get("message")??"无法导出文档。"));
+                    break;
                 case "edit":
                     if (ready && get("value")!=null) {
                         bool before=current!=file.Saved;
@@ -159,12 +178,13 @@ namespace InkLeaf.Windows {
                 case "close": Close(); break;
                 case "save": await SaveDocumentAsync(false); break;
                 case "saveAs": await SaveDocumentAsync(true); break;
+                case "exportHTML": case "exportPDF": await ExportDocumentAsync(Equals(kind,"exportPDF")); break;
                 case "image": if (ready) await PickImage(); break;
                 case "link":
                     if (Uri.TryCreate(get("url"),UriKind.Absolute,out var uri)) {
                         if (uri.Host == DocumentResources.Host) {
                             var local=resources.LocalPath(uri);
-                            if (local!=null && new[]{".md",".markdown",".mdown",".mkd",".mkdn",".mdwn"}.Contains(Path.GetExtension(local).ToLowerInvariant())) open(local,null);
+                            if (local!=null && IsMarkdown(local)) open(local,null);
                         } else External(uri);
                     }
                     break;
@@ -246,10 +266,68 @@ namespace InkLeaf.Windows {
                 return true;
             } finally { saves.Release(); }
         }
+        private static bool IsMarkdown(string path) =>
+            new[]{".md",".markdown",".mdown",".mkd",".mkdn",".mdwn"}.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase);
+
+        private async Task ExportDocumentAsync(bool pdf) {
+            if (!ready || failed || pendingExport!=null) return;
+            string ext=pdf ? "pdf" : "html", title=Path.GetFileNameWithoutExtension(file.PathName) ?? "未命名";
+            using (var dialog=new SaveFileDialog { Filter=ext.ToUpperInvariant()+" 文件|*."+ext, DefaultExt=ext, FileName=title+"."+ext,
+                    InitialDirectory=file.PathName==null ? "" : Path.GetDirectoryName(file.PathName), OverwritePrompt=true }) {
+                if (dialog.ShowDialog(this)!=DialogResult.OK) return;
+                var destination=dialog.FileName;
+                if (!String.Equals(Path.GetExtension(destination),"."+ext,StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(destination,file.PathName,StringComparison.OrdinalIgnoreCase)) throw new IOException("请选择独立的 ."+ext+" 文件。");
+                var reply=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                pendingExport=reply; exportId=Guid.NewGuid().ToString("N");
+                string temp=Path.Combine(Path.GetDirectoryName(destination),".inkleaf-"+Guid.NewGuid().ToString("N")+"."+ext);
+                try {
+                    view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { type="export",id=exportId,title }));
+                    if (await Task.WhenAny(reply.Task,Task.Delay(60000))!=reply.Task) throw new IOException("导出文档超时。");
+                    string html=await reply.Task;
+                    if (pdf) await PrintDocumentAsync(html,temp);
+                    else File.WriteAllText(temp,html,new System.Text.UTF8Encoding(false));
+                    if (File.Exists(destination)) File.Replace(temp,destination,null);
+                    else File.Move(temp,destination);
+                } finally {
+                    pendingExport=null; exportId=null;
+                    if (File.Exists(temp)) File.Delete(temp);
+                }
+            }
+        }
+
+        private async Task PrintDocumentAsync(string html, string output) {
+            const string page="https://export.inkleaf.invalid/document";
+            using (var print=new WebView2 { Size=new Size(800,1060), TabStop=false, Location=new Point(-2000,0) }) {
+                Controls.Add(print);
+                await print.EnsureCoreWebView2Async(view.CoreWebView2.Environment);
+                var core=print.CoreWebView2;
+                core.Settings.IsScriptEnabled=false;
+                core.Settings.AreHostObjectsAllowed=false;
+                core.Settings.IsWebMessageEnabled=false;
+                ulong? navigation=null;
+                core.NavigationStarting+=(_,e)=> { if (e.Uri==page) navigation=e.NavigationId; else e.Cancel=true; };
+                core.FrameNavigationStarting+=(_,e)=>e.Cancel=true;
+                core.NewWindowRequested+=(_,e)=>e.Handled=true;
+                core.AddWebResourceRequestedFilter(page,CoreWebView2WebResourceContext.Document);
+                core.WebResourceRequested+=(_,e)=>e.Response=core.Environment.CreateWebResourceResponse(
+                    new MemoryStream(System.Text.Encoding.UTF8.GetBytes(html)),200,"OK","Content-Type: text/html; charset=utf-8");
+                var loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                core.NavigationCompleted+=(_,e)=> { if (e.NavigationId==navigation) loaded.TrySetResult(e.IsSuccess); };
+                core.Navigate(page);
+                if (await Task.WhenAny(loaded.Task,Task.Delay(45000))!=loaded.Task || !await loaded.Task) throw new IOException("PDF 排版未完成。");
+                // CDP waits for the print document's actual fonts rather than the editor's fonts.
+                await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate","{\"expression\":\"document.fonts.ready.then(() => true)\",\"awaitPromise\":true,\"returnByValue\":true}");
+                var settings=core.Environment.CreatePrintSettings();
+                settings.ShouldPrintBackgrounds=true; settings.ShouldPrintHeaderAndFooter=false;
+                var printing=core.PrintToPdfAsync(output,settings);
+                if (await Task.WhenAny(printing,Task.Delay(120000))!=printing || !await printing) throw new IOException("无法生成 PDF 文件。");
+            }
+        }
         private async void OnClosing(object sender, FormClosingEventArgs e) {
             if (mayClose || (!wasReady && (!booted || failed))) return;
             e.Cancel=true;
-            if (closing) return;
+            if (closing || pendingExport!=null) return;
             closing=true;
             try {
                 await saves.WaitAsync();

@@ -223,7 +223,7 @@ const editor = new Vditor("editor", {
 });
 
 window.ink = {
-  ready: false, snapshot, flush, insertImage, showSavedNotice,
+  ready: false, snapshot, flush, exportHTML: createExportHTML, insertImage, showSavedNotice,
   setDocumentInfo(name, saved, zoomPercent) {
     get("document-name").textContent = name;
     get("document-name").title = name;
