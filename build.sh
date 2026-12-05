@@ -44,7 +44,7 @@ with open(path, "wb") as stream:
     plistlib.dump(info, stream, sort_keys=False)
 PY
     sparkle=$(./Dependencies/fetch-sparkle.sh)
-    link_args=(-D INKLEAF_UPDATES -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+    link_args=(-D INKLEAF_UPDATES -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' -Xlinker -x)
     mkdir -p "$app/Frameworks"
     ditto "$sparkle/Sparkle.framework" "$app/Frameworks/Sparkle.framework"
     cp "$sparkle/LICENSE" "$app/Resources/Sparkle-LICENSE"

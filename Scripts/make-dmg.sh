@@ -62,8 +62,9 @@ https://github.com/bigbrotherwei/InkLeaf/releases
 Apple 图文说明
 https://support.apple.com/zh-cn/102445
 TXT
-/usr/bin/hdiutil create -quiet -fs HFS+ -format UDZO -imagekey zlib-level=9 \
-    -volname "轻页 $version" -srcfolder "$contents" "$stage/InkLeaf.dmg"
+/usr/bin/hdiutil create -quiet -fs HFS+ -format UDRO \
+    -volname "轻页 $version" -srcfolder "$contents" "$stage/volume.dmg"
+/usr/bin/hdiutil convert -quiet "$stage/volume.dmg" -format ULMO -o "$stage/InkLeaf.dmg"
 /usr/bin/hdiutil verify -quiet "$stage/InkLeaf.dmg"
 # A hard link publishes only a complete image and never overwrites an existing release.
 publish=$(mktemp -d "${image:h}/.inkleaf-publish.XXXXXXXX")
