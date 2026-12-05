@@ -164,7 +164,8 @@ async function navigation() {
 
 async function leaveTable() {
   const grid = '| 名称 | 说明 |\n| --- | --- |\n| 首项 | 上行<br>末行 |';
-  for (const following of ['下段正文', '## 后续标题', '| 邻表 |\n| --- |\n| 保留 |', '```c\nint x;\n```', '']) {
+  const neighborTable = '| 邻表 |\n| --- |\n| 保留 |';
+  for (const following of ['下段正文', '## 后续标题', '> 引用正文', '- 列表项', neighborTable, '```c\nint x;\n```', '']) {
     const markdown = following ? grid + '\n\n' + following : grid;
     window.ink.load(markdown);
     const table = tables()[0], neighbor = table.nextElementSibling, end = cell(0,1,1);
@@ -174,7 +175,7 @@ async function leaveTable() {
     await key('ArrowDown');
     const next = table.nextElementSibling;
     check(next && !active() && next.contains(selection().focusNode), '表格末行向下未进入紧随其后的可编辑行：' + following);
-    if (neighbor?.matches('p,h2')) check(next === neighbor, '已有后续正文时插入了多余空行');
+    if (neighbor?.matches('p,h2,blockquote,ul')) check(next === neighbor, '已有后续正文时插入了多余空行');
     else check(next !== neighbor && next.nextElementSibling === neighbor, '跳进了后面的表格或代码块');
     check(await window.ink.flush() === markdown, '仅向下移出表格就改动了 Markdown：' + following);
     if (!neighbor || neighbor.matches('table')) {
@@ -187,6 +188,15 @@ async function leaveTable() {
         '移出表格后输入的正文没有保存在两块之间：' + value);
     }
   }
+  window.ink.load(grid + '\n\n' + neighborTable);
+  focus(cell(0,1,0));
+  await key('ArrowDown');
+  rememberSelection();
+  window.ink.insertImage('插图.png','表后图');
+  const savedImage = await window.ink.flush();
+  check(/末行\s*\|\n\n!\[表后图\]\([^\n]+\)\n\n\|\s*邻表/.test(savedImage) &&
+    !tables().some(table => table.querySelector('img')), '相邻表格之间插入的图片未保存为独立段落');
+
   window.ink.load(grid);
   const last = cell(0,1,1);
   focus(last,last.firstChild,1);
