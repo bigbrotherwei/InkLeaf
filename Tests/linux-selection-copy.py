@@ -198,6 +198,17 @@ def check_heading_whitespace():
         initial = evaluate(page,scroll_state)
         scale = page.web.get_allocated_width()/initial["scale"]
         xdo("mousemove","--window",wid,str(round(dx+initial["x"]*scale)),str(round(dy+initial["y"]*scale)))
+        # Wait after each notch so an accelerated wheel cannot carry the next
+        # heading under the point after its geometry has been measured.
+        rest = """(() => {
+          const b=editor.vditor.wysiwyg.element; let last=b.scrollTop, since=performance.now();
+          window.headingScrollRested=false;
+          function inspect(now) {
+            if (last!==b.scrollTop) {last=b.scrollTop; since=now;}
+            if (now-since>=140) window.headingScrollRested=true; else requestAnimationFrame(inspect);
+          }
+          requestAnimationFrame(inspect); return true;
+        })()"""
         for _ in range(55):
             state = evaluate(page,scroll_state)
             assert state["selected"], ("full selection lost before the first click",area,state)
@@ -206,6 +217,8 @@ def check_heading_whitespace():
             xdo("click","4" if state["above"] else "5")
             wait(lambda: evaluate(page,"editor.vditor.wysiwyg.element.scrollTop")!=state["scroll"],
                  "native wheel moved after full copy before heading "+area,3)
+            evaluate(page,rest)
+            wait(lambda: evaluate(page,"window.headingScrollRested"),"wheel stopped at the heading",5)
         else:
             raise AssertionError(("native wheel did not reach heading",area,state))
         spot = evaluate(page,"""(() => {
@@ -217,6 +230,13 @@ def check_heading_whitespace():
           const y=right ? titleBox.top+titleBox.height/2 : (upper.bottom+lower.top)/2;
           const hit=document.elementFromPoint(x,y);
           const target=right ? title.contains(hit) && x>text.right+10 : hit===body && y>upper.bottom && y<lower.top;
+          window.headingPress=null;
+          const press=e=>{
+            if (window.headingPress) return;
+            window.headingPress={tag:e.target.tagName,expected:right?title.contains(e.target):e.target===body,
+                                 scroll:body.scrollTop,x:e.clientX,y:e.clientY};
+          };
+          for(const t of ['pointerdown','mousedown']) window.addEventListener(t,press,{capture:true,once:true});
           return {x,y,target,hit:hit?.tagName,scale:innerWidth,table:body.querySelector('table').textContent,
                   text:body.innerText,selected:!getSelection().isCollapsed,gap:lower.top-upper.bottom};
         })()""".replace("AREA",json.dumps(area)))
@@ -224,6 +244,9 @@ def check_heading_whitespace():
         scale = page.web.get_allocated_width()/spot["scale"]
         xdo("mousemove","--window",wid,str(round(dx+spot["x"]*scale)),str(round(dy+spot["y"]*scale)),
             "mousedown","1","mouseup","1")
+        press = wait(lambda: evaluate(page,"window.headingPress"),"native press on the measured "+area,5)
+        assert press["expected"] and abs(press["scroll"]-state["scroll"])<2, (area,spot["hit"],state["scroll"],press)
+        print("Heading first native press",area,press,flush=True)
         wait(lambda: evaluate(page,"""(() => {
           const s=getSelection(), b=editor.vditor.wysiwyg.element;
           return s.isCollapsed && b.contains(s.focusNode) && document.activeElement===b;

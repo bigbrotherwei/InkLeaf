@@ -112,6 +112,20 @@ function installDocumentCopy(body) {
     return true;
   }
 
+  function sameTextBoundary(node, offset, saved, savedOffset, start) {
+    if (node === saved) return offset === savedOffset;
+    // WebKit can split the first text at offset zero during a delayed edit,
+    // leaving the saved Range on an empty sibling. Require the current edge
+    // of the same parent so a partial selection still uses normal Copy.
+    if (node.nodeType !== Node.TEXT_NODE || saved.nodeType !== Node.TEXT_NODE || saved.length ||
+        savedOffset !== 0 || node.parentNode !== saved.parentNode || offset !== (start ? 0 : node.length)) return false;
+    const side = start ? "previousSibling" : "nextSibling";
+    for (let other = node[side]; other; other = other[side]) {
+      if (other.nodeType !== Node.TEXT_NODE || other.length) return false;
+    }
+    return true;
+  }
+
   function wholeDocumentSelected() {
     const selection = getSelection();
     if (!selection.rangeCount || selection.isCollapsed) return false;
@@ -120,8 +134,8 @@ function installDocumentCopy(body) {
         range.endContainer === body && range.endOffset === body.childNodes.length) return true;
     // WebKitGTK 2.38 normalizes selectAllChildren to the first and last
     // text nodes. Match the range it actually selected, including offsets.
-    return fullRange && range.startContainer === fullRange.startContainer && range.startOffset === fullRange.startOffset &&
-      range.endContainer === fullRange.endContainer && range.endOffset === fullRange.endOffset;
+    return fullRange && sameTextBoundary(range.startContainer, range.startOffset, fullRange.startContainer, fullRange.startOffset, true) &&
+      sameTextBoundary(range.endContainer, range.endOffset, fullRange.endContainer, fullRange.endOffset, false);
   }
 
   body.addEventListener("keydown", event => {
@@ -139,7 +153,7 @@ function installDocumentCopy(body) {
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
-  function headingTailAt(target, caret, x, y) {
+  function whitespaceCaretAt(target, caret, x, y) {
     const headings = "h1,h2,h3,h4,h5,h6";
     if (target !== body && !target.matches(headings)) return null;
     let block = caret?.startContainer;
@@ -147,16 +161,22 @@ function installDocumentCopy(body) {
     while (block && block.parentNode !== body) block = block.parentNode;
     const candidates = new Set([target, block, block?.previousElementSibling, block?.nextElementSibling]);
     let closest = null, distance = Infinity;
-    for (const heading of candidates) {
-      if (!heading?.matches?.(headings)) continue;
-      const box = heading.getBoundingClientRect();
+    for (const line of candidates) {
+      if (!line?.matches?.(headings + ",p")) continue;
+      const box = line.getBoundingClientRect();
       if (!box.height || x < box.left || x > box.right) continue;
+      const next = line.nextElementSibling;
+      // A gap after an illustration belongs to its paragraph, even when the
+      // browser hit-tests the first table cell directly below it.
+      const beforeTable = target === body && line.localName === "p" && next?.matches("table") &&
+        y >= box.bottom && y < next.getBoundingClientRect().top;
+      if (line.localName === "p" && !beforeTable) continue;
       const gap = Math.max(box.top - y, y - box.bottom, 0);
-      if (gap >= distance || (y < box.top && y < (heading.previousElementSibling?.getBoundingClientRect().bottom ?? box.top)) ||
-          (y > box.bottom && y > (heading.nextElementSibling?.getBoundingClientRect().top ?? box.bottom))) continue;
+      if (gap >= distance || (y < box.top && y < (line.previousElementSibling?.getBoundingClientRect().bottom ?? box.top)) ||
+          (y > box.bottom && y > (next?.getBoundingClientRect().top ?? box.bottom))) continue;
       const range = document.createRange();
-      range.selectNodeContents(heading);
-      if (x <= range.getBoundingClientRect().right) continue;
+      range.selectNodeContents(line);
+      if (!beforeTable && x <= range.getBoundingClientRect().right) continue;
       range.collapse(false);
       closest = range;
       distance = gap;
@@ -193,9 +213,9 @@ function installDocumentCopy(body) {
     const caret = document.caretRangeFromPoint?.(event.clientX, event.clientY);
     // Between block margins WebKit can choose offset zero of the next table
     // header. Anchor the blank area to the closest heading's actual text end.
-    const headingEnd = headingTailAt(event.target, caret, event.clientX, event.clientY);
-    if (headingEnd) {
-      selection.collapse(headingEnd.startContainer, headingEnd.startOffset);
+    const lineEnd = whitespaceCaretAt(event.target, caret, event.clientX, event.clientY);
+    if (lineEnd) {
+      selection.collapse(lineEnd.startContainer, lineEnd.startOffset);
       if (event.type === "pointerdown") claimedPress = event.target;
       event.preventDefault();
       return;
