@@ -216,7 +216,7 @@ namespace InkLeaf.Windows {
                 return approved;
             }
         }
-        internal static async Task CheckAsync(Form owner,bool automatic=false) {
+        internal static async Task CheckAsync(EditorWindow owner,bool automatic=false) {
             if (busy || owner==null || owner.IsDisposed || (automatic && (!Automatic || !Due()))) return;
             busy=true;
             string temp=null;
@@ -245,26 +245,28 @@ namespace InkLeaf.Windows {
                         throw new IOException("请退出轻页，以普通用户身份打开后再更新。若当前目录需要管理员权限，请先将整个轻页文件夹复制到自己的「文档」目录。");
                 }
                 Install.EnsureWritable(root);
-                string cache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InkLeaf","Updates");
+                string cache=UpdateWorkspace.Cache;
                 Directory.CreateDirectory(cache);
                 foreach (string dir in Directory.GetDirectories(cache)) {
                     if (!Guid.TryParseExact(Path.GetFileName(dir),"N",out _) || (File.GetAttributes(dir) & FileAttributes.ReparsePoint)!=0 ||
                         Directory.GetLastWriteTimeUtc(dir)>DateTime.UtcNow.AddDays(-1)) continue;
                     // The helper may still be running. Remove only our known temporary files.
-                    foreach (string name in new[] {"request.json","InkLeaf.Update.exe","update.zip"}) try {File.Delete(Path.Combine(dir,name));} catch (IOException){} catch (UnauthorizedAccessException){}
+                    foreach (string name in new[] {"request.json","InkLeaf.Update.exe","update.zip",UpdateWorkspace.Filename}) try {File.Delete(Path.Combine(dir,name));} catch (IOException){} catch (UnauthorizedAccessException){}
                     try {Directory.Delete(dir);} catch (IOException){} catch (UnauthorizedAccessException){}
                 }
                 temp=Path.Combine(cache,Guid.NewGuid().ToString("N")); Directory.CreateDirectory(temp);
                 if (!DownloadAndConfirm(owner,offer,Path.Combine(temp,"update.zip"))) return;
                 string runner=Path.Combine(temp,"InkLeaf.Update.exe");
                 File.Copy(Path.Combine(root,"InkLeaf.Update.exe"),runner);
-                bool quit=await EditorWindow.QuitForUpdateAsync(paths=>{
-                    Install.RestartArguments(paths);
+                bool quit=await EditorWindow.QuitForUpdateAsync(workspace=>{
+                    workspace.Save(temp);
                     var request=new {Parent=Process.GetCurrentProcess().Id,Directory=root,Digest=offer.Asset.digest.Substring(7),
-                        Version=offer.Version.ToString(),Documents=paths};
+                        Version=offer.Version.ToString(),WorkspaceId=Path.GetFileName(temp)};
                     File.WriteAllText(Path.Combine(temp,"request.json"),Json.Serialize(request),new UTF8Encoding(false));
-                    Process.Start(new ProcessStartInfo(runner) {WorkingDirectory=temp,UseShellExecute=false})?.Dispose();
-                });
+                    using (var helper=Process.Start(new ProcessStartInfo(runner) {WorkingDirectory=temp,UseShellExecute=false})) {
+                        if (helper==null) throw new IOException("未能启动更新程序。");
+                    }
+                },owner);
                 if (quit) temp=null; // The helper owns and removes its download after the editor exits.
             } catch (Exception error) {
                 if (!automatic && !owner.IsDisposed) MessageBox.Show(owner,"无法更新轻页。\n" + error.Message,"轻页软件更新",MessageBoxButtons.OK,MessageBoxIcon.Warning);

@@ -16,6 +16,7 @@ using System.Windows.Forms;
 namespace InkLeaf.Update {
     internal static class Install {
         internal const string Manifest = "InkLeaf.files";
+        internal const string RestoreOption = "--restore-update";
         private const long Limit = 256L * 1024 * 1024;
         private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
 
@@ -108,9 +109,16 @@ namespace InkLeaf.Update {
                 throw new IOException("轻页所在文件夹不可写。请关闭软件，将整个轻页文件夹复制到自己的「文档」目录，从那里打开后重新检查更新。", e);
             }
         }
-        internal static void CloseAndInstall(int parentId, string root, string archive, string digest, string version, string[] paths) {
+        internal static void CloseAndInstall(int parentId, string root, string archive, string digest, string version, string[] paths, string workspaceId) {
             string exe = Path.Combine(root, "InkLeaf.exe");
-            string reopen = RestartArguments(paths);
+            string reopen;
+            if (workspaceId == null) reopen = RestartArguments(paths ?? Array.Empty<string>());
+            else {
+                if (!Guid.TryParseExact(workspaceId, "N", out _) ||
+                    !Names.Equals(Path.GetFileName(Path.GetDirectoryName(archive)),workspaceId))
+                    throw new InvalidDataException("无法识别更新的文档会话。");
+                reopen = RestoreOption + " " + workspaceId;
+            }
             string previous = FileVersionInfo.GetVersionInfo(exe).ProductVersion;
             if (!Version.TryParse(previous,out var old) || !Version.TryParse(version,out var target) || target <= old)
                 throw new InvalidDataException("更新版本必须高于已安装版本。");
@@ -203,7 +211,7 @@ namespace InkLeaf.Update {
                     bool acquired;
                     try { acquired=guard.WaitOne(0); } catch (AbandonedMutexException) { acquired=true; }
                     if (!acquired) throw new IOException("此目录已有更新正在运行。");
-                    try { CloseAndInstall(request.Parent, root, Path.Combine(temporary,"update.zip"), request.Digest,request.Version,request.Documents); }
+                    try { CloseAndInstall(request.Parent, root, Path.Combine(temporary,"update.zip"), request.Digest,request.Version,request.Documents,request.WorkspaceId); }
                     finally { guard.ReleaseMutex(); }
                 }
                 return 0;
@@ -222,6 +230,7 @@ namespace InkLeaf.Update {
             public string Digest { get; set; }
             public string Version { get; set; }
             public string[] Documents { get; set; }
+            public string WorkspaceId { get; set; }
         }
     }
 }

@@ -18,6 +18,7 @@ gh run list --workflow desktop-release.yml --branch main --limit 3
 | 验证范围 | 用途 |
 | --- | --- |
 | `wheel` | 验证三个可交付安装包。Ubuntu 20.04 在 5.4 内核中安装待发布 DEB，用相同文档和滚轮输入对照 1.1.6，检查正文、边距和表格位移。 |
+| `update-restore` | 验证应用内更新完成后重新打开文档。在 Ubuntu 20.04 的正式 DEB 上同时覆盖代码块字号与滚动。 |
 | `export-preflight` | 开发时通过 `preflight_os` 选择 Windows、Ubuntu 或两者，验证原生保存对话框和 PDF 打印。仅运行预检。 |
 | `export` | 发布导出功能变更时，重点验证打包后的 Windows、Ubuntu 保存与打印操作，以及 macOS 安装包。 |
 | `desktop` | 完整桌面冒烟测试。手动运行时可选，直接推送匹配 `Info.plist` 的版本标签时也走此范围。 |

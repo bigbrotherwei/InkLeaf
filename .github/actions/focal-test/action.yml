@@ -5,7 +5,7 @@ inputs:
     description: A local DEB path or --wheel-source
     required: true
   scope:
-    description: desktop, export, wheel or code-edit when testing a DEB
+    description: desktop, export, wheel, code-edit or update-restore when testing a DEB
     default: desktop
 runs:
   using: composite

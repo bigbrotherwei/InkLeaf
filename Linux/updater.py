@@ -3,10 +3,12 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -114,6 +116,40 @@ def verified_download(release, directory, progress=None):
 
 def install_command(package):
     return ["/usr/bin/pkexec", "/usr/bin/apt-get", "-y", "--no-remove", "install", str(package)]
+
+
+def restart_with_documents(windows, runtime):
+    token = uuid.uuid4().hex
+    path = Path(runtime) / ("inkleaf-update-" + token + ".json")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(windows, stream)
+        os.execv("/usr/bin/inkleaf", ["inkleaf", "--restore-update", token])
+    finally:
+        # Only reached on a failed relaunch. The new process consumes the file on success.
+        path.unlink(missing_ok=True)
+
+
+def take_update_session(token, runtime):
+    if not re.fullmatch(r"[0-9a-f]{32}", token):
+        return []
+    path = Path(runtime) / ("inkleaf-update-" + token + ".json")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, encoding="utf-8") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return []
+            path.unlink()
+            windows = json.load(stream)
+        if not isinstance(windows, list):
+            return []
+        return [(paths, active) for paths, active in windows if isinstance(paths, list)
+                and type(active) is int and 0 <= active < len(paths)
+                and all(isinstance(p, str) and os.path.isabs(p) and "\0" not in p for p in paths)]
+    except (OSError, ValueError, TypeError):
+        return []
 
 
 class DesktopUpdater:
@@ -262,11 +298,11 @@ class DesktopUpdater:
                 return False
             tmp, package = result
             if self.dialog("轻页 " + release["version"] + " 已下载", "安装前会处理所有文档的修改。Ubuntu 将请求安装软件所需的授权。", "安装并重启"):
-                self.prepare_update(self.app.get_active_window(), lambda paths: self.install(tmp, package, paths))
+                self.prepare_update(self.app.get_active_window(), lambda session: self.install(tmp, package, session))
             return False
         self.work(fetch, downloaded)
 
-    def install(self, temporary, package, documents):
+    def install(self, temporary, package, session):
         self.busy = True
         def apply():
             proc = subprocess.run(install_command(package), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -279,7 +315,7 @@ class DesktopUpdater:
             self.busy = False
             if not error:
                 try:
-                    os.execv("/usr/bin/inkleaf", ["inkleaf", *map(str, documents)])
+                    restart_with_documents(session(), self.glib.get_user_runtime_dir())
                 except OSError as problem:
                     error = "新版已安装，请重新打开轻页。" + str(problem)
             self.app.release_update_review()

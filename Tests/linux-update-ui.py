@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as scratch:
     reviews, launches, prompts = [], [], []
     def reviewed(parent, complete):
         reviews.append(parent)
-        complete(docs)
+        complete(lambda: [(docs, 0)])
     service = updater.DesktopUpdater(app, reviewed)
     assert not service.automatic
     service.set_automatic(True)
@@ -56,13 +56,14 @@ with tempfile.TemporaryDirectory() as scratch:
         dest.write_bytes(b"fixture")
         return dest
     def launch(command, args):
-        launches.append((command, args))
+        assert args[:2] == ["inkleaf", "--restore-update"]
+        launches.append((command, updater.take_update_session(args[2], GLib.get_user_runtime_dir())))
     with patch.object(updater, "latest_release", return_value=release), patch.object(updater, "verified_download", fetch), \
             patch.object(updater.subprocess, "run") as apt, patch.object(updater.os, "execv", launch):
         apt.return_value = CompletedProcess([], 0, stdout="")
         service.check(app.parent)
         wait(lambda: launches)
-        assert launches == [("/usr/bin/inkleaf", ["inkleaf", *docs])]
+        assert launches == [("/usr/bin/inkleaf", [(docs, 0)])]
         assert reviews == [app.parent]
         assert [act for title, act in prompts if act] == ["下载更新", "安装并重启"]
         assert apt.call_args[0][0][:2] == ["/usr/bin/pkexec", "/usr/bin/apt-get"]

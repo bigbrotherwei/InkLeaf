@@ -125,18 +125,22 @@ namespace InkLeaf.Windows {
                 if (!IsDisposed) MessageBox.Show(this,error.Message,"轻页",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
         }
-        internal void Open(string path, string draft=null) {
-            if (reviewing) return;
+        internal EditorPage Open(string path, string draft=null, bool restoring=false) {
+            if (reviewing) return null;
             try {
                 if (path != null) {
                     path = Path.GetFullPath(path);
                     var existing = Documents.FirstOrDefault(p => String.Equals(path, p.PathName, StringComparison.OrdinalIgnoreCase));
-                    if (existing != null) { existing.Host.SelectDocument(existing); return; }
+                    if (existing != null) { existing.Host.SelectDocument(existing); return existing; }
                 }
                 var page = new EditorPage(this, path, draft);
                 Attach(page);
                 page.Start();
-            } catch (Exception error) { MessageBox.Show(this,error.Message,"轻页",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+                return page;
+            } catch (Exception error) {
+                if (!restoring) MessageBox.Show(this,error.Message,"轻页",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                return null;
+            }
         }
         private TabPage TabOf(EditorPage page) => tabs.TabPages.Cast<TabPage>().FirstOrDefault(tab => tab.Tag == page);
         private void Attach(EditorPage page, int index=-1) {
@@ -352,15 +356,24 @@ namespace InkLeaf.Windows {
                 } finally { SetReviewing(false); }
             });
         }
-        internal static async Task<bool> QuitForUpdateAsync(Action<string[]> startInstaller) {
+        internal static async Task<bool> QuitForUpdateAsync(Action<UpdateWorkspace> startInstaller, EditorWindow initiatingWindow=null) {
             if (reviewing) return false;
             var windows = Windows;
+            // ReviewCloseAsync selects dirty tabs while asking whether to save them.
+            var selected = windows.Select(window => window.ActiveDocument).ToArray();
+            int front = Array.IndexOf(windows, Form.ActiveForm as EditorWindow ?? initiatingWindow);
             SetReviewing(true);
             try {
                 var docs = windows.SelectMany(window => window.Members).ToArray();
                 foreach (var page in docs)
                     if (!await page.ReviewCloseAsync()) return false;
-                startInstaller?.Invoke(docs.Select(p => p.PathName).Where(path => path != null).ToArray());
+                startInstaller?.Invoke(new UpdateWorkspace {
+                    ActiveWindow = front,
+                    Windows = windows.Select((window, i) => new UpdateWorkspace.Group {
+                        Documents = window.Members.Select(p => p.PathName).Where(path => path != null).ToArray(),
+                        Selected = selected[i]?.PathName
+                    }).ToArray()
+                });
                 foreach (var window in windows) { window.allowClose = true; window.Close(); }
                 return true;
             } finally { SetReviewing(false); }

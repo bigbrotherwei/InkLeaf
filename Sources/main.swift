@@ -1,9 +1,12 @@
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var updateSession: UpdateSession?
+
     func applicationWillFinishLaunching(_ notification: Notification) {
+        updateSession = UpdateSession.take(for: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
         NSWindow.allowsAutomaticWindowTabbing = false
-        _ = NSDocumentController.shared
+        _ = UpdateDocumentController()
         let bar = NSMenu()
         func menu(_ title: String) -> NSMenu {
             let item = NSMenuItem()
@@ -71,11 +74,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let updateSession {
+            Task { @MainActor in
+                await updateSession.restore()
+                self.updateSession = nil
+                if NSDocumentController.shared.documents.isEmpty { _ = self.applicationOpenUntitledFile(NSApp) }
+            }
+        }
         AppUpdater.shared.start()
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        AppUpdater.shared.appWillTerminate()
+    }
+
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        if updateSession != nil { return true }
         if !UserDefaults.standard.bool(forKey: "didShowExample") {
             UserDefaults.standard.set(true, forKey: "didShowExample")
             showExample(nil)
@@ -88,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { NSDocumentController.shared.newDocument(nil) }
+        if !flag && updateSession == nil { NSDocumentController.shared.newDocument(nil) }
         return true
     }
 

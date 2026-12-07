@@ -555,7 +555,7 @@ assert not contexts
 second.alert = reopened.alert = lambda *args: Gtk.ResponseType.NO
 assert app.prepare_update(host, contexts.append)
 wait_for(lambda: bool(contexts), "prepared update")
-assert app.reviewing and set(contexts[0]) == {str(document), str(other)}
+assert app.reviewing and contexts[0]() == [([str(other)], 0), ([str(document)], 0)]
 assert all(not w.get_child().get_sensitive() for w in app.workspaces())
 app.release_update_review()
 assert all(w.get_child().get_sensitive() for w in app.workspaces())

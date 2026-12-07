@@ -12,6 +12,7 @@ on:
         options:
           - desktop
           - wheel
+          - update-restore
           - export-preflight
           - export
       preflight_os:
@@ -129,6 +130,9 @@ jobs:
           image="dist/InkLeaf-$ASSET_VERSION.dmg"
           ./Scripts/make-dmg.sh "$INKLEAF_OUTPUT_DIR/轻页.app" "$image"
           ./Tests/verify-dmg.sh "$image" "$INKLEAF_VERSION" "$INKLEAF_BUILD_NUMBER"
+      - name: Verify restoration of saved documents after a Mac update
+        if: inputs.validation == 'update-restore'
+        run: bash Tests/mac-update-session.sh
       - name: Sign the verified update for Sparkle
         id: sign
         if: github.event_name == 'push' || inputs.publish
@@ -192,17 +196,17 @@ jobs:
         run: ./Tests/windows-update.ps1 -ZipPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip"
       - name: Extract the Windows desktop app for UI tests
         id: windows_extract
-        if: always() && !cancelled() && steps.windows_build.outcome == 'success'
+        if: always() && !cancelled() && steps.windows_build.outcome == 'success' && inputs.validation != 'update-restore'
         shell: pwsh
         run: |
           $exeDir = Join-Path $env:RUNNER_TEMP '轻页 round trip'
           Expand-Archive -LiteralPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip" -DestinationPath $exeDir
       - name: Drag native tabs between windows and check document lifetime
-        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel'
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
         shell: pwsh
         run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe') --workspace-only
       - name: Open, edit, save and reopen Markdown using the packaged EXE
-        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel'
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
         shell: pwsh
         run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe')
       - name: Open the packaged Windows editor and scroll over a table
@@ -237,14 +241,17 @@ jobs:
         run: |
           python3 Linux/build.py --version "$VERSION" --build "$BUILD_NUMBER" --output dist
           sudo apt-get update
-          sudo apt-get install -y "./dist/InkLeaf-$ASSET_VERSION-linux-amd64.deb" xvfb xauth xdotool dbus-x11 openbox
+          sudo apt-get install -y "./dist/InkLeaf-$ASSET_VERSION-linux-amd64.deb" xvfb xauth xdotool dbus-x11 openbox x11-utils
       - name: Verify Ubuntu update download, package identity and in-place installation
         if: inputs.validation != 'export' && inputs.validation != 'wheel'
         run: |
           /usr/bin/python3 -B Tests/linux-update.py dist/*-linux-amd64.deb
           dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-ui.py
+      - name: Verify document restoration after update and restart
+        if: inputs.validation == 'update-restore'
+        run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-restore.py
       - name: Open, edit, save and reopen a document in the installed GTK app
-        if: inputs.validation != 'export' && inputs.validation != 'wheel'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
       - name: Open a document and scroll over a table in the installed GTK app
         if: inputs.validation == 'wheel'
@@ -274,9 +281,12 @@ jobs:
       - name: Install the Ubuntu 24.04 build on Ubuntu 22.04
         run: |
           sudo apt-get update
-          sudo apt-get install -y ./dist/*-linux-amd64.deb xvfb xauth xdotool dbus-x11 openbox
+          sudo apt-get install -y ./dist/*-linux-amd64.deb xvfb xauth xdotool dbus-x11 openbox x11-utils
+      - name: Verify document restoration after update and restart
+        if: inputs.validation == 'update-restore'
+        run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-restore.py
       - name: Verify the installed editor on Ubuntu 22.04
-        if: inputs.validation != 'export' && inputs.validation != 'wheel'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
       - name: Open a document and scroll over a table in the installed GTK app
         if: inputs.validation == 'wheel'

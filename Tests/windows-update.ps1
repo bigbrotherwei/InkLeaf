@@ -1,22 +1,25 @@
 ﻿[CmdletBinding()]
-param([Parameter(Mandatory)][string]$ZipPath)
+param([Parameter(Mandatory)][string]$ZipPath,[switch]$FrameworkChild)
 $ErrorActionPreference = 'Stop'
 $zip = (Resolve-Path -LiteralPath $ZipPath).Path
-if ($PSVersionTable.PSEdition -eq 'Core') {
+if (!$FrameworkChild) {
     # Exercise the same .NET Framework 4.8 runtime used by the packaged program.
-    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath -ZipPath $zip
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath -ZipPath $zip -FrameworkChild
     exit $LASTEXITCODE
 }
 if ([IO.Path]::GetFileName($zip) -notmatch '^InkLeaf-(\d+\.\d+\.\d+)-windows-x64\.zip$') {throw 'Expected a final three-part release version'}
 $version=$Matches[1]
 $scratch=Join-Path ([IO.Path]::GetTempPath()) ('InkLeaf-updater-'+[guid]::NewGuid().ToString('N'))
 $installed=Join-Path $scratch '轻页 portable'
-$cache=Join-Path $scratch 'download'
+$sessionId=[guid]::NewGuid().ToString('N')
+$cache=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ("InkLeaf\Updates\" + $sessionId)
 $inspect=Join-Path $scratch 'inspection'
 $utf8=New-Object Text.UTF8Encoding($false)
+[Console]::OutputEncoding=$utf8
 function Hash([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function Wait-Until([scriptblock]$check,[string]$message) {
-    for($i=0;$i -lt 160;$i++) { $answer=& $check; if($answer){return $answer}; Start-Sleep -Milliseconds 250 }
+    $deadline=[DateTime]::UtcNow.AddSeconds(45)
+    while([DateTime]::UtcNow -lt $deadline) { $answer=& $check; if($answer){return $answer}; Start-Sleep -Milliseconds 250 }
     throw $message
 }
 function Manifest([string]$directory) {
@@ -54,6 +57,9 @@ public static class InkLeafUpdateQA {
         var fields=BindingFlags.Instance | BindingFlags.NonPublic;
         return new []{offer.GetType().GetField("Version",fields).GetValue(offer).ToString(),
                       (string)offer.GetType().GetField("Notes",fields).GetValue(offer)};
+    }
+    public static string LegacyArguments(Type helper, string[] files) {
+        return (string)helper.GetMethod("RestartArguments",flags).Invoke(null,new object[]{files});
     }
     public static bool Reject(Type helper, string root, string zip, string digest, string version, bool restartFailure) {
         Action launch=delegate { throw new IOException("InjectedRestartFailure"); };
@@ -108,11 +114,31 @@ internal class Old {
     }
     Write-Host 'PASS bad downloads and failed installs preserve the previous program, manifest and personal notes'
 
+    $third=Join-Path $scratch '纸船 第三份.md'
+    $missing=Join-Path $scratch '更新期间移走.md'
+    [IO.File]::WriteAllText($third,'# Paper boat',$utf8)
+    [IO.File]::WriteAllText($missing,'# Temporary',$utf8)
+    Add-Type -Path (Join-Path $PSScriptRoot 'windows-update-session.cs') -ReferencedAssemblies System,System.Drawing,System.Windows.Forms
+    $shell="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $savedDraft=Join-Path $scratch '更新中另存的 草稿.md'
+    $responder=Start-Process -FilePath $shell -PassThru -ArgumentList @(
+        '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+(Join-Path $PSScriptRoot 'windows-save-dialog.ps1')+'"'),
+        '-ProcessId',$PID,'-InitialName','未命名.md','-ChosenName',('"'+$savedDraft+'"'))
+    [UpdateSessionProbe]::Run($app,$cache,$md,$other,$third,$missing)
+    if(!$responder.WaitForExit(20000) -or $responder.ExitCode -ne 0 -or
+        [IO.File]::ReadAllText($savedDraft) -ne '# Saved during update review') {throw 'Draft was not saved by native update review'}
+    $snapshotPath=Join-Path $cache 'workspace.json'
+    $state=Get-Content -Raw -Encoding UTF8 -LiteralPath $snapshotPath | ConvertFrom-Json
+    if ($state.Windows.Count -ne 2 -or $state.Windows[0].Documents.Count -ne 2 -or
+        $state.Windows[0].Documents[0] -ne $md -or $state.Windows[0].Documents[1] -ne $other -or
+        $state.Windows[0].Selected -ne $md -or $state.Windows[1].Selected -ne $third -or
+        $state.ActiveWindow -ne 0 -or $state.Windows[1].Documents[1] -ne $savedDraft) {throw 'Incorrect captured window groups or selection'}
+    Remove-Item -LiteralPath $missing
     $signal=Join-Path $scratch 'quit.signal'
     $oldApp=Start-Process -FilePath $exe -ArgumentList ('"'+$signal+'"') -PassThru
     Copy-Item (Join-Path $installed 'InkLeaf.Update.exe') $cache
     Copy-Item $zip (Join-Path $cache 'update.zip')
-    $request=@{Parent=$oldApp.Id;Directory=$installed;Digest=$sha;Version=$version;Documents=@($md,$other)} | ConvertTo-Json
+    $request=@{Parent=$oldApp.Id;Directory=$installed;Digest=$sha;Version=$version;WorkspaceId=$sessionId} | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $cache 'request.json'),$request,$utf8)
     $installer=Start-Process (Join-Path $cache 'InkLeaf.Update.exe') -PassThru
     Start-Sleep -Milliseconds 700
@@ -122,11 +148,56 @@ internal class Old {
     if((Hash $md) -ne $personalHash -or (Test-Path $previous) -or (Test-Path (Join-Path $cache 'update.zip'))){throw 'User files, obsolete files, or download cleanup incorrect'}
     if([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -ne $version){throw 'Portable executable did not update in place'}
     $running=Wait-Until {
-        $records=Get-CimInstance Win32_Process -Filter "Name='InkLeaf.exe'" | Where-Object {$_.ExecutablePath -eq $exe -and $_.CommandLine.Contains($md) -and $_.CommandLine.Contains($other)}
+        $records=Get-CimInstance Win32_Process -Filter "Name='InkLeaf.exe'" | Where-Object {$_.ExecutablePath -eq $exe}
         foreach($p in $records){if((Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue).MainWindowHandle -ne 0){return $p.ProcessId}}
-    } 'New editor did not open the original document paths'
-    Write-Host "PASS replaced the portable installation in place, preserved personal Markdown and restarted $version with two documents"
+    } 'Updated editor did not start'
+    $probe=Join-Path $PSScriptRoot 'windows-workspace.ps1'
+    $groups=Wait-Until {
+        $data=& $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $probe -ProcessId $running -Action tabs
+        if($LASTEXITCODE -eq 0 -and $data){
+            $parsed=ConvertFrom-Json -InputObject $data
+            $tabs=@($parsed)
+            if ($script:lastTabReport -ne $data) { Write-Host "Native tabs [$($tabs.Length)]: $data"; $script:lastTabReport=$data }
+            if ($tabs.Count -eq 2 -and @($tabs | Where-Object {$_.title.StartsWith([IO.Path]::GetFileName($md)) -and $_.count -eq 2 -and $_.selected -eq 0 -and $_.active}).Count -eq 1 -and
+                @($tabs | Where-Object {$_.title.StartsWith([IO.Path]::GetFileName($third)) -and $_.count -eq 2 -and $_.selected -eq 1}).Count -eq 1){return $tabs}
+        }
+    } 'Native windows, selected documents or tab counts did not match the pre-update workspace'
+    if (Test-Path $snapshotPath) {throw 'Consumed update workspace was retained'}
+    Write-Host "PASS captured native windows, replaced the portable installation and reopened four documents in their original windows, including the draft saved during review. Original active window and tabs restored, missing file skipped"
+
+    Stop-Process -Id $running -Force
+    Wait-Until {!(Get-Process -Id $running -ErrorAction SilentlyContinue)} 'Updated editor did not exit'
+    $ordinary=Start-Process -FilePath $exe -PassThru
+    $null=Wait-Until {
+        if ($ordinary.HasExited) {throw 'Ordinary launch exited early'}
+        $data=& $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $probe -ProcessId $ordinary.Id -Action tabs
+        if($LASTEXITCODE -eq 0 -and $data){
+            $parsed=ConvertFrom-Json -InputObject $data
+            $tabs=@($parsed)
+            if ($script:lastTabReport -ne $data) { Write-Host "Native tabs [$($tabs.Length)]: $data"; $script:lastTabReport=$data }
+            return ($tabs.Count -eq 1 -and $tabs[0].count -eq 1 -and $tabs[0].title.StartsWith('未命名'))
+        }
+    } 'Ordinary launch unexpectedly restored the last update session'
+    Write-Host 'PASS normal startup does not repeat update restoration'
+
+    Stop-Process -Id $ordinary.Id -Force
+    $ordinary.WaitForExit(15000) | Out-Null
+    $legacyArgs=[InkLeafUpdateQA]::LegacyArguments($helper,[string[]]@($md,$missing,$other))
+    $legacy=Start-Process -FilePath $exe -ArgumentList $legacyArgs -PassThru
+    $null=Wait-Until {
+        if ($legacy.HasExited) {throw 'Legacy restart exited early'}
+        $data=& $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $probe -ProcessId $legacy.Id -Action tabs
+        if($LASTEXITCODE -eq 0 -and $data){
+            $parsed=ConvertFrom-Json -InputObject $data
+            $tabs=@($parsed)
+            if ($script:lastTabReport -ne $data) { Write-Host "Native tabs [$($tabs.Length)]: $data"; $script:lastTabReport=$data }
+            return ($tabs.Count -eq 1 -and $tabs[0].count -eq 2 -and $tabs[0].title.StartsWith([IO.Path]::GetFileName($other)))
+        }
+    } 'Editor did not accept a previous release restart arguments'
+    Write-Host 'PASS 1.1.7-style restart opens both original named files in one window'
+
 } finally {
+    if($responder -and !$responder.HasExited){$responder.Kill()}
     if($installer -and !$installer.HasExited){$installer.Kill()}
     if($oldApp -and !$oldApp.HasExited){$oldApp.Kill()}
     if($installed -and (Test-Path $installed)){

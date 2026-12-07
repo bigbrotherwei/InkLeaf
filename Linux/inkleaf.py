@@ -19,7 +19,7 @@ gi.require_version("Soup", "3.0" if WEBKIT_API == "4.1" else "2.4")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Soup, WebKit2
 
 from document import Document, IMAGE_TYPES, write_atomically
-from updater import DesktopUpdater
+from updater import DesktopUpdater, take_update_session
 
 
 ASSETS = Path("/usr/share/inkleaf")
@@ -779,7 +779,9 @@ class DocumentWindow(Gtk.ApplicationWindow):
 
 class InkLeaf(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="io.github.bigbrotherwei.InkLeaf", flags=Gio.ApplicationFlags.HANDLES_OPEN)
+        super().__init__(application_id="io.github.bigbrotherwei.InkLeaf",
+                         flags=Gio.ApplicationFlags.HANDLES_OPEN | Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.add_main_option("restore-update", 0, GLib.OptionFlags.HIDDEN, GLib.OptionArg.STRING, "", "TOKEN")
         self.reviewing = False
         self.deferred = []
         self.drafts = 0
@@ -903,14 +905,72 @@ class InkLeaf(Gtk.Application):
         self.review(self.pages(), finish)
 
     def prepare_update(self, parent, success_callback):
-        pages = self.pages()
-        active = parent.active_page if isinstance(parent, DocumentWindow) else None
-        def prepared():
-            reopen = [p for p in pages if p is not active]
-            if active:
-                reopen.append(active)
-            success_callback([str(p.document.path) for p in reopen if p.document.path and p.document.path.is_file()])
-        return self.review(pages, prepared)
+        # GTK returns the most recently used window first. Restore it last so it stays in front.
+        hosts = list(reversed(self.workspaces()))
+        if parent in hosts:
+            hosts.remove(parent)
+            hosts.append(parent)
+        tabs = [(host.notebook.get_children(), host.active_page) for host in hosts]
+
+        def session():
+            # Review may have given an untitled document its first path. File opens
+            # arriving during the APT installation should also reach the new process.
+            windows = []
+            for pages, active in tabs:
+                saved = [page for page in pages if page.document.path]
+                if saved:
+                    selected = saved.index(active) if active in saved else 0
+                    windows.append(([str(page.document.path) for page in saved], selected))
+            if self.deferred:
+                if not windows:
+                    windows.append(([], 0))
+                known = {path for paths, _ in windows for path in paths}
+                for path in self.deferred:
+                    path = str(Path(path).resolve())
+                    if path not in known:
+                        windows[-1][0].append(path)
+                        known.add(path)
+            return windows
+
+        return self.review(self.pages(), lambda: success_callback(session))
+
+    def restore_update(self, windows):
+        if self.reviewing:
+            self.deferred.extend(path for paths, _ in windows for path in paths)
+            return
+        for paths, active in windows:
+            host = selected = first = None
+            for index, path in enumerate(paths):
+                try:
+                    if not Path(path).is_file():
+                        continue
+                    page = self.find_page(path)
+                    if page is None:
+                        doc = Document(path)
+                        host = host or DocumentWindow(self)
+                        page = self.add_document(doc, "", host)
+                except (OSError, ValueError):
+                    continue
+                if first is None:
+                    first = page
+                if index == active:
+                    selected = page
+            if first is not None:
+                (selected or first).present()
+        if not self.pages():
+            self.new_document()
+
+    def do_command_line(self, command):
+        token = command.get_options_dict().lookup_value("restore-update", GLib.VariantType.new("s"))
+        if token is not None:
+            self.restore_update(take_update_session(token.get_string(), GLib.get_user_runtime_dir()))
+        else:
+            files = [command.create_file_for_arg(arg) for arg in command.get_arguments()[1:]]
+            if files:
+                self.open(files, "")
+            else:
+                self.activate()
+        return 0
 
     def do_activate(self):
         self.new_document()

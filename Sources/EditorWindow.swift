@@ -177,6 +177,18 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         super.showWindow(sender)
     }
 
+    func showRestoredTab(in group: DocumentTabs?) {
+        if presented { showWindow(nil); return }
+        presented = true
+        if let group {
+            tabGroup = group
+            group.add(self)
+        } else {
+            super.showWindow(nil)
+        }
+        Self.recentGroup = tabGroup
+    }
+
     private var participatesInWorkspace: Bool {
         joinOpenDocuments ?? (model.map { NSDocumentController.shared.documents.contains($0) } == true)
     }

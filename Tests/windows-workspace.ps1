@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][int]$ProcessId,
-    [ValidateSet('state','close','placement','maximize','restore','arrange','tear','dropBody','dropForeign','dropOwnBody','merge')][string]$Action = 'state',
+    [ValidateSet('state','tabs','close','placement','maximize','restore','arrange','tear','dropBody','dropForeign','dropOwnBody','merge')][string]$Action = 'state',
     [string]$Decisions = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -47,6 +47,8 @@ public class WorkspaceProbe {
         if (tab == IntPtr.Zero) throw new InvalidOperationException("No native tab strip");
         return tab;
     }
+    public static int TabCount(IntPtr host) { return SendMessage(TabStrip(host),0x1304,IntPtr.Zero,IntPtr.Zero).ToInt32(); }
+    public static int Selected(IntPtr host) { return SendMessage(TabStrip(host),0x130B,IntPtr.Zero,IntPtr.Zero).ToInt32(); }
     static IntPtr Coords(int x,int y) { return new IntPtr((y<<16)|(x&65535)); }
     static string Class(IntPtr w) { var name=new StringBuilder(128); GetClassName(w,name,name.Capacity); return name.ToString(); }
     public static bool DesktopAt(int x,int y) {
@@ -92,6 +94,10 @@ public class WorkspaceProbe {
         }
         SendMessage(tab,0x0202,IntPtr.Zero,Coords(target.X,target.Y));
     }
+    public static bool Active(IntPtr window) {
+        uint pid; var info=new GuiInfo(); info.Size=Marshal.SizeOf(typeof(GuiInfo));
+        return GetGUIThreadInfo(GetWindowThreadProcessId(window,out pid),ref info) && info.Active==window;
+    }
     public static bool Caption(IntPtr window) { return (GetWindowLong(window,-16) & 0x00C00000)!=0; }
     delegate bool Visitor(IntPtr w, IntPtr data);
     [DllImport("user32")] static extern bool EnumThreadWindows(int thread, Visitor callback, IntPtr data);
@@ -119,6 +125,13 @@ public class WorkspaceProbe {
 }
 '@
 $hosts = @([WorkspaceProbe]::Windows($ProcessId,$false))
+if ($Action -eq 'tabs') {
+    $groups=@($hosts | ForEach-Object {
+        @{title=[WorkspaceProbe]::Text($_);count=[WorkspaceProbe]::TabCount($_);selected=[WorkspaceProbe]::Selected($_);active=[WorkspaceProbe]::Active($_)}
+    })
+    ConvertTo-Json -InputObject $groups -Compress
+    exit
+}
 if ($Action -eq 'state') {
     $titles = @($hosts | ForEach-Object { [WorkspaceProbe]::Text($_) })
     ConvertTo-Json -InputObject $titles -Compress

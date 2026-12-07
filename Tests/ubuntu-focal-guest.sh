@@ -20,6 +20,9 @@ else
   dependencies+=(/mnt/package.deb openbox)
   if [[ $scope == wheel ]]; then
     test_command=(/usr/bin/python3 -B /mnt/Tests/linux-wheel.py --baseline-root /mnt/baseline --installed)
+  elif [[ $scope == update-restore ]]; then
+    dependencies+=(x11-utils)
+    test_command=(/usr/bin/python3 -B /mnt/Tests/linux-update-restore.py)
   elif [[ $scope == code-edit ]]; then
     test_command=(bash /mnt/Tests/linux-smoke.sh --code-edit-only)
   elif [[ $scope == export ]]; then
@@ -38,4 +41,8 @@ install -d -m 0700 -o ubuntu -g ubuntu "$runtime"
 runuser -u ubuntu -- env HOME=/home/ubuntu XDG_RUNTIME_DIR="$runtime" LANG=C.UTF-8 \
   GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 \
   dbus-run-session -- xvfb-run -a "${test_command[@]}"
+if [[ $scope == update-restore ]]; then
+  runuser -u ubuntu -- env HOME=/home/ubuntu XDG_RUNTIME_DIR="$runtime" LANG=C.UTF-8 \
+    dbus-run-session -- xvfb-run -a bash /mnt/Tests/linux-smoke.sh --code-edit-only
+fi
 echo PASS > /dev/virtio-ports/org.inkleaf.test
