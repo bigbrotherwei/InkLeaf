@@ -262,14 +262,17 @@ await until(() => numbers().length === 2 && rich.querySelector("table")?.scrollW
   "未能创建并排可见的代码行号与宽表格");
 const wideTable = rich.querySelector("table"), visibleCode = preview().querySelector("code");
 const originalRect = visibleCode.getBoundingClientRect;
+// The code gutter schedules its scroll work in a microtask. Measure exactly
+// that event and its queued work, independently of late font or resize events.
 await wait(150);
 let codeMeasurements = 0;
 visibleCode.getBoundingClientRect = function () { codeMeasurements++; return originalRect.call(this); };
 try {
-  wideTable.scrollLeft = 48;
-  await until(() => wideTable.scrollLeft > 0, "表格没有横向滚动");
-  await wait(80);
-  assert(codeMeasurements === 0 && numbers().length === 2, "横向滚动独立表格触发了代码行号重排");
+  wideTable.dispatchEvent(new Event("scroll"));
+  await Promise.resolve();
+  assert(codeMeasurements === 0, "横向滚动独立表格触发了代码行号重排");
 } finally { delete visibleCode.getBoundingClientRect; }
+wideTable.scrollLeft = 48;
+await until(() => wideTable.scrollLeft > 0 && numbers().length === 2, "表格横向滚动后代码行号未保留");
 
 return true;

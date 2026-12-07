@@ -266,6 +266,11 @@ enum VerifyClose {
         }
         // Post the full sequence through AppKit: mousedown selects an initially
         // inactive tab, dragging it out must then move that same document.
+        NSApp.activate(ignoringOtherApps: true)
+        host.makeKeyAndOrderFront(nil)
+        try await wait("拖动测试的源窗口被其他窗口遮挡") {
+            NSWindow.windowNumber(at: host.convertPoint(toScreen: end), belowWindowWithWindowNumber: 0) == host.windowNumber
+        }
         NSApp.postEvent(try mouseEvent(.leftMouseUp, end, in: host), atStart: true)
         NSApp.postEvent(try mouseEvent(.leftMouseDragged, end, in: host), atStart: true)
         host.sendEvent(try mouseEvent(.leftMouseDown, start, in: host))
@@ -289,6 +294,10 @@ enum VerifyClose {
         let from = frame(try tabControl(detachedEditor, name: detachedEditor.documentName, id: "tabSelect"))
         let to = frame(try tabControl(previous, name: previous.documentName, id: "tabSelect"))
         let finish = floating.convertPoint(fromScreen: host.convertPoint(toScreen: .init(x: to.midX, y: to.midY)))
+        try await wait("两个测试窗口的标签栏未同时露出") {
+            NSWindow.windowNumber(at: floating.convertPoint(toScreen: finish), belowWindowWithWindowNumber: 0) == host.windowNumber &&
+              NSWindow.windowNumber(at: floating.convertPoint(toScreen: .init(x: from.midX, y: from.midY)), belowWindowWithWindowNumber: 0) == floating.windowNumber
+        }
         NSApp.postEvent(try mouseEvent(.leftMouseUp, finish, in: floating), atStart: true)
         NSApp.postEvent(try mouseEvent(.leftMouseDragged, finish, in: floating), atStart: true)
         floating.sendEvent(try mouseEvent(.leftMouseDown, .init(x: from.midX, y: from.midY), in: floating))

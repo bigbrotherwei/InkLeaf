@@ -1,5 +1,27 @@
 "use strict";
 
+// Return the first item at or beyond the viewport boundary. While wheeling,
+// the boundary usually stays at the same item or crosses a single neighbor.
+function findScrollBoundary(length, previous, before) {
+  let low = 0, high = length;
+  const index = Math.min(previous, length);
+  if (index > 0 && !before(index - 1)) {
+    if (index < 2 || before(index - 2)) return index - 1;
+    high = index - 2;
+  } else if (index < length && before(index)) {
+    if (index + 1 === length || !before(index + 1)) return index + 1;
+    low = index + 2;
+  } else {
+    return index;
+  }
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (before(middle)) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 function installReadingTools(editor) {
   const body = editor.vditor.wysiwyg.element;
   const heading = "h1,h2,h3,h4,h5,h6";
@@ -10,7 +32,7 @@ function installReadingTools(editor) {
   document.head.append(sheet);
   const controls = new Map(), visible = new Set(), folded = new Map();
   const viewer = installDiagramViewer(editor);
-  let scheduled = false, ordered = [];
+  let scheduled = false, ordered = [], firstVisible = 0;
 
   function sectionEnd(title) {
     let end = title.nextElementSibling;
@@ -57,15 +79,11 @@ function installReadingTools(editor) {
   }
   function layout() {
     const viewport = body.getBoundingClientRect(), positions = new Map();
-    let lo = 0, hi = ordered.length;
-    while (lo < hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      if (ordered[mid].getBoundingClientRect().bottom < viewport.top) lo = mid + 1;
-      else hi = mid;
-    }
+    firstVisible = findScrollBoundary(ordered.length, firstVisible,
+      index => ordered[index].getBoundingClientRect().bottom < viewport.top);
     // Measure all visible blocks before changing any buttons. Interleaving
     // reads and writes can make WebKit lay out once for every visible heading.
-    for (let i = lo; i < ordered.length; i++) {
+    for (let i = firstVisible; i < ordered.length; i++) {
       const block = ordered[i], rect = block.getBoundingClientRect();
       if (rect.top > viewport.bottom) break;
       const title = block.matches(heading), next = block.nextElementSibling;

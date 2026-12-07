@@ -49,7 +49,13 @@ namespace InkLeaf.Windows {
             tabs.MouseDown += TabMouseDown;
             tabs.MouseMove += TabMouseMove;
             tabs.MouseUp += TabMouseUp;
-            tabs.MouseCaptureChanged += (_, __) => { if (!tabs.Capture) CancelTabDrag(); };
+            tabs.MouseCaptureChanged += (_, __) => {
+                if (tabs.Capture || pressedTab == null || Disposing || !IsHandleCreated) return;
+                // The native tab strip can release capture inside WM_LBUTTONUP,
+                // before WinForms raises MouseUp for that very release.
+                var pending = pressedTab;
+                BeginInvoke((Action)(() => { if (pressedTab == pending && !tabs.Capture) CancelTabDrag(); }));
+            };
             AllowDrop = true;
             DragEnter += (_, e) => { if (DroppedFiles(e) != null) e.Effect = DragDropEffects.Copy; };
             DragDrop += (_, e) => { var files = DroppedFiles(e); if (files != null) foreach (var file in files) Open(file); };
@@ -210,13 +216,16 @@ namespace InkLeaf.Windows {
         }
         [DllImport("user32")] private static extern IntPtr WindowFromPoint(Point point);
         [DllImport("user32")] private static extern IntPtr GetAncestor(IntPtr window, uint mode);
+        [DllImport("user32")] private static extern IntPtr GetDesktopWindow();
+        [DllImport("user32")] private static extern IntPtr GetShellWindow();
         [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
         private static EditorWindow TabDestination(Point point, out bool desktop) {
             var root = GetAncestor(WindowFromPoint(point), 2); // GA_ROOT finds the uncovered top-level HWND.
             var name = new StringBuilder(128);
             GetClassName(root, name, name.Capacity);
             desktop = Screen.AllScreens.Any(display => display.Bounds.Contains(point)) &&
-                (root == IntPtr.Zero || name.ToString() == "Progman" || name.ToString() == "WorkerW");
+                (root == IntPtr.Zero || root == GetDesktopWindow() || root == GetShellWindow() ||
+                    name.ToString() == "Progman" || name.ToString() == "WorkerW");
             var host = Control.FromHandle(root) as EditorWindow;
             return host != null && host.tabs.Parent.RectangleToScreen(host.tabs.Parent.ClientRectangle).Contains(point) ? host : null;
         }

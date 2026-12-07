@@ -84,7 +84,7 @@ function installDocumentOutline(editor) {
   const panel = state.outline.element;
   const contents = panel.querySelector(".vditor-outline__content");
   const button = state.toolbar.elements.outline.firstElementChild;
-  let links = [], visibleLinks = [];
+  let links = [], visibleLinks = [], firstBelow = 0;
   let current = null;
   let navigation = null;
 
@@ -135,14 +135,11 @@ function installDocumentOutline(editor) {
     }
     navigation = null;
     const top = body.getBoundingClientRect().top + 24;
-    let low = 0, high = visibleLinks.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      const heading = document.getElementById(visibleLinks[middle].dataset.targetId);
-      if (heading && heading.getBoundingClientRect().top <= top) low = middle + 1;
-      else high = middle;
-    }
-    mark(visibleLinks[Math.max(0, low - 1)]);
+    firstBelow = findScrollBoundary(visibleLinks.length, firstBelow, index => {
+      const heading = document.getElementById(visibleLinks[index].dataset.targetId);
+      return heading && heading.getBoundingClientRect().top <= top;
+    });
+    mark(visibleLinks[Math.max(0, firstBelow - 1)]);
   }
 
   function updateVisibleLinks() {

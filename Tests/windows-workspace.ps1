@@ -28,6 +28,14 @@ public class WorkspaceProbe {
     [DllImport("user32")] static extern bool GetCursorPos(out Point position);
     [DllImport("user32")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
     [DllImport("user32")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr window,uint mode);
+    [DllImport("user32")] static extern IntPtr GetDesktopWindow();
+    [DllImport("user32")] static extern IntPtr GetShellWindow();
+    [StructLayout(LayoutKind.Sequential)] struct GuiInfo {
+        public int Size,Flags; public IntPtr Active,Focus,Capture,Menu,Move,Caret; public Rect CaretRect;
+    }
+    [DllImport("user32")] static extern bool GetGUIThreadInfo(uint id,ref GuiInfo info);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X,Y; }
     public static IntPtr TabStrip(IntPtr host) {
         IntPtr tab = IntPtr.Zero;
@@ -40,6 +48,18 @@ public class WorkspaceProbe {
         return tab;
     }
     static IntPtr Coords(int x,int y) { return new IntPtr((y<<16)|(x&65535)); }
+    static string Class(IntPtr w) { var name=new StringBuilder(128); GetClassName(w,name,name.Capacity); return name.ToString(); }
+    public static bool DesktopAt(int x,int y) {
+        IntPtr root=GetAncestor(WindowFromPoint(new Point {X=x,Y=y}),2);
+        return root == IntPtr.Zero || root == GetDesktopWindow() || root == GetShellWindow() || Class(root)=="WorkerW" || Class(root)=="Progman";
+    }
+    static void ShowCursor(IntPtr tab,string phase) {
+        Point p; GetCursorPos(out p); IntPtr hit=WindowFromPoint(p);
+        GuiInfo info=new GuiInfo(); info.Size=Marshal.SizeOf(typeof(GuiInfo)); uint pid;
+        GetGUIThreadInfo(GetWindowThreadProcessId(tab,out pid),ref info);
+        Console.WriteLine("{0} at {1},{2}: hit={3}, root={4}, capture={5} (tab={6}), focus={7}",
+            phase,p.X,p.Y,Class(hit),Class(GetAncestor(hit,2)),info.Capture,tab,Class(info.Focus));
+    }
     public static void DragSelected(IntPtr host, int screenX, int screenY) {
         IntPtr tab=TabStrip(host);
         int index=SendMessage(tab,0x130B,IntPtr.Zero,IntPtr.Zero).ToInt32(); // TCM_GETCURSEL
@@ -53,10 +73,12 @@ public class WorkspaceProbe {
             mouse_event(2,0,0,0,UIntPtr.Zero);
             try {
                 Thread.Sleep(45);
+                ShowCursor(tab,"down");
                 for (int step=1;step<=8;step++) {
                     SetCursorPos(start.X+(screenX-start.X)*step/8,start.Y+(screenY-start.Y)*step/8);
                     Thread.Sleep(22);
                 }
+                ShowCursor(tab,"drop point");
             } finally { mouse_event(4,0,0,0,UIntPtr.Zero); }
             Thread.Sleep(60);
             return;
@@ -126,7 +148,17 @@ if ($Action -in @('arrange','tear','dropBody','dropForeign','dropOwnBody','merge
         [void][WorkspaceProbe]::MoveWindow($single[0],$area.Left+8,$y,610,400,$true)
         if ($other.Count) {[void][WorkspaceProbe]::MoveWindow($other[0],$area.Left+8,$area.Top+10,610,400,$true)}
     } elseif ($Action -eq 'tear') {
-        [WorkspaceProbe]::DragSelected($single[0],$area.Right-22,$area.Top+100)
+        # A hosted runner can have its console over the first candidate.
+        # Select an exposed desktop pixel just as a person would.
+        foreach ($x in ($area.Right-22)..$area.Left) {
+            foreach ($y in @(($area.Top+100),($area.Bottom-22),($area.Top+24))) {
+                if ([WorkspaceProbe]::DesktopAt($x,$y)) {
+                    [WorkspaceProbe]::DragSelected($single[0],$x,$y)
+                    exit
+                }
+            }
+        }
+        throw 'There is no uncovered desktop pixel for the native tear-off test'
     } elseif ($Action -eq 'dropForeign') {
         $cover=New-Object Windows.Forms.Form
         $cover.StartPosition='Manual'
