@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.1.8</title>
+      <sparkle:version>42</sparkle:version>
+      <sparkle:shortVersionString>1.1.8</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Mon, 07 Dec 2026 08:54:15 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.8/InkLeaf-1.1.8.dmg</link>
+      <description><![CDATA[<h3>功能更新</h3><ul><li>从 1.1.8 开始，在应用内安装更新并重启，轻页会恢复原来的文档窗口、标签顺序和正在查看的文档。退出时选择保存的未命名草稿也能一起恢复。</li><li>从 1.1.7 首次升级时，Windows 和 Ubuntu 会在一个窗口中重新打开文件。旧 Mac 版没有记录打开的文档，这次升级后可按 ⌘O 重新打开。</li></ul><h3>问题修复</h3><ul><li>正文全选复制会保留完整 Markdown，包括图片引用、表格和末尾换行。复制后可直接单击段落继续输入，减少图文长文档的等待。</li><li>全选复制后，单击标题右侧或两行标题之间的空白，光标会落在邻近标题末尾。第一次点图片可取消高亮，再点可编辑。修复表格仍在滚动时，单击可能误选两行的问题。</li><li>修复 Ubuntu 20.04 点击代码块进入编辑后文字突然变大、长代码无法继续滚动的问题。编辑时保持阅读时的字号，滚到代码末尾后还能继续滚动正文。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.8/InkLeaf-1.1.8.dmg" length="5251331" type="application/octet-stream" sparkle:edSignature="IIm37nx1xke0gleH1ooVnFCf2xxHtto/JYp4ViMS1T2sMLR58HjIUlehbFaNAElgltR0RpIID+jsiFLab6DJDA=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.1.7</title>
       <sparkle:version>41</sparkle:version>
       <sparkle:shortVersionString>1.1.7</sparkle:shortVersionString>
