@@ -20,7 +20,7 @@ public class NativeSavePrompt {
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32")] static extern IntPtr GetDlgItem(IntPtr window, int id);
     [DllImport("user32", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] static extern IntPtr ReadText(IntPtr edit, uint message, IntPtr size, StringBuilder text);
-    [DllImport("user32", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] static extern IntPtr SetText(IntPtr edit, uint message, IntPtr zero, string text);
+    [DllImport("user32", EntryPoint="SendMessageW")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wp, IntPtr lp);
     [DllImport("user32")] static extern bool PostMessage(IntPtr window, uint message, IntPtr wp, IntPtr lp);
 
     static string ClassName(IntPtr window) {
@@ -39,8 +39,15 @@ public class NativeSavePrompt {
                     var text = new StringBuilder(1024);
                     ReadText(child, 0x000D, (IntPtr)text.Capacity, text);
                     if (text.ToString() != initial && text.ToString() != Path.GetFileNameWithoutExtension(initial)) return true;
-                    if (chosen.Length > 0 && SetText(child, 0x000C, IntPtr.Zero, chosen) == IntPtr.Zero)
-                        throw new IOException("Could not change the filename in the native Save window");
+                    if (chosen.Length > 0) {
+                        // WM_SETTEXT changes the edit control visually but does not simulate typing
+                        // for the shell filename combo. Deliver WM_CHAR to its actual edit control.
+                        SendMessage(child, 0x00B1, IntPtr.Zero, (IntPtr)(-1)); // EM_SETSEL: select all
+                        foreach (char ch in chosen) SendMessage(child, 0x0102, (IntPtr)(int)ch, (IntPtr)1);
+                        text.Clear();
+                        ReadText(child, 0x000D, (IntPtr)text.Capacity, text);
+                        if (text.ToString() != chosen) throw new IOException("Native filename field contains: " + text);
+                    }
                     if (PostMessage(window, 0x0111, (IntPtr)command, button)) found = window;
                     return found == IntPtr.Zero;
                 }, IntPtr.Zero);

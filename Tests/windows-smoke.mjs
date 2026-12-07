@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -193,7 +193,12 @@ async function exportFromPanel(send, evaluate, pid, format, name, images, dialog
     await assert.rejects(readFile(target), {code:'ENOENT'}, 'Canceling the native dialog wrote a file');
     return;
   }
-  return await until('File was not exported as ' + target, () => readFile(target), 50000);
+  try {
+    return await until('File was not exported as ' + target, () => readFile(target), 50000);
+  } catch (error) {
+    console.error('Native export directory:', await readdir(work));
+    throw error;
+  }
 }
 
 async function checkExports(send, evaluate, pid, expectedText) {
@@ -216,10 +221,10 @@ async function checkExportOptions(send, evaluate, pid) {
   await exportFromPanel(send, evaluate, pid, 'markdown', canceled, true, {cancel:true});
   await checkExports(send, evaluate, pid, '相对图片');
   const expected = await readFile(path.join(work, 'sample.png'));
-  const copy = await exportFromPanel(send, evaluate, pid, 'markdown', canceled, true, {chosenName:'带图副本.md'});
+  const copy = await exportFromPanel(send, evaluate, pid, 'markdown', '带图副本.md', true);
   await assert.rejects(readFile(path.join(work, canceled)), {code:'ENOENT'});
   assert(copy.toString().includes('data:image/png;base64,' + expected.toString('base64')), 'Standalone Markdown lost the original picture');
-  const linked = await exportFromPanel(send, evaluate, pid, 'markdown', '保留路径.md', false);
+  const linked = await exportFromPanel(send, evaluate, pid, 'markdown', canceled, false, {chosenName:'保留路径.md'});
   assert.deepEqual(linked, source, 'Linked Markdown changed source text, BOM or newlines');
   const html = await exportFromPanel(send, evaluate, pid, 'html', '路径版.html', false);
   assert.match(html.toString(), /src="(?:\.\/)?sample\.png"/);

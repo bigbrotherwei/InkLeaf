@@ -13,6 +13,11 @@ on:
           - desktop
           - export-preflight
           - export
+      preflight_os:
+        description: '原生导出预检的平台'
+        type: choice
+        default: all
+        options: [all, windows, ubuntu]
       publish:
         description: '将三个验证通过的下载包发布到同一个测试版 Release'
         type: boolean
@@ -29,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-22.04, ubuntu-24.04]
+        os: ${{ fromJSON(inputs.preflight_os == 'windows' && '["windows-2022"]' || inputs.preflight_os == 'ubuntu' && '["ubuntu-22.04","ubuntu-24.04"]' || '["windows-2022","ubuntu-22.04","ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
