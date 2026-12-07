@@ -133,6 +133,9 @@ jobs:
       - name: Verify restoration of saved documents after a Mac update
         if: inputs.validation == 'update-restore'
         run: bash Tests/mac-update-session.sh
+      - name: Copy a complete document and click to resume editing on macOS
+        if: inputs.validation == 'update-restore'
+        run: bash Tests/mac-document-copy.sh
       - name: Sign the verified update for Sparkle
         id: sign
         if: github.event_name == 'push' || inputs.publish
@@ -196,11 +199,15 @@ jobs:
         run: ./Tests/windows-update.ps1 -ZipPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip"
       - name: Extract the Windows desktop app for UI tests
         id: windows_extract
-        if: always() && !cancelled() && steps.windows_build.outcome == 'success' && inputs.validation != 'update-restore'
+        if: always() && !cancelled() && steps.windows_build.outcome == 'success'
         shell: pwsh
         run: |
           $exeDir = Join-Path $env:RUNNER_TEMP '轻页 round trip'
           Expand-Archive -LiteralPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip" -DestinationPath $exeDir
+      - name: Copy a complete document and click to resume editing on Windows
+        if: inputs.validation == 'update-restore'
+        shell: pwsh
+        run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe') --selection-only --require-exact-copy
       - name: Drag native tabs between windows and check document lifetime
         if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
         shell: pwsh
@@ -250,6 +257,9 @@ jobs:
       - name: Verify document restoration after update and restart
         if: inputs.validation == 'update-restore'
         run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-restore.py
+      - name: Copy a complete document and click to resume editing on Ubuntu
+        if: inputs.validation == 'update-restore'
+        run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-selection-copy.py
       - name: Open, edit, save and reopen a document in the installed GTK app
         if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
@@ -285,6 +295,9 @@ jobs:
       - name: Verify document restoration after update and restart
         if: inputs.validation == 'update-restore'
         run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-restore.py
+      - name: Copy a complete document and click to resume editing on Ubuntu
+        if: inputs.validation == 'update-restore'
+        run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-selection-copy.py
       - name: Verify the installed editor on Ubuntu 22.04
         if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh

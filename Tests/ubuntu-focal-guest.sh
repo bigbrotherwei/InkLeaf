@@ -44,5 +44,7 @@ runuser -u ubuntu -- env HOME=/home/ubuntu XDG_RUNTIME_DIR="$runtime" LANG=C.UTF
 if [[ $scope == update-restore ]]; then
   runuser -u ubuntu -- env HOME=/home/ubuntu XDG_RUNTIME_DIR="$runtime" LANG=C.UTF-8 \
     dbus-run-session -- xvfb-run -a bash /mnt/Tests/linux-smoke.sh --code-edit-only
+  runuser -u ubuntu -- env HOME=/home/ubuntu XDG_RUNTIME_DIR="$runtime" LANG=C.UTF-8 \
+    dbus-run-session -- xvfb-run -a /usr/bin/python3 -B /mnt/Tests/linux-selection-copy.py
 fi
 echo PASS > /dev/virtio-ports/org.inkleaf.test

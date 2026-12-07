@@ -9,6 +9,8 @@ const markdown = {footnotes: true, toc: true, mark: true, sub: true, sup: true, 
 let original = "";
 let baseline = "";
 let lastPublished = "";
+let cachedMarkdown;
+let contentChanges;
 let composing = false;
 let imageRange = null;
 let mediaTools;
@@ -64,9 +66,80 @@ function checkpointPendingEdits(editor) {
   }
 }
 
+function invalidateMarkdown(records) {
+  if (cachedMarkdown === undefined) return;
+  const body = editor.vditor.wysiwyg.element;
+  for (const record of records) {
+    // getValue serializes the body's children. Within a fenced block the
+    // editable source owns the Markdown, independently of preview repainting.
+    if (record.target === body && record.type === "attributes") continue;
+    const element = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
+    if (element?.closest('[data-type="code-block"] > .vditor-wysiwyg__preview')) continue;
+    cachedMarkdown = undefined;
+    break;
+  }
+}
+
+function currentMarkdown() {
+  // A toolbar command, undo, or IME may edit the DOM before the next input
+  // callback. Drain pending records before serving any cached document.
+  if (contentChanges) invalidateMarkdown(contentChanges.takeRecords());
+  if (!contentChanges || cachedMarkdown === undefined) {
+    cachedMarkdown = editor.getValue();
+  }
+  return cachedMarkdown;
+}
+
 function snapshot() {
-  const rendered = editor.getValue();
+  const rendered = currentMarkdown();
   return rendered === baseline ? original : rendered;
+}
+
+function installDocumentCopy(body) {
+  contentChanges = new MutationObserver(invalidateMarkdown);
+  contentChanges.observe(body, {subtree: true, childList: true, characterData: true, attributes: true});
+  let copiedDocument = false;
+
+  function selectDocument() {
+    if (document.activeElement !== body || composing) return false;
+    copiedDocument = false;
+    getSelection().selectAllChildren(body);
+    return true;
+  }
+
+  function wholeDocumentSelected() {
+    const selection = getSelection();
+    if (!selection.rangeCount || selection.isCollapsed) return false;
+    const range = selection.getRangeAt(0);
+    return range.startContainer === body && range.startOffset === 0 &&
+      range.endContainer === body && range.endOffset === body.childNodes.length;
+  }
+
+  body.addEventListener("keydown", event => {
+    const modifier = /Mac/.test(navigator.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    if (!event.defaultPrevented && !event.isComposing && modifier && !event.shiftKey && !event.altKey &&
+        event.key.toLowerCase() === "a" && selectDocument()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  body.addEventListener("copy", event => {
+    if (!event.clipboardData || !wholeDocumentSelected()) return;
+    event.clipboardData.setData("text/plain", snapshot());
+    copiedDocument = true;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  // Let a normal click place a fresh native caret even inside the previous
+  // full selection, where WebKit would otherwise prepare to drag its content.
+  body.addEventListener("pointerdown", event => {
+    if (copiedDocument && event.button === 0 && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey &&
+        !event.target.closest("button,input,select,[contenteditable=false]") && wholeDocumentSelected()) {
+      getSelection().removeAllRanges();
+      copiedDocument = false;
+    }
+  }, true);
+  return selectDocument;
 }
 
 function updateCount() {
@@ -236,6 +309,7 @@ const editor = new Vditor("editor", {
     installTableFormatting(editor, publish, tableSelection);
     mediaTools = installMediaTools(editor, publish, () => post("image"));
     tableLayout = installTableLayout(editor, publish);
+    window.ink.selectDocumentContents = installDocumentCopy(editor.vditor.wysiwyg.element);
     installTableNavigation(editor);
     editHistory = installEditHistory(editor);
     slashMenu = installSlashMenu(editor, publish);
@@ -291,7 +365,7 @@ window.ink = {
     toolbar.element.querySelectorAll('.vditor-menu--current:not([data-type="outline"])')
       .forEach(button => button.classList.remove("vditor-menu--current"));
     editor.enable(); // Vditor derives Undo/Redo availability from the new stack.
-    baseline = editor.getValue();
+    baseline = currentMarkdown();
     this.ready = true;
     outlineController.refresh();
     if (!value) editor.focus();

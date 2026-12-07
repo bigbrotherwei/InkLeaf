@@ -50,7 +50,7 @@ private final class EditorWebView: WKWebView {
     // The Edit menu sends selectAll: directly to the first responder without
     // a DOM keydown. Keep selection and subsequent typing in the same IPC queue.
     override func selectAll(_ sender: Any?) {
-        evaluateJavaScript("if (!window.ink?.selectCodeContents?.()) document.execCommand('selectAll')")
+        evaluateJavaScript("if (!window.ink?.selectCodeContents?.() && !window.ink?.selectDocumentContents?.()) document.execCommand('selectAll')")
     }
 }
 
