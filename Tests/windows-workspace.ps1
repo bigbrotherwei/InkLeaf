@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][int]$ProcessId,
-    [ValidateSet('state','close','placement','maximize','restore')][string]$Action = 'state',
+    [ValidateSet('state','close','placement','maximize','restore','arrange','tear','dropBody','merge')][string]$Action = 'state',
     [string]$Decisions = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -11,12 +11,65 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 public class WorkspaceProbe {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
     [DllImport("user32")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32", EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr window,int index);
     [DllImport("user32")] public static extern bool IsZoomed(IntPtr window);
     [DllImport("user32")] public static extern bool ShowWindowAsync(IntPtr window,int mode);
+    [DllImport("user32")] public static extern bool MoveWindow(IntPtr window,int x,int y,int width,int height,bool repaint);
+    [DllImport("user32")] static extern bool EnumChildWindows(IntPtr parent, Visitor callback, IntPtr data);
+    [DllImport("user32")] static extern IntPtr SendMessage(IntPtr window,int msg,IntPtr wparam,IntPtr lparam);
+    [DllImport("user32")] static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32")] static extern bool ScreenToClient(IntPtr window,ref Point p);
+    [DllImport("user32")] static extern bool ClientToScreen(IntPtr window,ref Point p);
+    [DllImport("user32")] static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32")] static extern bool GetCursorPos(out Point position);
+    [DllImport("user32")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(Point p);
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X,Y; }
+    public static IntPtr TabStrip(IntPtr host) {
+        IntPtr tab = IntPtr.Zero;
+        EnumChildWindows(host, delegate(IntPtr w,IntPtr data) {
+            var cls=new StringBuilder(128); GetClassName(w,cls,cls.Capacity);
+            if (cls.ToString().IndexOf("SysTabControl32",StringComparison.OrdinalIgnoreCase)<0) return true;
+            tab = w; return false;
+        },IntPtr.Zero);
+        if (tab == IntPtr.Zero) throw new InvalidOperationException("No native tab strip");
+        return tab;
+    }
+    static IntPtr Coords(int x,int y) { return new IntPtr((y<<16)|(x&65535)); }
+    public static void DragSelected(IntPtr host, int screenX, int screenY) {
+        IntPtr tab=TabStrip(host);
+        int index=SendMessage(tab,0x130B,IntPtr.Zero,IntPtr.Zero).ToInt32(); // TCM_GETCURSEL
+        int dpi=(int)GetDpiForWindow(tab);
+        int x=(index*150+40)*dpi/96, y=12*dpi/96;
+        Point start=new Point {X=x,Y=y}, cursor;
+        ClientToScreen(tab,ref start);
+        if (WindowFromPoint(start)==tab && SetCursorPos(start.X,start.Y) && GetCursorPos(out cursor) && cursor.X==start.X && cursor.Y==start.Y) {
+            Console.WriteLine("Using system mouse to drag the native tab");
+            Thread.Sleep(55);
+            mouse_event(2,0,0,0,UIntPtr.Zero);
+            try {
+                Thread.Sleep(45);
+                for (int step=1;step<=8;step++) {
+                    SetCursorPos(start.X+(screenX-start.X)*step/8,start.Y+(screenY-start.Y)*step/8);
+                    Thread.Sleep(22);
+                }
+            } finally { mouse_event(4,0,0,0,UIntPtr.Zero); }
+            Thread.Sleep(60);
+            return;
+        }
+        Console.WriteLine("Test desktop has no system cursor; delivering native tab mouse messages");
+        Point target=new Point {X=screenX,Y=screenY}; ScreenToClient(tab,ref target);
+        SendMessage(tab,0x0201,new IntPtr(1),Coords(x,y));
+        for (int step=1;step<=8;step++) {
+            SendMessage(tab,0x0200,new IntPtr(1),Coords(x+(target.X-x)*step/8,y+(target.Y-y)*step/8));
+            Thread.Sleep(12);
+        }
+        SendMessage(tab,0x0202,IntPtr.Zero,Coords(target.X,target.Y));
+    }
     public static bool Caption(IntPtr window) { return (GetWindowLong(window,-16) & 0x00C00000)!=0; }
     delegate bool Visitor(IntPtr w, IntPtr data);
     [DllImport("user32")] static extern bool EnumThreadWindows(int thread, Visitor callback, IntPtr data);
@@ -59,6 +112,28 @@ if ($Action -in @('placement','maximize','restore')) {
     } else {
         $mode=if ($Action -eq 'maximize') {3} else {9}
         [void][WorkspaceProbe]::ShowWindowAsync($handle,$mode)
+    }
+    exit
+}
+if ($Action -in @('arrange','tear','dropBody','merge')) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $area=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $single=@($hosts | Where-Object { [WorkspaceProbe]::Text($_).Contains('Drop B.markdown') })
+    if ($single.Count -ne 1) {throw 'Expected one active Drop B tab'}
+    $other=@($hosts | Where-Object { $_ -ne $single[0] })
+    if ($Action -eq 'arrange') {
+        $y=if ($other.Count) {$area.Top+164} else {$area.Top+10}
+        [void][WorkspaceProbe]::MoveWindow($single[0],$area.Left+8,$y,610,400,$true)
+        if ($other.Count) {[void][WorkspaceProbe]::MoveWindow($other[0],$area.Left+8,$area.Top+10,610,400,$true)}
+    } elseif ($Action -eq 'tear') {
+        [WorkspaceProbe]::DragSelected($single[0],$area.Right-22,$area.Top+100)
+    } else {
+        if ($other.Count -ne 1) {throw 'Expected one other editor window'}
+        $tab=[WorkspaceProbe]::TabStrip($other[0])
+        $r=New-Object WorkspaceProbe+Rect
+        [void][WorkspaceProbe]::GetWindowRect($tab,[ref]$r)
+        $y=if ($Action -eq 'merge') {$r.Top+12} else {$r.Bottom+24}
+        [WorkspaceProbe]::DragSelected($single[0],$r.Right-6,$y)
     }
     exit
 }

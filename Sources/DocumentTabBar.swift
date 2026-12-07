@@ -185,21 +185,87 @@ private final class TabSelectButton: NSButton {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     private var press: NSPoint?
+    private weak var dropHost: DocumentHostWindow?
+    private var escapeMonitor: Any?
+
+    private func screenPoint(_ event: NSEvent) -> NSPoint? {
+        event.window?.convertPoint(toScreen: event.locationInWindow)
+    }
+
+    private func windowAt(_ point: NSPoint) -> Int {
+        NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+    }
+
+    private func isDesktop(_ number: Int) -> Bool {
+        guard number > 0 else { return true }
+        // Finder's desktop background and icons are windows below normal level.
+        let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(number)) as? [[String: Any]]
+        return (info?.first?[kCGWindowLayer as String] as? Int ?? 0) < Int(CGWindowLevelForKey(.normalWindow))
+    }
+
+    private func destination(at point: NSPoint) -> DocumentHostWindow? {
+        guard let host = NSApp.window(withWindowNumber: windowAt(point)) as? DocumentHostWindow,
+              let owner = host.windowController as? EditorWindow, editor?.canMerge(into: owner) == true else { return nil }
+        let tabBar = host.tabBar
+        let local = tabBar.convert(host.convertPoint(fromScreen: point), from: nil)
+        return tabBar.isDropPoint(local) ? host : nil
+    }
+
+    private func finishDrag() {
+        press = nil
+        dropHost?.tabBar.showsDropTarget = false
+        dropHost = nil
+        if let escapeMonitor {
+            NSEvent.removeMonitor(escapeMonitor)
+            self.escapeMonitor = nil
+            NSCursor.pop()
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {
-        press = event.locationInWindow
+        finishDrag()
+        press = screenPoint(event)
         _ = sendAction(action, to: target)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let origin = press, abs(event.locationInWindow.y - origin.y) > 25,
-              let editor, editor.tabGroup.members.count > 1 else { return }
-        press = nil
-        editor.detachTab(nil)
-        editor.window?.performDrag(with: event)
+        guard let press, let point = screenPoint(event), hypot(point.x - press.x, point.y - press.y) >= 5 else { return }
+        if escapeMonitor == nil {
+            NSCursor.closedHand.push()
+            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] key in
+                guard key.keyCode == 53 else { return key }
+                self?.finishDrag()
+                return nil
+            }
+        }
+        let target = destination(at: point)
+        if target !== dropHost {
+            dropHost?.tabBar.showsDropTarget = false
+            dropHost = target
+            dropHost?.tabBar.showsDropTarget = true
+        }
     }
 
-    override func mouseUp(with event: NSEvent) { press = nil }
+    override func mouseUp(with event: NSEvent) {
+        let origin = press, dragged = escapeMonitor != nil
+        finishDrag()
+        guard dragged, let origin, let point = screenPoint(event), let editor else { return }
+        if let target = destination(at: point)?.windowController as? EditorWindow {
+            editor.mergeTab(into: target)
+        } else if editor.tabGroup.members.count > 1 {
+            let number = windowAt(point)
+            let leftSourceStrip = number == window?.windowNumber && abs(point.y - origin.y) > 25
+            guard leftSourceStrip || isDesktop(number) else { return }
+            editor.detachTab(nil)
+            if let detached = editor.window {
+                let proposed = NSRect(x: point.x - 270, y: point.y - detached.frame.height + 46,
+                                      width: detached.frame.width, height: detached.frame.height)
+                let screen = NSScreen.screens.first { $0.frame.contains(point) }
+                detached.setFrame(detached.constrainFrameRect(proposed, to: screen), display: true)
+            }
+        }
+    }
+
 }
 
 private final class TabCloseButton: NSButton {
@@ -348,6 +414,14 @@ final class DocumentTabBar: NSView {
             needsDisplay = true
         }
     }
+    fileprivate var showsDropTarget = false {
+        didSet { if showsDropTarget != oldValue { needsDisplay = true } }
+    }
+
+    fileprivate func isDropPoint(_ point: NSPoint) -> Bool {
+        bounds.contains(point) && point.y >= Self.trafficHeight && point.x >= brandWidth
+    }
+
     private var brandWidth: CGFloat {
         let desired = outlineRule.isEmpty ? 142 : outlineRule.upperBound
         let scale = window?.backingScaleFactor ?? 1
@@ -467,6 +541,10 @@ final class DocumentTabBar: NSView {
         }
         let start = outlineRule.isEmpty ? 0 : brandWidth
         NSRect(x:start,y:bounds.maxY-1,width:bounds.width-start,height:1).fill()
+        if showsDropTarget {
+            NSColor.controlAccentColor.setFill()
+            NSRect(x:brandWidth + 4, y:bounds.maxY - 3, width:bounds.width - brandWidth - 8, height:3).fill()
+        }
     }
 
     override func mouseDown(with event: NSEvent) {

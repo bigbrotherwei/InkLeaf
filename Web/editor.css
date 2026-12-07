@@ -367,7 +367,7 @@ dialog::backdrop { background: var(--backdrop); }
   max-height: calc(100vh - 12px); border-radius: 11px; box-shadow: var(--popover-shadow);
 }
 #table-picker::backdrop { background: transparent; }
-body:has(#table-picker[open]) :is(#table-edges, #editor .vditor-panel) { visibility: hidden; }
+body.table-picker-open :is(#table-edges, #editor .vditor-panel) { visibility: hidden; }
 #table-picker .tool-form { --dialog-gutter: 14px; }
 .table-picker-head { display: flex; align-items: baseline; justify-content: space-between; padding: 13px var(--dialog-gutter) 10px; }
 #table-picker h2 { padding: 0; font-size: 14px; }
@@ -415,15 +415,17 @@ body:has(#table-picker[open]) :is(#table-edges, #editor .vditor-panel) { visibil
   border-radius: 8px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), var(--shadow);
 }
 #editor .vditor-panel:empty,
+#editor:has(#link-panel:not([hidden])) .vditor-panel,
+#editor .vditor-panel[data-context="a"],
 #editor .vditor-panel[data-context="code-block"] { display: none !important; }
-#editor .vditor-panel[data-context="a"] {
+#link-panel {
   position: fixed; z-index: 6; left: var(--link-left, 8px) !important; top: var(--link-top, 8px) !important;
   width: min(360px, calc(100vw - 16px)); max-width: none; max-height: var(--link-height, calc(100vh - 16px));
   overflow: auto; overscroll-behavior: contain; padding: 14px 16px 16px;
   border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--popover-shadow);
   color: var(--ink); background: var(--paper); opacity: 1; font: 13px/1.4 var(--ui-font); white-space: normal;
 }
-#editor:has(.vditor-panel[data-context="a"]:not([style*="display: none"])) .vditor-toolbar [data-type="link"]::after { display: none; }
+#editor:has(#link-panel:not([hidden])) .vditor-toolbar [data-type="link"]::after { display: none; }
 .link-panel-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 11px;
 }
@@ -432,6 +434,7 @@ body:has(#table-picker[open]) :is(#table-edges, #editor .vditor-panel) { visibil
   padding: 4px 11px; border: 0; border-radius: 5px; background: var(--soft); color: var(--accent);
   font: 550 12px/18px var(--ui-font); cursor: pointer;
 }
+.link-panel-head [data-link-cancel] { margin-left: auto; margin-right: 6px; color: var(--muted); background: transparent; }
 .link-panel-head button:hover { background: var(--selection); }
 .link-panel-head button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .link-panel-field { display: grid; gap: 4px; min-width: 0; }

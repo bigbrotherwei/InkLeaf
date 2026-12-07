@@ -255,4 +255,21 @@ await until(() => !retainedNumber.isConnected && numbers().some(node => Number(n
   "滚动到长代码后半段未更新可见行号");
 assert(numbers().length < 100 && await window.ink.flush() === longCode, "不可见行号没有移出，或长代码内容发生改变");
 
+const columns = Array.from({length:15}, (_, i) => "Column" + i);
+window.ink.load("```text\nline 1\nline 2\n```\n\n| " + columns.join(" | ") +
+  " |\n| " + columns.map(() => "---").join(" | ") + " |\n| " + columns.join(" | ") + " |\n");
+await until(() => numbers().length === 2 && rich.querySelector("table")?.scrollWidth > rich.querySelector("table").clientWidth,
+  "未能创建并排可见的代码行号与宽表格");
+const wideTable = rich.querySelector("table"), visibleCode = preview().querySelector("code");
+const originalRect = visibleCode.getBoundingClientRect;
+await wait(150);
+let codeMeasurements = 0;
+visibleCode.getBoundingClientRect = function () { codeMeasurements++; return originalRect.call(this); };
+try {
+  wideTable.scrollLeft = 48;
+  await until(() => wideTable.scrollLeft > 0, "表格没有横向滚动");
+  await wait(80);
+  assert(codeMeasurements === 0 && numbers().length === 2, "横向滚动独立表格触发了代码行号重排");
+} finally { delete visibleCode.getBoundingClientRect; }
+
 return true;

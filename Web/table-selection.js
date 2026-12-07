@@ -407,8 +407,7 @@ function installTableSelection(editor, publish) {
     return {cell:target, u:(x-box.left)/box.width, v:(y-box.top)/box.height};
   }
   function place(el, x, y) {
-    el.style.left = Math.round(x) + "px";
-    el.style.top = Math.round(y) + "px";
+    el.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px)";
   }
   function gripCell() {
     const anchor = selection?.cell || inserted?.cell || hover || editingCell();
@@ -438,12 +437,21 @@ function installTableSelection(editor, publish) {
           squares += "M"+(x-3)+" "+(y-3)+"h6v6h-6z ";
       }
     }
-    corners.setAttribute("d", squares);
+    if (corners.getAttribute("d") !== squares) corners.setAttribute("d", squares);
   }
+  function pressed(grip, active) {
+    const value = String(active);
+    if (grip.getAttribute("aria-pressed") !== value) grip.setAttribute("aria-pressed", value);
+  }
+  function hideControl(control, hidden) {
+    if (control.hidden !== hidden) control.hidden = hidden;
+  }
+  let lastAnchor = null;
   function draw() {
     if (chrome.hasAttribute("data-reordering")) return;
     const scope = dragPreview || selection || inserted;
     const cell = dragPreview?.cell || gripCell(), anchor = scope?.cell || cell;
+    lastAnchor = cell;
     if (!cell?.isConnected || composing) {
       if (!chrome.hidden) chrome.hidden = true;
       return;
@@ -462,27 +470,28 @@ function installTableSelection(editor, publish) {
     const gutter = Math.max(area.left, grid.left - 16);
     drawCorners(table, grid, area, scope);
     place(cornerGrip, gutter, cap - 17);
-    cornerGrip.setAttribute("aria-pressed", String(selection?.axis === "table"));
+    pressed(cornerGrip, selection?.axis === "table");
     place(rowGrip, gutter, clamp(y - 16, area.top, area.bottom - 32));
     place(colGrip, clamp(x - 16, grid.left, grid.right - 32), cap - 17);
     const highlighted = dragPreview || selection;
-    rowGrip.setAttribute("aria-pressed", String(highlighted?.axis === "row" && highlighted.indexes.has(indexOf(cell, "row"))));
-    colGrip.setAttribute("aria-pressed", String(highlighted?.axis === "col" && highlighted.indexes.has(indexOf(cell, "col"))));
-    addRow.hidden = !!scope || cell.parentElement.rowIndex !== table.rows.length-1 || grid.bottom + 19 > area.bottom;
-    addCol.hidden = !!scope || cell.cellIndex !== cell.parentElement.cells.length-1 || box.right > grid.right + 1;
-    place(addRow, x - 16, grid.bottom);
-    place(addCol, box.right, y - 16);
-    menu.hidden = !scope || !!dragPreview;
+    pressed(rowGrip, highlighted?.axis === "row" && highlighted.indexes.has(indexOf(cell, "row")));
+    pressed(colGrip, highlighted?.axis === "col" && highlighted.indexes.has(indexOf(cell, "col")));
+    hideControl(addRow, !!scope || cell.parentElement.rowIndex !== table.rows.length-1 || grid.bottom + 19 > area.bottom);
+    hideControl(addCol, !!scope || cell.cellIndex !== cell.parentElement.cells.length-1 || box.right > grid.right + 1);
+    if (!addRow.hidden) place(addRow, x - 16, grid.bottom);
+    if (!addCol.hidden) place(addCol, box.right, y - 16);
+    hideControl(menu, !scope || !!dragPreview);
     if (!menu.hidden) {
-      menu.dataset.axis = scope.axis;
+      if (menu.dataset.axis !== scope.axis) menu.dataset.axis = scope.axis;
       const unit = scope.axis === "row" ? " 行" : " 列";
-      if (scope.axis === "rect") count.textContent = (scope.lastRow-scope.firstRow+1) + " 行 × " + (scope.lastCol-scope.firstCol+1) + " 列";
-      else count.textContent = scope.axis === "table" ? "整张表格" : selection?.indexes.size > 1 ? selection.indexes.size + unit : "第 " + (indexOf(anchor, scope.axis) + 1) + unit;
+      const label = scope.axis === "rect" ? (scope.lastRow-scope.firstRow+1) + " 行 × " + (scope.lastCol-scope.firstCol+1) + " 列" :
+        scope.axis === "table" ? "整张表格" : selection?.indexes.size > 1 ? selection.indexes.size + unit : "第 " + (indexOf(anchor, scope.axis) + 1) + unit;
+      if (count.textContent !== label) count.textContent = label;
       for (const item of structure.querySelectorAll("button")) {
         const [axis, command] = item.dataset.tableAction.split("-");
-        item.hidden = scope.axis === "rect" || scope.axis === "table"
+        hideControl(item, scope.axis === "rect" || scope.axis === "table"
           ? !(command === "after" || (command === "clear" && axis === scope.axis))
-          : axis !== scope.axis || (command === "move" && !selection);
+          : axis !== scope.axis || (command === "move" && !selection));
       }
       menu.style.maxWidth = Math.max(1, area.width - 8) + "px";
       menu.style.maxHeight = Math.max(1, area.height - 8) + "px";
@@ -867,7 +876,8 @@ function installTableSelection(editor, publish) {
       hover = null;
     }
   }, true);
-  function viewportChanged() {
+  function viewportChanged(event) {
+    if (!lastAnchor?.isConnected || (event?.type === "scroll" && !event.target.contains(lastAnchor))) return;
     if (!dragPreview) showGrip(null);
     draw();
   }

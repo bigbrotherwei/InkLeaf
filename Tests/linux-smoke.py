@@ -82,10 +82,88 @@ def focus_document(window):
     return wid
 
 
+def drag_tab(page, destination):
+    def center(widget):
+        host = widget.get_toplevel()
+        _, wx, wy = host.get_window().get_origin()
+        x, y = widget.translate_coordinates(host, widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
+        return wx + x, wy + y
+
+    def settle():
+        deadline = time.monotonic() + 0.12
+        wait_for(lambda: time.monotonic() >= deadline, "GTK drag motion")
+
+    sx, sy = center(page.caption)
+    dx, dy = center(destination.caption) if hasattr(destination, "caption") else destination
+    press("mousemove", str(sx), str(sy), "mousedown", "1")
+    try:
+        # Leave the notebook header vertically before entering the other
+        # window. Horizontal movement within a header just reorders tabs.
+        for x, y in [(sx, sy + 96), (sx, sy + 110), (dx, dy + 12), (dx, dy)]:
+            settle()
+            press("mousemove", str(x), str(y))
+        settle()
+    finally:
+        press("mouseup", "1")
+    settle()
+
+
+def check_tab_transfer(host, page, sibling):
+    screen = host.get_screen()
+    width = screen.get_width() // 2 - 30
+    desktop = (screen.get_width() - 8, screen.get_height() - 8)
+    original_size = host.get_size()
+
+    def place(window, x):
+        window.move(x, 12)
+        window.resize(width, 450)
+        wait_for(lambda: abs(window.get_size()[0] - width) <= 2 and abs(window.get_position()[0] - x) <= 2,
+                 "side-by-side document windows")
+
+    place(host, 10)
+    page.present()
+    # A live JS object, an unsaved edit and a viewport inside the document
+    # cover state that would be lost by reopening the file in a new WebView.
+    original_web = page.web
+    assert evaluate(page, """(() => {
+      const body = editor.vditor.wysiwyg.element, target = body.querySelectorAll('p')[35];
+      window.tabTransferBody = body; body.focus(); getSelection().collapse(target.firstChild, 2);
+      document.execCommand('insertText', false, 'unsaved transfer');
+      target.scrollIntoView({block:'center'}); return true;
+    })()""")
+    wait_for(lambda: "unsaved transfer" in page.current, "unsaved document before tab drag")
+    top = evaluate(page, "window.tabTransferBody.scrollTop")
+    assert top > 100
+
+    for by_menu in [True, False]:
+        if by_menu:
+            host.detach_current()
+        else:
+            drag_tab(page, desktop)
+        child = wait_for(lambda: page.get_toplevel() if page.get_toplevel() in app.workspaces() and
+                         page.get_toplevel() is not host else None, "detached document window")
+        place(child, width + 38)
+        assert child.active_page is page and len(app.workspaces()) == 2
+        # Dropping a single remaining tab on the desktop keeps that same window.
+        if by_menu:
+            drag_tab(page, desktop)
+            assert page.get_toplevel() is child and len(app.workspaces()) == 2
+        drag_tab(page, sibling)
+        wait_for(lambda: app.workspaces() == [host] and host.active_page is page, "rejoined tab and closed empty source")
+        assert page.web is original_web and app.find_page(page.document.path) is page
+        assert evaluate(page, "window.tabTransferBody === editor.vditor.wysiwyg.element && window.ink.snapshot().includes('unsaved transfer')")
+        assert abs(evaluate(page, "window.tabTransferBody.scrollTop") - top) <= 3
+    evaluate(page, "window.ink.history('undo'); true")
+    wait_for(lambda: "unsaved transfer" not in page.current, "undo survives detaching and merging")
+    assert page.current == page.document.saved and "unsaved transfer" not in page.document.path.read_text()
+    host.resize(*original_size)
+    print("PASS native GTK tab drag, rejoin, reading position, unsaved edit and undo", flush=True)
+
+
 def check_file_drop(window):
     files = [scratch / "Drop A.md", scratch / "Drop B.markdown"]
     for path in files:
-        path.write_text("# " + path.stem)
+        path.write_text("# " + path.stem + ("\n\n" + "\n\n".join(f"Paragraph {i}" for i in range(80)) if path == files[0] else ""))
     source = Gtk.Window(type=Gtk.WindowType.POPUP)
     source.set_default_size(90, 50)
     source.move(0, 0)
@@ -123,11 +201,11 @@ def check_file_drop(window):
     focus_document(window)
     press("key", "ctrl+Tab")
     wait_for(lambda: host.active_page is first, "Ctrl+Tab switches to next document")
-    host.detach_current()
-    assert len(app.workspaces()) == 2 and first.get_toplevel().active_page is first
-    app.close_page(first)
-    wait_for(lambda: len(app.workspaces()) == 1, "close detached document")
     second = app.find_page(files[1])
+    check_tab_transfer(host, first, second)
+    # This button was constructed by a previous owner of the tab.
+    host.notebook.get_tab_label(first).get_children()[-1].clicked()
+    wait_for(lambda: first not in app.pages(), "close transferred document")
     second.present()
     app.close_page(second)
     wait_for(lambda: app.pages() == [window], "close dropped tabs, keeping original editor")
@@ -254,6 +332,19 @@ print(f"Python {sys.version.split()[0]}, WebKitGTK {WebKit2.get_major_version()}
 window = open_file()
 assert evaluate(window, "Boolean(document.querySelector('.vditor-reset table td'))")
 wait_for(lambda: evaluate(window, "Boolean(document.querySelector('.vditor-reset img')?.naturalWidth)"), "relative image")
+links = Path(__file__).with_name("link-panel.js").read_text()
+evaluate(window, """(async () => {
+    const doc = window.ink.snapshot();
+    try { return await (async () => {""" + links + """})(); }
+    finally { window.ink.load(doc); }
+})().then(ok => window.linkCheck = {ok}, error => window.linkCheck = {error: String(error)}); true""")
+link_check = wait_for(lambda: evaluate(window, "window.linkCheck || null"), "editing and cancelling links")
+assert link_check == {"ok": True}, link_check
+print("PASS link drafts, empty confirmations and undo in WebKitGTK", flush=True)
+evaluate(window, Path(__file__).with_name("document-scroll.js").read_text())
+scroll = wait_for(lambda: evaluate(window, "window.inkScrollReport || null"), "long document scroll", timeout=45)
+assert "error" not in scroll, scroll
+print("Document scroll:", json.dumps(scroll), flush=True)
 diagram_position = Path(__file__).with_name("diagram-toolbar-position.js").read_text()
 for label in ("编辑代码", "收起代码"):
     check = diagram_position + "(" + json.dumps(label) + ")"

@@ -89,6 +89,10 @@ function installMediaTools(editor, publish, pickImage) {
   installInlineHtmlRendering(internal.lute);
   const el = id => document.getElementById(id);
   const tableDialog = el("table-picker"), imageDialog = el("image-settings");
+  // Reflect just this dialog's open state. A body-wide :has() would recheck
+  // the entire document when floating controls move during scrolling.
+  new MutationObserver(() => document.body.classList.toggle("table-picker-open", tableDialog.open))
+    .observe(tableDialog, {attributes:true, attributeFilter:["open"]});
   const grid = el("table-grid"), rows = el("table-rows"), cols = el("table-cols");
   const width = el("image-width"), url = el("image-url"), alt = el("image-alt"), title = el("image-title");
   let tableRange, activeImage, epoch = 0;

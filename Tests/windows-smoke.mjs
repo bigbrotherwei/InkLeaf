@@ -232,7 +232,8 @@ async function shortcut(send, key, code, vk, modifiers=2) {
 async function checkWorkspace(send, pid, port, originalId) {
   const names = ['Drop A.md','Drop B.markdown'];
   const files = names.map(name => path.join(work,name));
-  await Promise.all(files.map((file,i) => writeFile(file,'# ' + names[i] + '\n')));
+  const paragraphs = Array.from({length:52}, (_, i) => 'Paragraph ' + i + ' for the window test.').join('\n\n');
+  await Promise.all(files.map((file,i) => writeFile(file,'# ' + names[i] + '\n\n' + paragraphs + '\n')));
   const listPages = async () => (await (await fetch('http://127.0.0.1:'+port+'/json/list')).json())
     .filter(p => p.type === 'page' && p.url.startsWith('https://document.inkleaf.invalid/'));
   const data = {items:[],files,dragOperationsMask:1};
@@ -290,6 +291,42 @@ async function checkWorkspace(send, pid, port, originalId) {
       await rpc('Input.insertText',{text:' pending'});
       await until('Unsaved edit missing from tab', () => evaluate(rpc,"window.ink.snapshot().includes(' pending')"));
     }
+    // Send mouse messages to the real Win32 tab strip even on unattended runners.
+    // Keep this same CDP connection across the move to detect a recreated WebView.
+    const moving=tabs.get(names[1]);
+    workspace(pid,'arrange');
+    await evaluate(moving,`(() => {
+      const area=editor.vditor.wysiwyg.element,p=area.querySelectorAll('p')[25];
+      p.scrollIntoView({block:'center'}); area.focus({preventScroll:true});
+      getSelection().collapse(p.firstChild,p.firstChild.length);
+    })()`);
+    await moving('Input.insertText',{text:' merge-test-edit'});
+    const readState=() => evaluate(moving,`({
+      selected:getSelection().toString(), top:editor.vditor.wysiwyg.element.scrollTop,
+      edited:window.ink.snapshot().includes(' merge-test-edit')})`);
+    await until('Missing edit before detaching tab',async () => (await readState()).edited);
+    await sleep(280);
+    await evaluate(moving,`(() => {
+      const node=[...editor.vditor.wysiwyg.element.querySelectorAll('p')].find(p=>p.textContent.includes('merge-test-edit')).firstChild;
+      getSelection().setBaseAndExtent(node,0,node,9);
+    })()`);
+    const savedState=await readState();
+    assert(savedState.top>50 && savedState.selected.length>0);
+    workspace(pid,'tear');
+    await until('Dragging a live tab to the desktop did not detach it',() => workspace(pid).length===2);
+    workspace(pid,'arrange');
+    workspace(pid,'dropBody');
+    assert.equal(workspace(pid).length,2,'Dropping over a document body should cancel the move');
+    workspace(pid,'merge');
+    await assertActive(names[1]);
+    const moved=await readState();
+    assert.equal(moved.selected,savedState.selected,'Moving cleared the selection');
+    assert(moved.edited && Math.abs(moved.top-savedState.top)<=3,'Moving reset text or reading position');
+    assert((await listPages()).some(page => page.id===reopened.id),'Moving replaced the live WebView');
+    await shortcut(moving,'z','KeyZ',90);
+    await until('Moving cleared the undo history',async () => !(await readState()).edited);
+    assert(await evaluate(moving,"window.ink.snapshot().includes(' pending')"),'Undo removed an unrelated edit');
+    console.log('PASS native tab tear-off and merge retain the same live document, selection, scroll and undo');
     workspace(pid,'close','no,cancel');
     await until('Cancelling exit must preserve all three documents', async () => (await listPages()).length === 3);
     assert(await evaluate(tabs.get(names[0]),"window.ink.snapshot().includes(' pending')"),'Falsely discarded an earlier tab before exit completed');
@@ -307,6 +344,15 @@ try {
   const diagramPosition = await readFile(new URL('./diagram-toolbar-position.js', import.meta.url), 'utf8');
   let originalSize, changedSize;
   await launchAndCheck(1, async (send, evaluate, pid) => {
+    const links = await readFile(new URL('./link-panel.js', import.meta.url), 'utf8');
+    assert.equal(await evaluate(`(async () => { const doc = window.ink.snapshot();
+      try { return await (async () => { ${links} })(); } finally { window.ink.load(doc); }
+    })()`), true);
+    console.log('PASS link drafts, empty confirmations and undo in WebView2');
+    await evaluate(await readFile(new URL('./document-scroll.js', import.meta.url), 'utf8'));
+    const scroll = await until('Scrolling the benchmark document', () => evaluate('window.inkScrollReport'), 45000);
+    assert(!scroll.error, scroll.error);
+    console.log('Document scroll:', JSON.stringify(scroll));
     const before = workspace(pid, 'placement');
     await evaluate("document.querySelector('.vditor-wysiwyg [contenteditable=true],.vditor-wysiwyg[contenteditable=true]').focus()");
     await shortcut(send,'F11','F11',122,0);

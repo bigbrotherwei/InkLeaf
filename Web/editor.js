@@ -197,7 +197,6 @@ const editor = new Vditor("editor", {
     for (const command of panel.querySelectorAll('button:is([data-type="up"],[data-type="down"],[data-type="remove"])')) {
       command.remove();
     }
-    if (type === "a") linkPanel?.showNative();
     tableSelection?.controls();
   },
   toolbarConfig: {pin: false}, link: {isOpen: false, click: anchor => linkPanel?.edit(anchor)},
@@ -262,6 +261,7 @@ window.ink = {
     hideSavedNotice();
     codeLanguagePicker.close();
     slashMenu.close();
+    linkPanel.close();
     mediaTools.reset();
     editHistory.reset();
     tableLayout.reset();
@@ -318,8 +318,12 @@ root.addEventListener("keydown", event => {
     event.stopPropagation();
   }
 }, true);
-document.addEventListener("compositionstart", () => { composing = true; }, true);
-document.addEventListener("compositionend", () => { composing = false; setTimeout(publish, 0); }, true);
+document.addEventListener("compositionstart", event => {
+  if (editor.vditor.wysiwyg.element.contains(event.target)) composing = true;
+}, true);
+document.addEventListener("compositionend", () => {
+  if (composing) { composing = false; setTimeout(publish, 0); }
+}, true);
 
 function documentAnchor(body, id) {
   if (!id) return null;
@@ -364,6 +368,7 @@ document.addEventListener("click", event => {
   if (!followLink) return;
   event.stopPropagation();
   const href = anchor.getAttribute("href");
+  if (!href.trim()) return;
   if (href.startsWith("#")) {
     let id = href.slice(1);
     try { id = decodeURIComponent(id); } catch {}

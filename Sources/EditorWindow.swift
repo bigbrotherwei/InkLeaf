@@ -235,6 +235,25 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         window?.makeFirstResponder(web)
     }
 
+    func canMerge(into target: EditorWindow) -> Bool {
+        guard !closing, !target.closing, tabGroup !== target.tabGroup,
+              target.tabGroup.selected === target, let destination = target.hostWindow,
+              destination.isVisible, !destination.isMiniaturized, destination.attachedSheet == nil,
+              let source = tabGroup.selected?.window, source.attachedSheet == nil else { return false }
+        return true
+    }
+
+    func mergeTab(into target: EditorWindow) {
+        guard canMerge(into: target) else { return }
+        let wasLastTab = tabGroup.members.count == 1
+        tabGroup.remove(self)
+        // The old host becomes a parked window after select exchanges the two
+        // controllers. Closing it would also close its NSDocument.
+        if wasLastTab { window?.orderOut(nil) }
+        tabGroup = target.tabGroup
+        tabGroup.add(self)
+    }
+
     @objc func closeTab(_ sender: Any?) {
         guard !closing, let model, tabGroup.selected?.window?.attachedSheet == nil else { return }
         // A background WebKit process can suspend before it acknowledges flush.

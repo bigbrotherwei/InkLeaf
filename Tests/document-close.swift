@@ -250,15 +250,15 @@ enum VerifyClose {
         try checkStrip(thirdEditor, expected: names, narrow: true)
         host.setContentSize(.init(width: 1100, height: 720))
         try await Task.sleep(nanoseconds: 140_000_000)
-        let (detached, detachedEditor, _) = try open("拖出测试页")
+        let (detached, detachedEditor, _) = try open("拖出测试页", content: tabMarkdown)
         defer { if isOpen(detached) { detached.close() } }
         try click(tabControl(detachedEditor, name: thirdName + ".md", id: "tabSelect"))
         let dragTab = try tabControl(thirdEditor, name: detachedEditor.documentName, id: "tabSelect")
         let rect = frame(dragTab), start = NSPoint(x: rect.midX, y: rect.midY)
         let end = NSPoint(x: start.x, y: start.y - 40)
-        func mouseEvent(_ type: NSEvent.EventType, _ location: NSPoint) throws -> NSEvent {
+        func mouseEvent(_ type: NSEvent.EventType, _ location: NSPoint, in window: NSWindow) throws -> NSEvent {
             guard let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else {
                 throw CheckError(message: "未能生成拖出标签的鼠标事件")
             }
@@ -266,9 +266,9 @@ enum VerifyClose {
         }
         // Post the full sequence through AppKit: mousedown selects an initially
         // inactive tab, dragging it out must then move that same document.
-        NSApp.postEvent(try mouseEvent(.leftMouseUp, end), atStart: true)
-        NSApp.postEvent(try mouseEvent(.leftMouseDragged, end), atStart: true)
-        host.sendEvent(try mouseEvent(.leftMouseDown, start))
+        NSApp.postEvent(try mouseEvent(.leftMouseUp, end, in: host), atStart: true)
+        NSApp.postEvent(try mouseEvent(.leftMouseDragged, end, in: host), atStart: true)
+        host.sendEvent(try mouseEvent(.leftMouseDown, start, in: host))
         try await wait("拖出后台标签后未建立独立文档窗口") {
             detachedEditor.tabGroup.members.count == 1 && detachedEditor.window !== host && shown(detachedEditor)
         }
@@ -278,8 +278,31 @@ enum VerifyClose {
               [previous,detachedEditor].allSatisfy({ $0.web.layer?.zPosition == 1 && !$0.web.isAccessibilityHidden() }) else {
             throw CheckError(message: "拖出标签影响了原窗口里的其他文档")
         }
+        guard let floating = detachedEditor.window else { throw CheckError(message: "分离页缺少窗口") }
+        let page = detachedEditor.web
+        try await edit(detachedEditor)
+        _ = try await page.evaluateJavaScript("checkpointPendingEdits(editor); editor.vditor.wysiwyg.element.scrollTop = 220")
+        let state = "JSON.stringify([editor.vditor.wysiwyg.element.scrollTop,editor.vditor.wysiwyg.element.textContent,editor.vditor.undo.wysiwyg.undoStack.length])"
+        let beforeMerge = try await page.evaluateJavaScript(state) as? String
+        // Leave the destination's tab strip exposed even on a single small screen.
+        floating.setFrameTopLeftPoint(.init(x: host.frame.minX, y: host.frame.maxY - 150))
+        let from = frame(try tabControl(detachedEditor, name: detachedEditor.documentName, id: "tabSelect"))
+        let to = frame(try tabControl(previous, name: previous.documentName, id: "tabSelect"))
+        let finish = floating.convertPoint(fromScreen: host.convertPoint(toScreen: .init(x: to.midX, y: to.midY)))
+        NSApp.postEvent(try mouseEvent(.leftMouseUp, finish, in: floating), atStart: true)
+        NSApp.postEvent(try mouseEvent(.leftMouseDragged, finish, in: floating), atStart: true)
+        floating.sendEvent(try mouseEvent(.leftMouseDown, .init(x: from.midX, y: from.midY), in: floating))
+        try await wait("独立文档拖回标签栏后未合并") { shown(detachedEditor) && detachedEditor.window === host && !floating.isVisible }
+        try checkStrip(detachedEditor, expected: names + [detachedEditor.documentName])
+        let afterMerge = try await page.evaluateJavaScript(state) as? String
+        guard detachedEditor.web === page, detached.isDocumentEdited, beforeMerge == afterMerge,
+              isOpen(detached), beforeMerge?.contains("已修改") == true else {
+            throw CheckError(message: "合并后丢失未保存修改、滚动位置或撤销记录")
+        }
         try click(tabControl(detachedEditor, name: detachedEditor.documentName, id: "tabClose"))
-        try await wait("关闭拖出的窗口失败") { !isOpen(detached) }
+        try await answer(host, "\u{8}", ["不存储", "不保存", "Don't Save", "Don’t Save", "Delete"])
+        try await wait("合并后的标签未关闭") { !isOpen(detached) }
+        print("PASS · 拖出文档再拖回另一窗口，保留正文、撤销、未保存标记和阅读位置")
         host.makeKeyAndOrderFront(nil)
         try click(tabControl(previous, name: thirdName + ".md", id: "tabSelect"))
         let header = try bar(thirdEditor)

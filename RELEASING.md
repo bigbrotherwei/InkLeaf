@@ -2,6 +2,8 @@
 
 本仓库的官网使用 GitHub Pages。每次桌面发布在同一个 GitHub Release 中提供 macOS 通用 DMG、Windows x64 便携 ZIP 和适用于 Ubuntu 20.04、22.04 和 24.04（amd64）的 DEB 包。
 
+新增功能优先让 macOS、Windows 和 Linux 支持相同的操作和结果。如果平台限制会影响其中一端，在确定实现方式前与项目负责人沟通。
+
 ## 发布三个平台的测试版
 
 1. 在 `Info.plist` 中设置公开版本号 `CFBundleShortVersionString` 和内部构建号 `CFBundleVersion`。例如，`1.0.33` 对应构建 `34`。下一版同时递增公开版本和内部构建号，Sparkle 依靠后者判断能否升级。

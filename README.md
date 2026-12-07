@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://bigbrotherwei.github.io/InkLeaf/"><strong>官网与演示</strong></a> &nbsp;·&nbsp;
-  <a href="#下载与安装">下载 1.1.4</a> &nbsp;·&nbsp;
+  <a href="#下载与安装">下载 1.1.5</a> &nbsp;·&nbsp;
   <a href="https://bigbrotherwei.github.io/InkLeaf/guide/">使用指南</a> &nbsp;·&nbsp;
   <a href="#已支持的功能">功能清单</a> &nbsp;·&nbsp;
   <a href="#下一阶段">下一阶段</a> &nbsp;·&nbsp;
@@ -15,11 +15,11 @@
 
 ## 下载与安装
 
-| 平台 | 1.1.4 安装包 | 第一次打开 |
+| 平台 | 1.1.5 安装包 | 第一次打开 |
 | --- | --- | --- |
-| macOS 13 及以上 · Apple 芯片和 Intel | [下载 Mac 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.4/InkLeaf-1.1.4.dmg) | 约 5 MiB。打开磁盘映像，把「轻页」拖进「应用程序」，从访达启动。 |
-| Windows 10 / 11 · x64 | [下载 Windows 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.4/InkLeaf-1.1.4-windows-x64.zip) | 解压整个文件夹，再双击 `InkLeaf.exe`。 |
-| Ubuntu 20.04 / 22.04 / 24.04 · x86_64 | [下载 Linux 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.4/InkLeaf-1.1.4-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.1.4-linux-amd64.deb`。 |
+| macOS 13 及以上 · Apple 芯片和 Intel | [下载 Mac 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.5/InkLeaf-1.1.5.dmg) | 约 5 MiB。打开磁盘映像，把「轻页」拖进「应用程序」，从访达启动。 |
+| Windows 10 / 11 · x64 | [下载 Windows 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.5/InkLeaf-1.1.5-windows-x64.zip) | 解压整个文件夹，再双击 `InkLeaf.exe`。 |
+| Ubuntu 20.04 / 22.04 / 24.04 · x86_64 | [下载 Linux 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.5/InkLeaf-1.1.5-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.1.5-linux-amd64.deb`。 |
 
 三端都可在 **设置 → 软件更新 → 检查更新** 查看版本说明、下载并原地升级。Windows 和 Ubuntu 的 1.1.2 及更早版本需要先从上表手动升级一次。Ubuntu 使用系统安装授权，Windows 便携版请放在自己可写入的文件夹。
 
@@ -39,7 +39,7 @@ Windows 版使用 .NET Framework 4.8 和 Microsoft Edge WebView2。按系统提�
 
 ## 从一份笔记开始
 
-1. **打开文件。** 把一份或多份 Markdown 文档拖进轻页。每份文档会出现在同一窗口的标签栏里；再次打开同一文件会切回已有标签。
+1. **打开文件。** 把一份或多份 Markdown 文档拖进轻页。每份文档会出现在同一窗口的标签栏里；再次打开同一文件会切回已有标签。要把独立窗口合回来，按住文件标签，拖到另一个轻页窗口顶部的标签栏后松手。
 2. **在正文里修改。** 选中一句话，在工具栏把「正文」改成「标题 2」，左侧大纲随即多出一节。在空白段落输入 `/`，可以选图片、链接、表格或流程图。
 3. **保存或分享。** 保存会写回 Markdown。想把踏勘记录发给同事，可以从「文件」菜单导出 HTML 供浏览器阅读，或导出 PDF 用于打印。
 

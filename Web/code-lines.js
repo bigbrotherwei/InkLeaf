@@ -39,6 +39,7 @@ function installCodeLineNumbers(body) {
 
   function draw() {
     scheduled = false;
+    if (!visible.size && !gutters.size) return;
     const viewport = body.getBoundingClientRect();
     layer.style.top = viewport.top + "px";
     layer.style.height = viewport.height + "px";
@@ -158,7 +159,15 @@ function installCodeLineNumbers(body) {
     }
     schedule();
   }).observe(body, {subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:["style","class"]});
-  body.addEventListener("scroll", schedule, {capture:true, passive:true});
+  body.addEventListener("scroll", event => {
+    if (!visible.size) return;
+    // A table can scroll horizontally beside a stationary code block.
+    // Only a scroller containing a visible gutter can move its labels.
+    if (event.target === body) schedule();
+    else for (const code of visible) {
+      if (event.target.contains(code)) { schedule(); break; }
+    }
+  }, {capture:true, passive:true});
   document.fonts.addEventListener("loadingdone", () => { layouts = new WeakMap(); schedule(); });
   window.addEventListener("resize", schedule);
   body.addEventListener("readingfoldchange", schedule);

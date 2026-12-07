@@ -512,7 +512,13 @@ class DocumentWindow(Gtk.ApplicationWindow):
         self.notebook = Gtk.Notebook()
         self.notebook.set_scrollable(True)
         self.notebook.set_show_border(False)
+        self.notebook.set_group_name("InkLeaf.Documents")
         self.notebook.connect("switch-page", self.switched)
+        self.notebook.connect("create-window", self.create_drag_window)
+        self.notebook.connect("page-added", self.page_added)
+        self.notebook.connect("page-removed", self.page_removed)
+        self.notebook.connect("drag-motion", self.tab_drag_motion)
+        self.notebook.connect("drag-drop", self.tab_drag_drop)
         self.connect("delete-event", self.on_close)
         self.connect("key-press-event", self.on_key)
 
@@ -625,21 +631,61 @@ class DocumentWindow(Gtk.ApplicationWindow):
         close.set_focus_on_click(False)
         close.set_tooltip_text("关闭标签")
         close.get_accessible().set_name("关闭 " + page.title)
-        close.connect("clicked", lambda _: self.get_application().close_page(page))
+        close.connect("clicked", lambda _: page.app.close_page(page))
         tab.pack_end(close, False, False, 0)
         tab.show_all()
         self.notebook.append_page(page, tab)
-        self.notebook.set_tab_reorderable(page, True)
         self.select(page)
+
+    def page_added(self, notebook, page, index):
+        notebook.set_tab_reorderable(page, True)
+        notebook.set_tab_detachable(page, True)
+
+    def create_drag_window(self, notebook, page, x, y):
+        if notebook.get_n_pages() < 2 or page.app.reviewing:
+            return None
+        host = DocumentWindow(page.app)
+        host.move(x - 32, y - 20)
+        host.present()
+        return host.notebook
+
+    def page_removed(self, notebook, page, index):
+        if notebook.get_n_pages():
+            return
+        # GTK still owns the source notebook until the native drop finishes.
+        def finish():
+            if self.get_application() and not notebook.get_n_pages():
+                self.destroy()
+            return False
+        GLib.idle_add(finish)
+
+    def tab_over_body(self, context, y):
+        if not isinstance(Gtk.drag_get_source_widget(context), Gtk.Notebook):
+            return False
+        page = self.active_page
+        start = page.translate_coordinates(self.notebook, 0, 0) if page else None
+        return self.get_application().reviewing or (start is not None and y >= start[1])
+
+    def tab_drag_motion(self, notebook, context, x, y, timestamp):
+        if not self.tab_over_body(context, y):
+            return False
+        Gdk.drag_status(context, Gdk.DragAction(0), timestamp)
+        return True
+
+    def tab_drag_drop(self, notebook, context, x, y, timestamp):
+        if not self.tab_over_body(context, y):
+            return False
+        Gtk.drag_finish(context, False, False, timestamp)
+        return True
 
     def detach_current(self):
         page = self.active_page
         if self.notebook.get_n_pages() < 2 or self.get_application().reviewing:
             return
         dest = DocumentWindow(self.get_application())
-        page.caption.get_parent().remove(page.caption)
-        self.notebook.remove_page(self.notebook.page_num(page))
-        dest.append(page)
+        tab = self.notebook.get_tab_label(page)
+        self.notebook.detach_tab(page)
+        dest.notebook.append_page(page, tab)
         dest.present()
 
     def open_files(self):

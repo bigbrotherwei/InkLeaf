@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -21,6 +23,9 @@ namespace InkLeaf.Windows {
         private bool fullscreen;
         private Rectangle restoredBounds;
         private FormWindowState restoredState;
+        private EditorPage pressedTab;
+        private Point pressPoint;
+        private bool draggingTab;
         internal EditorPage ActiveDocument => tabs.SelectedTab?.Tag as EditorPage;
         private IEnumerable<EditorPage> Members => tabs.TabPages.Cast<TabPage>().Select(tab => (EditorPage)tab.Tag);
         private static EditorWindow[] Windows => Application.OpenForms.OfType<EditorWindow>().Where(w => !w.IsDisposed).ToArray();
@@ -42,6 +47,9 @@ namespace InkLeaf.Windows {
             tabs.DrawItem += DrawTab;
             tabs.SelectedIndexChanged += (_, __) => PresentActive();
             tabs.MouseDown += TabMouseDown;
+            tabs.MouseMove += TabMouseMove;
+            tabs.MouseUp += TabMouseUp;
+            tabs.MouseCaptureChanged += (_, __) => { if (!tabs.Capture) CancelTabDrag(); };
             AllowDrop = true;
             DragEnter += (_, e) => { if (DroppedFiles(e) != null) e.Effect = DragDropEffects.Copy; };
             DragDrop += (_, e) => { var files = DroppedFiles(e); if (files != null) foreach (var file in files) Open(file); };
@@ -125,11 +133,12 @@ namespace InkLeaf.Windows {
             } catch (Exception error) { MessageBox.Show(this,error.Message,"轻页",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
         }
         private TabPage TabOf(EditorPage page) => tabs.TabPages.Cast<TabPage>().FirstOrDefault(tab => tab.Tag == page);
-        private void Attach(EditorPage page) {
+        private void Attach(EditorPage page, int index=-1) {
             page.Host = this;
             pages.Controls.Add(page);
             var tab = new TabPage { Text = page.NameInTabs, Tag = page, ToolTipText = page.PathName ?? page.NameInTabs };
-            tabs.TabPages.Add(tab);
+            if (index < 0 || index >= tabs.TabPages.Count) tabs.TabPages.Add(tab);
+            else tabs.TabPages.Insert(index, tab);
             tabs.SelectedTab = tab;
             PresentActive();
         }
@@ -178,11 +187,17 @@ namespace InkLeaf.Windows {
             if (active) e.Graphics.FillRectangle(SystemBrushes.Highlight,e.Bounds.Left,e.Bounds.Bottom-2,e.Bounds.Width,2);
         }
         private void TabMouseDown(object sender, MouseEventArgs e) {
+            if (reviewing) return;
             for (int i=0; i<tabs.TabPages.Count; i++) {
                 var bounds = tabs.GetTabRect(i);
                 if (!bounds.Contains(e.Location)) continue;
                 var page = (EditorPage)tabs.TabPages[i].Tag;
                 if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && CloseRect(bounds).Contains(e.Location))) CloseDocument(page);
+                else if (e.Button == MouseButtons.Left) {
+                    pressedTab = page;
+                    pressPoint = e.Location;
+                    tabs.Capture = true;
+                }
                 else if (e.Button == MouseButtons.Right) {
                     var actions = new ContextMenuStrip();
                     actions.Items.Add("移到独立窗口",null,(_, __) => Detach(page)).Enabled = tabs.TabPages.Count > 1;
@@ -192,6 +207,60 @@ namespace InkLeaf.Windows {
                 }
                 return;
             }
+        }
+        [DllImport("user32")] private static extern IntPtr WindowFromPoint(Point point);
+        [DllImport("user32")] private static extern IntPtr GetAncestor(IntPtr window, uint mode);
+        [DllImport("user32", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+        private static EditorWindow TabDestination(Point point, out bool desktop) {
+            var root = GetAncestor(WindowFromPoint(point), 2); // GA_ROOT finds the uncovered top-level HWND.
+            var name = new StringBuilder(128);
+            GetClassName(root, name, name.Capacity);
+            desktop = Screen.AllScreens.Any(display => display.Bounds.Contains(point)) &&
+                (root == IntPtr.Zero || name.ToString() == "Progman" || name.ToString() == "WorkerW");
+            var host = Control.FromHandle(root) as EditorWindow;
+            return host != null && host.tabs.Parent.RectangleToScreen(host.tabs.Parent.ClientRectangle).Contains(point) ? host : null;
+        }
+        private void TabMouseMove(object sender, MouseEventArgs e) {
+            if (pressedTab == null || reviewing) return;
+            if (!draggingTab) {
+                var size = SystemInformation.DragSize;
+                if (new Rectangle(pressPoint.X-size.Width/2, pressPoint.Y-size.Height/2,size.Width,size.Height).Contains(e.Location)) return;
+                draggingTab = true;
+                tabs.Focus(); // Escape should cancel even when the WebView previously had the keyboard.
+            }
+            var target = TabDestination(tabs.PointToScreen(e.Location), out var desktop);
+            tabs.Cursor = target != null || (desktop && tabs.TabCount > 1) ? Cursors.SizeAll : Cursors.No;
+        }
+        private void CancelTabDrag() {
+            pressedTab = null;
+            draggingTab = false;
+            tabs.Cursor = Cursors.Default;
+            if (tabs.Capture) tabs.Capture = false;
+        }
+        private void TabMouseUp(object sender, MouseEventArgs e) {
+            if (e.Button != MouseButtons.Left || pressedTab == null) return;
+            var page = pressedTab;
+            var move = draggingTab && !reviewing;
+            var point = tabs.PointToScreen(e.Location);
+            CancelTabDrag();
+            if (!move || TabOf(page) == null) return;
+            var target = TabDestination(point, out var desktop);
+            if (target == null) {
+                if (desktop && tabs.TabCount > 1) Detach(page, point);
+                else ActiveDocument?.FocusEditor();
+                return;
+            }
+            int x = target.tabs.PointToClient(point).X, index = 0;
+            for (; index < target.tabs.TabCount; index++) {
+                var bounds = target.tabs.GetTabRect(index);
+                if (x < bounds.Left + bounds.Width / 2) break;
+            }
+            if (target == this) {
+                int old = tabs.TabPages.IndexOf(TabOf(page));
+                if (old < index) index--;
+                if (old == index) { ActiveDocument?.FocusEditor(); return; }
+            }
+            MoveTab(page, target, index);
         }
         internal void ToggleFullscreen() {
             if (fullscreen) { ExitFullscreen(); return; }
@@ -212,6 +281,7 @@ namespace InkLeaf.Windows {
             WindowState = restoredState;
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys key) {
+            if (key == Keys.Escape && pressedTab != null) { CancelTabDrag(); ActiveDocument?.FocusEditor(); return true; }
             if (key == Keys.F11) { ToggleFullscreen(); return true; }
             // An editor popup or an open native menu gets its own Escape first.
             if (key == Keys.Escape && fullscreen && !menu.ContainsFocus && ActiveDocument?.ContainsFocus != true) {
@@ -233,13 +303,26 @@ namespace InkLeaf.Windows {
             if (selected != tab && selected != null) tabs.SelectedTab = selected;
             else if (tabs.TabPages.Count > 0) tabs.SelectedIndex = Math.Min(index,tabs.TabPages.Count-1);
         }
-        private void Detach(EditorPage page) {
-            if (reviewing || page == null || tabs.TabPages.Count < 2) return;
-            var target = new EditorWindow { StartPosition = FormStartPosition.Manual, Location = new Point(Left+26, Top+26), Size = Size };
-            target.Show();
+        private void MoveTab(EditorPage page, EditorWindow target, int index=-1) {
             RemoveTab(page);
-            target.Attach(page);
+            target.Attach(page, index);
             target.Activate();
+            if (target != this && tabs.TabCount == 0) { allowClose = true; Close(); }
+        }
+        private void Detach(EditorPage page, Point? droppedAt=null) {
+            if (reviewing || page == null || tabs.TabPages.Count < 2) return;
+            var origin = new Point(Left+26, Top+26);
+            var size = Size;
+            if (droppedAt.HasValue) {
+                var p = droppedAt.Value;
+                var area = Screen.FromPoint(p).WorkingArea;
+                size = new Size(Math.Min(Width,area.Width), Math.Min(Height,area.Height));
+                origin = new Point(Math.Max(area.Left, Math.Min(p.X-64, area.Right-size.Width)),
+                    Math.Max(area.Top, Math.Min(p.Y-menu.Height, area.Bottom-size.Height)));
+            }
+            var target = new EditorWindow { StartPosition = FormStartPosition.Manual, Location = origin, Size = size };
+            target.Show();
+            MoveTab(page, target);
         }
 
         private static void SetReviewing(bool value) {

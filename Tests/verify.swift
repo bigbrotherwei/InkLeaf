@@ -245,6 +245,7 @@ enum Verify {
         try await runEditorChecks("diagram")
         try await checkDiagramOpeningPosition(project: project)
         try await runEditorChecks("slash-menu")
+        try await runEditorChecks("link-panel")
         try await checkNativeSlashInput(in: wc)
         try await runEditorChecks("table-format")
         try await runEditorChecks("formatting-roundtrip")
@@ -672,7 +673,7 @@ enum Verify {
             }
             let markdown = try await wc.web.callAsyncJavaScript("""
             document.querySelector('#slash-menu [data-command=link]').click();
-            const panel = editor.vditor.wysiwyg.popover;
+            const panel = document.getElementById('link-panel');
             const [label, url] = panel.querySelectorAll('input');
             for (const [field, text] of [[label,'资料'], [url,'https://example.org']]) {
               field.value = text;

@@ -7,26 +7,37 @@ function createCodeHighlightFallback() {
   mirror.className = "ink-code-mirror";
   mirror.setAttribute("aria-hidden", "true");
   const rule = document.createElement("style");
-  let source, viewport;
+  let source, viewport, onScreen = true;
 
   function position() {
     if (!source?.isConnected || !source.getClientRects().length) { clear(); return; }
     const rect = source.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
     const x = rect.left + source.clientLeft, y = rect.top + source.clientTop;
     const width = source.clientWidth, height = source.clientHeight;
+    const scrollX = source.scrollLeft, scrollY = source.scrollTop;
+    const moveX = mirror.scrollLeft !== scrollX, moveY = mirror.scrollTop !== scrollY;
     Object.assign(mirror.style, {
       left: x + "px", top: y + "px", width: width + "px", height: height + "px",
       clipPath: "inset(" + [bounds.top - y, x + width - bounds.right, y + height - bounds.bottom, bounds.left - x]
         .map(v => Math.max(0, v) + "px").join(" ") + ")"
     });
-    mirror.scrollLeft = source.scrollLeft;
-    mirror.scrollTop = source.scrollTop;
+    if (moveX) mirror.scrollLeft = scrollX;
+    if (moveY) mirror.scrollTop = scrollY;
   }
-  function scroll(event) { if (event.target !== mirror) position(); }
+  function scroll(event) { if (onScreen && event.target.contains(source)) position(); }
+  const visibility = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.target !== source) continue;
+      onScreen = entry.isIntersecting;
+      mirror.hidden = !onScreen;
+      if (onScreen) position();
+    }
+  });
   const resize = new ResizeObserver(position);
 
   function clear() {
     source = viewport = null;
+    visibility.disconnect();
     resize.disconnect();
     document.removeEventListener("scroll", scroll, true);
     mirror.remove();
@@ -38,11 +49,14 @@ function createCodeHighlightFallback() {
     if (code !== source) {
       clear();
       source = code;
+      onScreen = true;
+      mirror.hidden = false;
       viewport = code.closest(".vditor-wysiwyg");
       viewport.append(mirror);
       document.head.append(rule);
       resize.observe(code);
       resize.observe(viewport);
+      visibility.observe(code);
       document.addEventListener("scroll", scroll, true);
     }
     const css = getComputedStyle(code);
