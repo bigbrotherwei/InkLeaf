@@ -4,25 +4,25 @@
 
 <p align="center">
   <a href="https://bigbrotherwei.github.io/InkLeaf/"><strong>官网与演示</strong></a> &nbsp;·&nbsp;
-  <a href="#下载与安装">下载 1.1.8</a> &nbsp;·&nbsp;
+  <a href="#下载与安装">下载 1.1.9</a> &nbsp;·&nbsp;
   <a href="https://bigbrotherwei.github.io/InkLeaf/guide/">使用指南</a> &nbsp;·&nbsp;
   <a href="https://github.com/bigbrotherwei/InkLeaf/releases">历史版本</a>
 </p>
 
 ## 下载与安装
 
-| 平台 | 1.1.8 安装包 | 安装方式 |
+| 平台 | 1.1.9 安装包 | 安装方式 |
 | --- | --- | --- |
-| **macOS** 13+ · Apple 芯片与 Intel | [下载 Mac 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.8/InkLeaf-1.1.8.dmg) | 将「轻页」拖入「应用程序」。 |
-| **Windows** 10 / 11 · x64 | [下载 Windows 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.8/InkLeaf-1.1.8-windows-x64.zip) | 解压后运行 `InkLeaf.exe`。 |
-| **Ubuntu** 20.04 / 22.04 / 24.04 · x86_64 | [下载 Linux 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.8/InkLeaf-1.1.8-linux-amd64.deb) | 使用系统的软件安装器打开。 |
+| **macOS** 13+ · Apple 芯片与 Intel | [下载 Mac 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.9/InkLeaf-1.1.9.dmg) | 将「轻页」拖入「应用程序」。 |
+| **Windows** 10 / 11 · x64 | [下载 Windows 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.9/InkLeaf-1.1.9-windows-x64.zip) | 解压后运行 `InkLeaf.exe`。 |
+| **Ubuntu** 20.04 / 22.04 / 24.04 · x86_64 | [下载 Linux 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.9/InkLeaf-1.1.9-linux-amd64.deb) | 使用系统的软件安装器打开。 |
 
 <details>
 <summary>安装提示与应用内更新</summary>
 
 - **Mac 首次启动。** 如果系统提示「Apple 无法验证是否包含恶意软件」，先确认安装包来自本仓库的 Releases 或官网，再尝试打开一次。前往「系统设置 → 隐私与安全性」，找到「轻页」，点击「仍要打开」。安装包内附有《安装说明.txt》。[Apple 操作说明](https://support.apple.com/zh-cn/102445)
 - **Windows 运行组件。** 轻页使用 .NET Framework 4.8 和 Microsoft Edge WebView2，系统提示缺少组件时可按说明安装。[Windows 使用说明](Windows/使用说明.txt) · [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) · [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
-- **Ubuntu 终端安装。** 在下载目录运行 `sudo apt install ./InkLeaf-1.1.8-linux-amd64.deb`。
+- **Ubuntu 终端安装。** 在下载目录运行 `sudo apt install ./InkLeaf-1.1.9-linux-amd64.deb`。
 - **获取新版本。** 三端都可在「设置 → 软件更新 → 检查更新」查看改动并原地升级。Windows 和 Ubuntu 的 1.1.2 及更早版本需先手动升级一次。Windows 便携版需放在可写的文件夹，Ubuntu 安装时会请求系统授权。
 
 </details>
