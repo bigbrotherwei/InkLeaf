@@ -116,6 +116,133 @@ def xdo(*args):
     subprocess.run(["xdotool", *args], check=True, timeout=10)
 
 
+def check_image_clicks(page, wid, dx, dy, scale, clipboard, markdown):
+    xdo("key", "--delay", "3", "ctrl+a", "ctrl+c")
+    wait(lambda: clipboard.wait_for_text() == markdown, "full copy before scrolling to a picture")
+    image_state = """(() => {
+      const body=editor.vditor.wysiwyg.element, image=body.querySelector('img[alt="SampleI0000"]');
+      const viewport=body.getBoundingClientRect(), rect=image.getBoundingClientRect();
+      const top=Math.max(rect.top,viewport.top)+14, bottom=Math.min(rect.bottom,viewport.bottom)-14;
+      const x=rect.left+rect.width/3, y=(top+bottom)/2;
+      return {point:bottom>top+16 && document.elementFromPoint(x,y)===image ? [x,y] : null,
+              scroll:body.scrollTop, above:rect.bottom<viewport.top+32,
+              wheel:[viewport.left+viewport.width*.56,viewport.top+viewport.height*.58],
+              selected:!getSelection().isCollapsed};
+    })()"""
+    def move(point, offset=0):
+        xdo("mousemove","--window",wid,str(round(dx+(point[0]+offset)*scale)),str(round(dy+point[1]*scale)))
+    initial = evaluate(page, image_state)
+    move(initial["wheel"])
+    for _ in range(35):
+        state = evaluate(page, image_state)
+        assert state["selected"], "scrolling cleared the document selection"
+        if state["point"] and state["scroll"] != initial["scroll"]:
+            break
+        xdo("click", "4" if state["above"] else "5")
+        wait(lambda: evaluate(page, "editor.vditor.wysiwyg.element.scrollTop") != state["scroll"],
+             "native wheel moves the document to the image", 3)
+    else:
+        raise AssertionError(("image did not enter viewport through native scrolling",state))
+    # Observe release and two paint frames so the first check cannot pass before
+    # the click reaches WebKit. A second point on the image avoids a double click.
+    evaluate(page, """(() => {
+      window.imageReleasePainted=false;
+      const released=() => requestAnimationFrame(() => requestAnimationFrame(() => {window.imageReleasePainted=true}));
+      for (const type of ['pointerup','mouseup']) window.addEventListener(type,released,{capture:true,once:true});
+      return true;
+    })()""")
+    move(state["point"])
+    xdo("mousedown","1","mouseup","1")
+    wait(lambda: evaluate(page, "window.imageReleasePainted"), "first image release was painted", 4)
+    assert evaluate(page, "getSelection().isCollapsed && !document.getElementById('image-settings').open"), \
+        "first image click must clear the selection and leave image settings closed"
+    state = evaluate(page, image_state)
+    assert state["point"], "first click scrolled the picture away"
+    move(state["point"], 9)
+    xdo("mousedown","1","mouseup","1")
+    wait(lambda: evaluate(page, """document.getElementById('image-settings').open &&
+      document.getElementById('image-alt').value==='SampleI0000'"""), "second click opens the clicked image's settings", 5)
+    print("PASS native scroll to picture, first click clears selection, second opens picture settings", flush=True)
+
+
+def check_heading_whitespace():
+    path = folder / "Garden-heading-whitespace.md"
+    lead = "".join("Garden bed %d.\n\n" % i for i in range(32))
+    tail = "".join("Seed tray %d.\n\n" % i for i in range(14))
+    source = ("# Garden log\n\n" + lead + "## Orchard notes\n\n### Afternoon observations\n\n"
+              "| Tree | Count |\n| --- | --- |\n| Plum | 3 |\n\n" + tail + "End of the log.\n")
+    path.write_text(source, encoding="utf-8")
+    page = app.open_document(path)
+    wait(lambda: page.ready and evaluate(page, "!!editor.vditor.wysiwyg.element.querySelector('table')"),
+         "headings above table in the short document")
+    host = page.get_toplevel()
+    page.present()
+    page.web.grab_focus()
+    wid = subprocess.check_output(["xdotool","search","--onlyvisible","--name",path.name],text=True).splitlines()[-1]
+    xdo("windowfocus","--sync",wid)
+    dx,dy = page.web.translate_coordinates(host,0,0)
+    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    for area, marker in (("h2-right","orchid"),("gap","fern"),("h3-right","poppy")):
+        evaluate(page, """(() => { const b=editor.vditor.wysiwyg.element; b.focus();
+          getSelection().collapse(b.querySelector('h1').firstChild,0); b.scrollTop=0; return true; })()""")
+        expected = evaluate(page,"window.ink.snapshot()")
+        clipboard.set_text("Awaiting heading copy", -1)
+        xdo("key","--delay","3","ctrl+a","ctrl+c")
+        wait(lambda: clipboard.wait_for_text()==expected,"full copy before heading "+area)
+        scroll_state = """(() => {
+          const b=editor.vditor.wysiwyg.element, v=b.getBoundingClientRect(), h=b.querySelector('h2').getBoundingClientRect();
+          const table=b.querySelector('table').getBoundingClientRect();
+          return {scroll:b.scrollTop,visible:h.top>v.top+8 && table.top<v.bottom-24, above:h.top<v.top+8,
+                  scale:innerWidth,x:v.left+v.width*.57,y:v.top+v.height*.53,selected:!getSelection().isCollapsed};
+        })()"""
+        initial = evaluate(page,scroll_state)
+        scale = page.web.get_allocated_width()/initial["scale"]
+        xdo("mousemove","--window",wid,str(round(dx+initial["x"]*scale)),str(round(dy+initial["y"]*scale)))
+        for _ in range(55):
+            state = evaluate(page,scroll_state)
+            assert state["selected"], ("full selection lost before the first click",area,state)
+            if state["visible"] and state["scroll"]!=initial["scroll"]:
+                break
+            xdo("click","4" if state["above"] else "5")
+            wait(lambda: evaluate(page,"editor.vditor.wysiwyg.element.scrollTop")!=state["scroll"],
+                 "native wheel moved after full copy before heading "+area,3)
+        else:
+            raise AssertionError(("native wheel did not reach heading",area,state))
+        spot = evaluate(page,"""(() => {
+          const body=editor.vditor.wysiwyg.element, h2=body.querySelector('h2'), h3=body.querySelector('h3');
+          const upper=h2.getBoundingClientRect(), lower=h3.getBoundingClientRect(), r=document.createRange();
+          const title=AREA==='h3-right' ? h3 : h2, titleBox=title.getBoundingClientRect();
+          r.selectNodeContents(title); const text=r.getBoundingClientRect();
+          const right=AREA!=='gap', x=Math.min(titleBox.right-18,text.right+120);
+          const y=right ? titleBox.top+titleBox.height/2 : (upper.bottom+lower.top)/2;
+          const hit=document.elementFromPoint(x,y);
+          const target=right ? title.contains(hit) && x>text.right+10 : hit===body && y>upper.bottom && y<lower.top;
+          return {x,y,target,hit:hit?.tagName,scale:innerWidth,table:body.querySelector('table').textContent,
+                  text:body.innerText,selected:!getSelection().isCollapsed,gap:lower.top-upper.bottom};
+        })()""".replace("AREA",json.dumps(area)))
+        assert spot["target"] and spot["selected"], (area,spot)
+        scale = page.web.get_allocated_width()/spot["scale"]
+        xdo("mousemove","--window",wid,str(round(dx+spot["x"]*scale)),str(round(dy+spot["y"]*scale)),
+            "mousedown","1","mouseup","1")
+        wait(lambda: evaluate(page,"""(() => {
+          const s=getSelection(), b=editor.vditor.wysiwyg.element;
+          return s.isCollapsed && b.contains(s.focusNode) && document.activeElement===b;
+        })()"""),"heading "+area+" click clears full selection",5)
+        xdo("type","--clearmodifiers","--delay","4",marker)
+        typed = wait(lambda: evaluate(page,"""(() => {
+          const b=editor.vditor.wysiwyg.element, marker=MARKER;
+          if (!b.innerText.includes(marker)) return null;
+          return {h2:b.querySelector('h2').textContent,h3:b.querySelector('h3').textContent,text:b.innerText,
+                  table:b.querySelector('table').textContent};
+        })()""".replace("MARKER",json.dumps(marker))), "type after clicking the heading "+area,5)
+        assert typed["table"]==spot["table"] and typed["text"].replace(marker,"",1)==spot["text"], (area,typed)
+        allowed = [typed["h2"],typed["h3"]] if area=="gap" else [typed[area[:2]]]
+        assert any(marker in heading for heading in allowed), (area,typed)
+        print("PASS full copy, native scroll, click and type in heading whitespace",area,
+              "scrolled",state["scroll"]-initial["scroll"],"CSS px",flush=True)
+    host.destroy()
+
+
 def run_case(count):
     path = folder / ("Garden-%s.md" % count)
     source = reported_fixture() if count == "reported" else fixture(count)
@@ -232,6 +359,7 @@ def run_case(count):
     events.join(10)
     assert "error" not in send, send
     diag = evaluate(page, "window.copyTimes")
+    evaluate(page, "window.copyMeasuring=false; true")
     visual = wait(lambda: time.time()*1000 if change(unselected, pixels()) < .04 else None, "original pixels after copy", 4)
     copy_stamp = diag.get("copy", diag["c"])
     times = dict(selectToCopy=copy_stamp-diag["a"], copyToMouseDown=diag["down"]-copy_stamp,
@@ -247,6 +375,14 @@ def run_case(count):
     target = evaluate(page, "editor.vditor.wysiwyg.element.querySelectorAll(':scope > p')[2].textContent")
     assert target == target_line[:diag["offset"]] + inserted + target_line[diag["offset"]:], target
     # Exercise real copy again before asking the editor to serialize its current state.
+    evaluate(page, """(() => {
+      const nativeSet=DataTransfer.prototype.setData;
+      DataTransfer.prototype.setData=function(type,value) {
+        if (type==='text/plain') window.lastPlainCopy=value;
+        return nativeSet.apply(this,arguments);
+      };
+      return true;
+    })()""")
     xdo("key", "--delay", "3", "ctrl+a", "ctrl+c")
     def edited_clipboard():
         value = clipboard.wait_for_text()
@@ -261,13 +397,63 @@ def run_case(count):
     assert actual.count(note.strip()) == source.count(note.strip()) and all(x in actual for x in (start_line,probe_line,target_line))
     if count == "reported":
         assert all("garden-swatch-%02d.png" % i in actual for i in range(20))
-    updated = evaluate(page, "window.ink.snapshot()")
+    submitted = evaluate(page, "window.lastPlainCopy || null")
+    evaluate(page, """window.ink.flush().then(text=>{window.flushedAfterCopy=text}); true""")
+    updated = wait(lambda: evaluate(page,"window.flushedAfterCopy || null"),"latest saved Markdown after the second copy")
+    details = {label:[len(value),value[-28:]] if value is not None else None for label,value in
+               (("submitted",submitted),("clipboard",copied_after_edit),("flushed",updated))}
+    print("Edited copy at DOM write, clipboard, and later flush",count,json.dumps(details),flush=True)
+    assert submitted is not None and submitted == copied_after_edit, ("native clipboard differs from submitted Markdown",details)
     assert updated.count(inserted)==1 and seq.findall(updated)==expected and path.read_text()==source
     print("Markdown clipboard fidelity",count,dict(originalExact=actual==source,editedExact=copied_after_edit==updated,
           originalChars=len(source),clipboardChars=len(actual),editedChars=len(updated)),flush=True)
     assert actual == source, ("first copy differs from original Markdown",len(actual),len(source))
-    assert copied_after_edit == updated, ("second copy differs from current Markdown",len(copied_after_edit),len(updated))
+    if copied_after_edit != updated:
+        mismatch = next((i for i,(a,b) in enumerate(zip(copied_after_edit,updated)) if a!=b),
+                        min(len(copied_after_edit),len(updated)))
+        extent = slice(max(0,mismatch-24),mismatch+42)
+        raise AssertionError(("second copy differs from current Markdown",len(copied_after_edit),len(updated),mismatch,
+                              copied_after_edit[extent],updated[extent]))
     assert times["clickToPaint"] < 500 and times["clickToPixels"] < 650, ("copy blocked next click",times)
+    # A second, partial drag after a full copy must still use the ordinary text
+    # selection. Moving the mouse after release must not extend the dragged word.
+    points = evaluate(page, """(() => {
+      const p=editor.vditor.wysiwyg.element.querySelectorAll(':scope > p')[1], node=p.firstChild;
+      p.scrollIntoView({block:'center'});
+      const r=document.createRange(); r.setStart(node,12); r.setEnd(node,18);
+      const box=r.getBoundingClientRect(), y=box.top+box.height/2;
+      return [box.left+1, box.right-1,y,p.contains(document.elementFromPoint(box.left+1,y))];
+    })()""")
+    assert points[3], ("partial drag source is not visible",points)
+    x1,x2 = (str(round(dx + x*scale)) for x in points[:2])
+    row_y = str(round(dy + points[2]*scale))
+    xdo("mousemove", "--window", wid, x1, row_y, "mousedown", "1", "mouseup", "1")
+    wait(lambda: evaluate(page, """getSelection().isCollapsed &&
+      editor.vditor.wysiwyg.element.querySelectorAll(':scope > p')[1].contains(getSelection().focusNode)"""),
+      "ordinary caret before dragging a partial word", 5)
+    xdo("mousemove", "--window", wid, x2, row_y, "mousedown", "1")
+    xdo("mousemove", "--window", wid, x1, row_y)
+    xdo("mouseup", "1")
+    partial = wait(lambda: evaluate(page, """(() => {
+      const s=getSelection(), p=editor.vditor.wysiwyg.element.querySelectorAll(':scope > p')[1];
+      return p.contains(s.anchorNode) && p.contains(s.focusNode) && !s.isCollapsed ? s.toString() : null;
+    })()"""), "native partial text drag", 8)
+    assert len(partial) <= 8 and partial in probe_line, partial
+    target_point = evaluate(page,"""(() => {
+      const node=editor.vditor.wysiwyg.element.querySelectorAll(':scope > p')[2].firstChild;
+      const r=document.createRange(); r.setStart(node,16); r.setEnd(node,17);
+      const rect=r.getBoundingClientRect(); return [rect.left,rect.top+rect.height/2];
+    })()""")
+    xdo("mousemove", "--window", wid, str(round(dx+target_point[0]*scale)), str(round(dy+target_point[1]*scale)),
+        "key", "--delay", "3", "ctrl+c")
+    wait(lambda: clipboard.wait_for_text()==partial, "copy just the selected word after mouse release", 8)
+    xdo("mousedown","1","mouseup","1")
+    wait(lambda: evaluate(page, """getSelection().isCollapsed &&
+         editor.vditor.wysiwyg.element.querySelectorAll(':scope > p')[2].contains(getSelection().focusNode)"""),
+         "ordinary click after copying a partial selection", 8)
+    print("PASS ordinary mouse release and partial clipboard",count,flush=True)
+    if count == "reported":
+        check_image_clicks(page,wid,dx,dy,scale,clipboard,updated)
     host.destroy()
     return times
 
@@ -283,6 +469,7 @@ try:
             failures.append((n,str(failure)))
             for host in app.workspaces():
                 host.destroy()
+    check_heading_whitespace()
     assert not failures, failures
     print("PASS complete clipboard, prompt selection repaint and typing only at the clicked caret",flush=True)
 finally:

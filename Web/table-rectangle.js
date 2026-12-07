@@ -93,7 +93,7 @@ function installTableRectangle(body, {preview, finish}) {
     if (event.detail < 2 && !selection.isCollapsed && cell.contains(selection.anchorNode)) {
       selection.collapseToStart();
     }
-    drag = {table, start:cell, pointerId:pointer ? event.pointerId : null,
+    drag = {table, start:cell, downX:event.clientX, downY:event.clientY, moved:false, pointerId:pointer ? event.pointerId : null,
       trusted:event.isTrusted, active:false};
   }
   body.addEventListener("pointerdown", begin, true);
@@ -124,6 +124,15 @@ function installTableRectangle(body, {preview, finish}) {
     // through release/cancel, irrespective of that synthesized bitmask.
     if (!drag || (event.pointerId ?? null) !== drag.pointerId) return;
     const released = event.type.endsWith("up");
+    // A row can slide under a stationary pointer during inertial scrolling.
+    // A different hit cell on mouseup alone does not make a drag.
+    if (!drag.moved) {
+      drag.moved = Math.max(Math.abs(event.clientX - drag.downX), Math.abs(event.clientY - drag.downY)) >= 3;
+      if (!drag.moved) {
+        if (released) stop(false);
+        return;
+      }
+    }
     drag.x = event.clientX; drag.y = event.clientY;
     track(!released);
     if (drag?.active) { event.preventDefault(); event.stopImmediatePropagation(); }

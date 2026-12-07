@@ -37,11 +37,13 @@ enum Verify {
         let webEditor = EditorWindow(document: draft, resources: root)
         draft.addWindowController(webEditor)
         guard let win = webEditor.window else { throw Failure("Missing window") }
-        win.setContentSize(NSSize(width: 940, height: 650))
+        let portrait = CommandLine.arguments.contains("--portrait")
+        win.setContentSize(portrait ? NSSize(width:1080,height:1920) : NSSize(width:940,height:650))
         webEditor.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
         win.makeKeyAndOrderFront(nil)
         let web = webEditor.web
+        if portrait { print("Mac portrait editor viewport",web.bounds.size) }
         win.makeFirstResponder(web)
         defer { draft.close() }
         func js(_ value: String, _ args: [String:Any] = [:]) async throws -> Any? {
@@ -125,6 +127,10 @@ enum Verify {
             try await wait(all)
             try key("c",8,.command)
         }
+        func headingCases() async throws {
+            try await checkHeadingCopy(in:web,source:source,selectAndCopy:selectAndCopy) { try key("z",6) }
+        }
+        if CommandLine.arguments.contains("--heading-only") { try await headingCases(); return }
         let start = ProcessInfo.processInfo.systemUptime
         let before = board.changeCount
         try await selectAndCopy()
@@ -156,6 +162,83 @@ enum Verify {
         }
         print(String(format:"%@ · edited select+copy→blank %.0f ms",template.lastPathComponent,(finished-again)*1000))
         if !baseline && current != latest { throw Failure("Copy after editing differs from the current Markdown") }
+        // Start inside a long table, copy the document, then click another
+        // table while the previous scroll is still moving content under it.
+        func revealCell(table: Int, row: Int) async throws -> [CGFloat] {
+            guard let point = try await js("""
+                const b=editor.vditor.wysiwyg.element, cell=b.querySelectorAll("table")[table].rows[row].cells[1];
+                cell.scrollIntoView({block:"center"});
+                await new Promise(r=>setTimeout(r,35));
+                const box=cell.getBoundingClientRect(), x=box.left+10, y=box.top+box.height/2;
+                if (document.elementFromPoint(x,y)?.closest("td,th")!==cell) throw Error("Test cell not visible");
+                return [x,y];
+                """,["table":table,"row":row]) as? [CGFloat] else { throw Failure("Missing table click point") }
+            return point.map { $0 * web.pageZoom }
+        }
+        try await click(at:try await revealCell(table:2,row:9))
+        try await selectAndCopy()
+        let fixedPoint = try await revealCell(table:4,row:10)
+        try await wait(all)
+        // The real pointer can be elsewhere on the test host while AppKit
+        // sends its synthetic mouse down/up. Model only a stationary press.
+        _ = try await js("""
+            window.stationaryEvents=new AbortController();
+            for (const type of ["pointermove","mousemove"])
+                window.addEventListener(type,e=>e.stopImmediatePropagation(),{capture:true,signal:stationaryEvents.signal});
+            return true;
+            """)
+        let receiverAtRest = try await deliveredMouse(.leftMouseDown,in:web,at:fixedPoint)
+        _ = try await js("""
+            const b=editor.vditor.wysiwyg.element, t=b.querySelectorAll("table")[4];
+            b.scrollTop+=t.rows[10].getBoundingClientRect().height;
+            await new Promise(r=>setTimeout(r,35));
+            if (document.elementFromPoint(x,y)?.closest("tr")!==t.rows[11]) throw Error("Scroll did not move one row");
+            return true;
+            """,["x":fixedPoint[0]/web.pageZoom,"y":fixedPoint[1]/web.pageZoom])
+        _ = try await deliveredMouse(.leftMouseUp,in:web,at:fixedPoint,capturedBy:receiverAtRest)
+        let plainClick = """
+            await new Promise(r=>setTimeout(r,35));
+            stationaryEvents.abort();
+            return {collapsed:getSelection().isCollapsed, cells:tableSelection.cells().length,
+                    menuHidden:document.querySelector(".table-axis-menu").hidden};
+            """
+        let stationary = try await js(plainClick) as? [String:Any]
+        guard stationary?["collapsed"] as? Bool == true, stationary?["cells"] as? Int == 0,
+              stationary?["menuHidden"] as? Bool == true else {
+            throw Failure("A stationary click during scrolling selected cells or left the document highlighted: " + String(describing:stationary))
+        }
+        // Leave room beside one of the fixture's full-resolution illustrations.
+        _ = try await js("editor.vditor.wysiwyg.element.querySelectorAll('img')[8].width=240;return true")
+        for blank in [true,false] {
+            try await click(at:try await revealCell(table:2,row:9))
+            try await selectAndCopy()
+            guard let xy = try await js("""
+                const b=editor.vditor.wysiwyg.element, img=b.querySelectorAll("img")[8];
+                img.scrollIntoView({block:"center"});
+                await new Promise(r=>setTimeout(r,35));
+                const rect=img.getBoundingClientRect(), y=rect.top+rect.height/2;
+                const x=blank ? rect.right+14 : rect.left+rect.width/2, hit=document.elementFromPoint(x,y);
+                if(blank ? !img.parentElement.contains(hit) || hit===img : hit!==img) throw Error("Unexpected image hit");
+                return [x,y];
+                """,["blank":blank]) as? [CGFloat] else { throw Failure("Missing image target") }
+            let imagePoint = xy.map { $0 * web.pageZoom }
+            try await wait(all)
+            if blank {
+                try await click(at:imagePoint)
+            } else {
+                // The first click on an image deliberately stops propagation
+                // at window capture. Observe its result before sending mouseup.
+                let imageView = try mouse(.leftMouseDown,in:web,at:imagePoint)
+                try await wait("getSelection().isCollapsed")
+                _ = try await deliveredMouse(.leftMouseUp,in:web,at:imagePoint,capturedBy:imageView)
+            }
+            try await wait("getSelection().isCollapsed && !document.querySelector('dialog[open]')")
+            if !blank {
+                try await click(at:imagePoint)
+                try await wait("!!document.querySelector('#image-settings[open]')")
+                _ = try await js("document.querySelector('#image-settings').close();return true")
+            }
+        }
         let scopeDoc = "Before body\n\n```c\nint paper = 3;\n```\n\n| Stem | Sun |\n| --- | --- |\n| Fern | Lake |\n| Pine | Hill |\n\nAfter body\n"
         _ = try await js("window.ink.load(s); return true",["s":scopeDoc])
         try await wait("!!editor.vditor.wysiwyg.element.querySelector('.vditor-wysiwyg__preview code')")
@@ -180,5 +263,6 @@ enum Verify {
         try key("c",8,.command)
         _ = try await js("return true")
         guard board.string(forType:.string) == "Fern\tLake\nPine\tHill" else { throw Failure("Table selection was not copied as TSV") }
+        try await headingCases()
     }
 }

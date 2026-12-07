@@ -99,11 +99,16 @@ function installDocumentCopy(body) {
   contentChanges = new MutationObserver(invalidateMarkdown);
   contentChanges.observe(body, {subtree: true, childList: true, characterData: true, attributes: true});
   let copiedDocument = false;
+  let fullRange = null;
+  let dismissImage = null;
+  let claimedPress = null;
 
   function selectDocument() {
     if (document.activeElement !== body || composing) return false;
     copiedDocument = false;
-    getSelection().selectAllChildren(body);
+    const selection = getSelection();
+    selection.selectAllChildren(body);
+    fullRange = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
     return true;
   }
 
@@ -111,8 +116,12 @@ function installDocumentCopy(body) {
     const selection = getSelection();
     if (!selection.rangeCount || selection.isCollapsed) return false;
     const range = selection.getRangeAt(0);
-    return range.startContainer === body && range.startOffset === 0 &&
-      range.endContainer === body && range.endOffset === body.childNodes.length;
+    if (range.startContainer === body && range.startOffset === 0 &&
+        range.endContainer === body && range.endOffset === body.childNodes.length) return true;
+    // WebKitGTK 2.38 normalizes selectAllChildren to the first and last
+    // text nodes. Match the range it actually selected, including offsets.
+    return fullRange && range.startContainer === fullRange.startContainer && range.startOffset === fullRange.startOffset &&
+      range.endContainer === fullRange.endContainer && range.endOffset === fullRange.endOffset;
   }
 
   body.addEventListener("keydown", event => {
@@ -130,14 +139,80 @@ function installDocumentCopy(body) {
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
+  function headingTailAt(target, caret, x, y) {
+    const headings = "h1,h2,h3,h4,h5,h6";
+    if (target !== body && !target.matches(headings)) return null;
+    let block = caret?.startContainer;
+    if (block === body) block = body.childNodes[caret.startOffset] || body.lastChild;
+    while (block && block.parentNode !== body) block = block.parentNode;
+    const candidates = new Set([target, block, block?.previousElementSibling, block?.nextElementSibling]);
+    let closest = null, distance = Infinity;
+    for (const heading of candidates) {
+      if (!heading?.matches?.(headings)) continue;
+      const box = heading.getBoundingClientRect();
+      if (!box.height || x < box.left || x > box.right) continue;
+      const gap = Math.max(box.top - y, y - box.bottom, 0);
+      if (gap >= distance || (y < box.top && y < (heading.previousElementSibling?.getBoundingClientRect().bottom ?? box.top)) ||
+          (y > box.bottom && y > (heading.nextElementSibling?.getBoundingClientRect().top ?? box.bottom))) continue;
+      const range = document.createRange();
+      range.selectNodeContents(heading);
+      if (x <= range.getBoundingClientRect().right) continue;
+      range.collapse(false);
+      closest = range;
+      distance = gap;
+    }
+    return closest;
+  }
+
   // Let a normal click place a fresh native caret even inside the previous
   // full selection, where WebKit would otherwise prepare to drag its content.
-  body.addEventListener("pointerdown", event => {
-    if (copiedDocument && event.button === 0 && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey &&
-        !event.target.closest("button,input,select,[contenteditable=false]") && wholeDocumentSelected()) {
-      getSelection().removeAllRanges();
-      copiedDocument = false;
+  function releaseCopiedSelection(event) {
+    if (event.type === "pointerdown") { dismissImage = null; claimedPress = null; }
+    if (event.type === "mousedown" && claimedPress && event.target === claimedPress) {
+      claimedPress = null;
+      event.preventDefault();
+      return;
     }
+    if (!copiedDocument || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ||
+        !body.contains(event.target) || event.target.closest("button,input,select") || !wholeDocumentSelected()) return;
+    copiedDocument = false;
+    const selection = getSelection();
+    // Plots often have white space inside the image itself. A first click
+    // there dismisses the full highlight; the next can open image settings.
+    if (event.target.matches("img") && !event.target.closest('[contenteditable=false],.vditor-wysiwyg__preview')) {
+      dismissImage = event.target;
+      body.focus({preventScroll:true});
+      const after = document.createRange();
+      after.setStartAfter(dismissImage);
+      selection.collapse(after.startContainer, after.startOffset);
+      if (event.type === "pointerdown") claimedPress = event.target;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    const caret = document.caretRangeFromPoint?.(event.clientX, event.clientY);
+    // Between block margins WebKit can choose offset zero of the next table
+    // header. Anchor the blank area to the closest heading's actual text end.
+    const headingEnd = headingTailAt(event.target, caret, event.clientX, event.clientY);
+    if (headingEnd) {
+      selection.collapse(headingEnd.startContainer, headingEnd.startOffset);
+      if (event.type === "pointerdown") claimedPress = event.target;
+      event.preventDefault();
+      return;
+    }
+    if (caret && body.contains(caret.startContainer)) selection.collapse(caret.startContainer, caret.startOffset);
+    else selection.removeAllRanges();
+  }
+  // Resize grips can consume the press at document capture. WebKit can also
+  // send only the compatibility mouse event following native scrolling.
+  for (const type of ["pointerdown", "mousedown"]) window.addEventListener(type, releaseCopiedSelection, true);
+  window.addEventListener("pointerup", () => { claimedPress = null; }, true);
+  window.addEventListener("click", event => {
+    if (dismissImage && dismissImage === event.target) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    dismissImage = null;
   }, true);
   return selectDocument;
 }

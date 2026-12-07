@@ -59,6 +59,119 @@ function readSystemClipboard() {
   return Buffer.from(result.trim(),'base64').toString('utf8').replace(/\r\n/g,'\n');
 }
 
+async function checkClickAfterScroll(send,evaluate,shortcut,until,click) {
+  const picture='img[alt="GardenImage10"]';
+  const root='editor.vditor.wysiwyg.element';
+  const before=await evaluate(`(() => {
+    const body=${root}, view=body.getBoundingClientRect(), img=body.querySelector('${picture}').getBoundingClientRect();
+    return {x:view.left+35,y:view.top+30,top:body.scrollTop,deltaY:img.top+img.height/2-view.top-view.height/2};
+  })()`);
+  assert(Math.abs(before.deltaY)>450,'Expected a real scroll to the middle image');
+  await shortcut(send,'a','KeyA',65);
+  await shortcut(send,'c','KeyC',67);
+  await send('Input.dispatchMouseEvent',{type:'mouseWheel',x:before.x,y:before.y,deltaX:0,deltaY:Math.round(before.deltaY)});
+  const image=await until('Wheel did not reveal the middle of the document',()=>evaluate(`(async () => {
+    const body=${root}, old=body.scrollTop, img=body.querySelector('${picture}');
+    await new Promise(done=>setTimeout(done,90));
+    const rect=img.getBoundingClientRect(), x=rect.left+rect.width/2, y=rect.top+rect.height/2;
+    return body.scrollTop===old && Math.abs(old-${before.top})>300 && document.elementFromPoint(x,y)===img && {x,y};
+  })()`),10000);
+  assert(await evaluate('!getSelection().isCollapsed'),'Full selection vanished on wheel before the click');
+  await click(image);
+  assert(await evaluate("getSelection().isCollapsed && !document.querySelector('#image-settings').open"),
+    'First click on image after scrolling and copying must release the selection without opening image settings');
+  await click(image);
+  await until('Second image click did not open its settings',()=>evaluate(
+    "document.querySelector('#image-settings').open && document.querySelector('#image-alt').value==='GardenImage10'"));
+  await shortcut(send,'Escape','Escape',27,0);
+  await until('Image settings did not close',()=>evaluate("!document.querySelector('#image-settings').open"));
+
+  const drag=await evaluate(`(async () => {
+    const body=${root}, p=[...body.querySelectorAll('p')].find(row=>row.textContent.startsWith('TrailSample0004'));
+    p.scrollIntoView({block:'center'});
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    const node=p.firstChild;
+    function point(offset) {
+      const range=document.createRange();range.setStart(node,offset);range.collapse(true);
+      const box=range.getBoundingClientRect();return {x:box.left+.2,y:box.top+box.height/2};
+    }
+    const start=point(2),end=point(10);
+    const a=document.caretRangeFromPoint(start.x,start.y),b=document.caretRangeFromPoint(end.x,end.y);
+    return {start,end,expected:a.startContainer===node && b.startContainer===node && node.data.slice(a.startOffset,b.startOffset)};
+  })()`);
+  assert(drag.expected && drag.expected.length>=5,'Could not locate a readable text fragment');
+  await click(drag.start);
+  await shortcut(send,'a','KeyA',65);
+  await shortcut(send,'c','KeyC',67);
+  await send('Input.dispatchMouseEvent',{type:'mousePressed',...drag.start,button:'left',buttons:1,clickCount:1});
+  for (let i=1;i<=5;i++) {
+    const x=drag.start.x+(drag.end.x-drag.start.x)*i/5;
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y:drag.start.y,button:'left',buttons:1});
+  }
+  await send('Input.dispatchMouseEvent',{type:'mouseReleased',...drag.end,button:'left',buttons:0,clickCount:1});
+  assert.equal(await evaluate('getSelection().toString()'),drag.expected,'The first mouse drag after full copy must select just the fragment');
+  await shortcut(send,'c','KeyC',67);
+  assert.equal(readSystemClipboard().trimEnd(),drag.expected,'Partial copy included text outside the mouse selection');
+  console.log('PASS trusted wheel then two image clicks, and partial mouse drag and native clipboard after full copy');
+}
+
+async function checkHeadingWhitespace(send,evaluate,shortcut,until,click,documentPath) {
+  const fixture=['# 园圃观察手册',...Array.from({length:38},(_,i)=>'沿途记录 '+i),
+    '## 雨后观察','### 石径样点','| 植物 | 样点 |\n| --- | --- |\n| 桔梗 | 南坡 |',
+    ...Array.from({length:20},(_,i)=>'附录记录 '+i)].join('\n\n')+'\n';
+  await evaluate('window.ink.load('+JSON.stringify(fixture)+')');
+  const root='editor.vditor.wysiwyg.element';
+  const tests=[['h2','Overcast'],['h3','Footpath'],['gap','Brook']];
+  for (const [target,marker] of tests) {
+    const start=await evaluate(`(() => {
+      const body=${root};body.scrollTop=0;
+      const r=body.querySelector('h1').getBoundingClientRect();
+      return {x:r.left+5,y:r.top+r.height/2};
+    })()`);
+    await click(start);
+    await shortcut(send,'a','KeyA',65);
+    await shortcut(send,'c','KeyC',67);
+    const wheel=await evaluate(`(() => {
+      const body=${root},view=body.getBoundingClientRect(),r=body.querySelector('h2').getBoundingClientRect();
+      return {x:view.left+40,y:view.top+45,deltaY:Math.round(r.top-view.top-view.height/2)};
+    })()`);
+    assert(wheel.deltaY>350,'Headings should start below the visible viewport');
+    await send('Input.dispatchMouseEvent',{type:'mouseWheel',...wheel,deltaX:0});
+    const point=await until('Wheel did not reveal heading whitespace for '+target,()=>evaluate(`(async () => {
+      const body=${root}, headings=[body.querySelector('h2'),body.querySelector('h3')];
+      const old=body.scrollTop;await new Promise(done=>setTimeout(done,90));
+      const [h2,h3]=headings.map(h=>h.getBoundingClientRect()),view=body.getBoundingClientRect();
+      if(old!==body.scrollTop || h2.top<view.top+8 || h3.bottom>view.bottom-8) return false;
+      const range=document.createRange(),ends=headings.map(h=>{range.selectNodeContents(h);return range.getBoundingClientRect().right;});
+      const x=Math.min(h2.right,h3.right)-36;
+      const target=${JSON.stringify(target)},r=target==='h2'?h2:h3;
+      const y=target==='gap'?(h2.bottom+h3.top)/2:r.top+r.height/2;
+      const hit=document.elementFromPoint(x,y);
+      return {x,y,rightOfText:x-Math.max(...ends),gap:h3.top-h2.bottom,
+        hits:target==='gap' ? hit===body : hit?.closest(target)===body.querySelector(target)};
+    })()`),8000);
+    assert(point.rightOfText>40 && point.gap>2 && point.hits,'Invalid '+target+' whitespace target: '+JSON.stringify(point));
+    assert(await evaluate('!getSelection().isCollapsed'),'Scroll lost the full selection before clicking '+target);
+    await click(point);
+    const caret=await evaluate(`(() => {
+      const s=getSelection(),node=s.anchorNode?.nodeType===1?s.anchorNode:s.anchorNode?.parentElement;
+      return {collapsed:s.isCollapsed,heading:node?.closest('h2,h3')?.tagName};
+    })()`);
+    assert(caret.collapsed && (target==='gap' || caret.heading===target.toUpperCase()),'Could not place caret in '+target+': '+JSON.stringify(caret));
+    await send('Input.insertText',{text:marker});
+    const heading=await evaluate(`(() => {
+      const body=${root};
+      return {h2:body.querySelector('h2').textContent,h3:body.querySelector('h3').textContent};
+    })()`);
+    const allowed=target==='gap' ? [heading.h2,heading.h3] : [heading[target]];
+    assert(allowed.some(text=>text.endsWith(marker)),
+      'Typing after clicking '+target+' blank space missed the clicked heading: '+JSON.stringify(heading));
+  }
+  await shortcut(send,'s','KeyS',83);
+  await until('Save typed heading text',async ()=>(await readFile(documentPath,'utf8')).includes('Brook'));
+  console.log('PASS full copy, native wheel, first click and typing in H2/H3 right whitespace and between the headings above a table');
+}
+
 export async function checkWindowsSelection(send, evaluate, shortcut, until, documentPath, mixed) {
   const initial=selectionDocument(mixed), typed='FreshLeaf';
   const nativeSelectAll=await evaluate("typeof window.ink.selectDocumentContents === 'function'");
@@ -141,6 +254,10 @@ export async function checkWindowsSelection(send, evaluate, shortcut, until, doc
     });
     assert.equal(editedClipboard,saved,'Edited clipboard must equal the subsequently saved Markdown');
     console.log('PASS exact original Markdown and immediately edited content in the Windows clipboard');
+    if (mixed) {
+      await checkClickAfterScroll(send,evaluate,shortcut,until,click);
+      await checkHeadingWhitespace(send,evaluate,shortcut,until,click,documentPath);
+    }
   } else {
     await shortcut(send,'s','KeyS',83);
     await until('Saved selection test edit',async ()=>(await readFile(documentPath,'utf8')).includes(typed));
