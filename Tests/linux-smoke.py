@@ -338,6 +338,11 @@ print(f"Python {sys.version.split()[0]}, WebKitGTK {WebKit2.get_major_version()}
 window = open_file()
 assert evaluate(window, "Boolean(document.querySelector('.vditor-reset table td'))")
 wait_for(lambda: evaluate(window, "Boolean(document.querySelector('.vditor-reset img')?.naturalWidth)"), "relative image")
+if "--wheel-only" in sys.argv:
+    check_wheel_over_table_divider(window)
+    window.get_toplevel().destroy()
+    app.release()
+    sys.exit(0)
 links = Path(__file__).with_name("link-panel.js").read_text()
 evaluate(window, """(async () => {
     const doc = window.ink.snapshot();

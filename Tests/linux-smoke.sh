@@ -10,7 +10,8 @@ export XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" XDG_DAT
 mkdir -p "$XDG_CACHE_HOME"
 export GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1
 export WEBKIT_DISABLE_COMPOSITING_MODE=1
-timeout 150s /usr/bin/python3 -B "$(dirname "$0")/linux-smoke.py" "$scratch"
+timeout 150s /usr/bin/python3 -B "$(dirname "$0")/linux-smoke.py" "$scratch" "$@"
+if [[ ${1:-} == --wheel-only ]]; then exit 0; fi
 # Start a WM only after the preceding geometry/drag checks have finished.
 # Reuse their existing D-Bus session and display so WebKit's portals stay reachable.
 timeout 95s bash -c '

@@ -11,6 +11,7 @@ on:
         default: desktop
         options:
           - desktop
+          - wheel
           - export-preflight
           - export
       preflight_os:
@@ -78,6 +79,8 @@ jobs:
         run: |
           python3 Tests/appcast.py
           python3 Tests/release-notes.py
+          python3 Tests/release-downloads.py
+          python3 -B Tests/publish-retry.py
       - id: info
         env:
           WILL_PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
@@ -133,7 +136,7 @@ jobs:
           SPARKLE_SIGNING_KEY_INPUT: ${{ secrets.INKLEAF_SPARKLE_PRIVATE_KEY }}
         run: |
           if [[ -z "$SPARKLE_SIGNING_KEY_INPUT" ]]; then
-            echo 'The desktop packages can be published. Sign the released DMG on the publishing Mac to enable the in-app update.' >> "$GITHUB_STEP_SUMMARY"
+            printf '三端安装包公开后，在发行 Mac 上运行 `bash Scripts/finish-mac-update.sh v%s`，使用钥匙串签名并启用应用内更新。\n' "$ASSET_VERSION" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           printf '%s\n' "$SPARKLE_SIGNING_KEY_INPUT" | env -u SPARKLE_SIGNING_KEY_INPUT python3 Scripts/sign-mac-update.py \
@@ -184,7 +187,7 @@ jobs:
             if ($result.ExitCode -ne 0) { throw "WebView2 Runtime installation failed ($($result.ExitCode))" }
           }
       - name: Verify the portable in-place update and restart
-        if: inputs.validation != 'export'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel'
         shell: pwsh
         run: ./Tests/windows-update.ps1 -ZipPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip"
       - name: Extract the Windows desktop app for UI tests
@@ -195,13 +198,17 @@ jobs:
           $exeDir = Join-Path $env:RUNNER_TEMP '轻页 round trip'
           Expand-Archive -LiteralPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip" -DestinationPath $exeDir
       - name: Drag native tabs between windows and check document lifetime
-        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export'
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel'
         shell: pwsh
         run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe') --workspace-only
       - name: Open, edit, save and reopen Markdown using the packaged EXE
-        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export'
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel'
         shell: pwsh
         run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe')
+      - name: Open the packaged Windows editor and scroll over a table
+        if: inputs.validation == 'wheel'
+        shell: pwsh
+        run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe') --wheel-only
       - name: Verify native saving and PDF printing in the packaged Windows app
         if: inputs.validation == 'export'
         shell: pwsh
@@ -232,13 +239,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y "./dist/InkLeaf-$ASSET_VERSION-linux-amd64.deb" xvfb xauth xdotool dbus-x11 openbox
       - name: Verify Ubuntu update download, package identity and in-place installation
-        if: inputs.validation != 'export'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel'
         run: |
           /usr/bin/python3 -B Tests/linux-update.py dist/*-linux-amd64.deb
           dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-ui.py
       - name: Open, edit, save and reopen a document in the installed GTK app
-        if: inputs.validation != 'export'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
+      - name: Open a document and scroll over a table in the installed GTK app
+        if: inputs.validation == 'wheel'
+        run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh --wheel-only
       - name: Verify native saving and PDF printing in the installed GTK app
         if: inputs.validation == 'export'
         run: |
@@ -266,8 +276,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./dist/*-linux-amd64.deb xvfb xauth xdotool dbus-x11 openbox
       - name: Verify the installed editor on Ubuntu 22.04
-        if: inputs.validation != 'export'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
+      - name: Open a document and scroll over a table in the installed GTK app
+        if: inputs.validation == 'wheel'
+        run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh --wheel-only
       - name: Verify native saving and PDF printing in the installed GTK app
         if: inputs.validation == 'export'
         run: |
@@ -280,19 +293,16 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: linux-${{ needs.version.outputs.tag }}
           path: dist
-      - name: Install QEMU and cloud image tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage acl
-          if test -c /dev/kvm; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
-      - name: Install the packaged editor in Ubuntu 20.04 and exercise it on its 5.4 kernel
-        env:
-          INKLEAF_TEST_SCOPE: ${{ inputs.validation }}
-        run: bash Tests/ubuntu-focal-vm.sh dist/*-linux-amd64.deb
+      - uses: ./.github/actions/focal-test
+        with:
+          target: dist/InkLeaf-${{ needs.version.outputs.asset_version }}-linux-amd64.deb
+          scope: ${{ inputs.validation || 'desktop' }}
 
   publish:
     if: github.event_name == 'push' || inputs.publish
@@ -317,6 +327,21 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           BUILD_NUMBER: ${{ needs.version.outputs.build }}
         run: bash Scripts/publish-desktop.sh
+
+  downloads:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync the verified release downloads to the website and README
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: bash Scripts/publish-downloads.sh
 
   appcast:
     needs: [version, mac, publish]

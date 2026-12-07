@@ -4,39 +4,58 @@
 
 新增功能优先让 macOS、Windows 和 Linux 支持相同的操作和结果。如果平台限制会影响其中一端，在确定实现方式前与项目负责人沟通。
 
-## 发布三个平台的测试版
+## 用 GitHub Actions 发布
 
-1. 在 `Info.plist` 中设置公开版本号 `CFBundleShortVersionString` 和内部构建号 `CFBundleVersion`。例如，`1.0.33` 对应构建 `34`。下一版同时递增公开版本和内部构建号，Sparkle 依靠后者判断能否升级。
-2. 在与发布标签同名的说明文件中写更新要点，例如 `ReleaseNotes/v1.0.33.md`。按 `## 功能更新` 和 `## 问题修复` 分组，每条用 `- ` 开头，只写有内容的分组。Mac 更新窗口和 GitHub 发布页共用这份说明。
-3. 提交本次发行的源码，打开 GitHub Actions 的 **Build desktop releases**，点 **Run workflow**。默认选项可演练三个平台，勾选发布选项会在构建和测试成功后公开测试版。也可以推送与公开版本一致的标签，例如 `v1.0.33`。
-4. 在 Release 确认 `InkLeaf-1.0.33.dmg`、`InkLeaf-1.0.33-windows-x64.zip` 和 `InkLeaf-1.0.33-linux-amd64.deb` 均可公开下载，再提交官网和 README 中的新下载链接。Windows 用户解压整个 ZIP 后运行 `InkLeaf.exe`，macOS 用户打开 DMG 里的「安装说明.txt」。
+在 `Info.plist` 里递增公开版本和内部构建号，在 `ReleaseNotes/v版本.md` 填写「功能更新」或「问题修复」，然后将发布提交合入 `main`。例如 `1.1.7` 对应构建号 `41` 和 `ReleaseNotes/v1.1.7.md`。三端安装包、GitHub Release 和 Mac 更新窗口沿用同一个版本号和这份更新说明。
 
-公开下载从 `v1.0.33` 开始。早期使用连字符的标签和安装包已下架，发行说明仍保存在源码历史中。官网比较新旧标签，等同一版的三端安装包齐全再切换下载入口。GitHub API 暂时不可用时，首页仍提供 HTML 中已验证的三个下载地址。
-
-macOS 构建包含 Apple 芯片和 Intel 两套可执行代码。工作流挂载 DMG，复制并启动 App，确认能显示含相对路径图片的文档。Windows 构建在 Windows runner 上解压交付的 ZIP，以桌面 EXE 打开 Markdown，实际输入文字并用 Ctrl+S 保存，再退出重开。Linux 构建生成一份 DEB，在 Ubuntu 20.04、22.04 和 24.04 分别安装同一文件及其依赖，20.04 使用 Canonical 的 x86_64 虚拟机和 5.4 内核。三个环境都在虚拟显示器中启动桌面程序，验证流程图节点与连线、表格操作、代码复制、设置和保存重开。三个平台均通过后才进入发布任务。三份附件会先进入草稿，待 GitHub 返回的 SHA-256 与测试包逐一匹配，再公开此 Release。工作流不会覆盖已经公开的文件；上传意外中断时可在同次运行中重试失败的任务。
-
-### 发布 Mac 应用内更新
-
-首次安装和应用内更新使用同一份 DMG。Sparkle 用旧版轻页内置的公钥校验更新签名，随后下载的应用会替换原有副本。发行用公钥在 `Dependencies/sparkle-public-key.txt`。
-
-使用发布 Mac 的钥匙串账号 `InkLeaf` 时，在与待发布版本号一致的工作区执行以下命令。签名前，将下载文件的 SHA-256 与本次通过测试的构建产物核对。签名脚本会先用内置公钥验签，发布脚本会核对公开附件的大小和 SHA-256，再检查线上更新源。
+打开 **Actions → Build desktop releases → Run workflow**，选 `main`、验证范围，勾选发布。使用 GitHub CLI 可执行同样的操作。以 Ubuntu 20.04 滚轮修复为例：
 
 ```sh
-export GITHUB_REPOSITORY=bigbrotherwei/InkLeaf TAG=v1.0.33
-mkdir -p ".build/published/$TAG"
-gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.dmg' --dir ".build/published/$TAG"
-export SIGNATURE_FILE="$PWD/.build/published/$TAG/update-signature.json"
-python3 Scripts/sign-mac-update.py --dmg ".build/published/$TAG/InkLeaf-1.0.33.dmg" --output "$SIGNATURE_FILE"
-bash Scripts/publish-appcast.sh
+gh workflow run desktop-release.yml --ref main -f validation=wheel -f publish=true
+gh run list --workflow desktop-release.yml --branch main --limit 3
 ```
 
-若发布者已在仓库配置对应的 Actions secret `INKLEAF_SPARKLE_PRIVATE_KEY`，发布工作流会在 macOS runner 上签署通过测试的 DMG。三端安装包公开后，`appcast` 任务使用公开签名发布更新源；部署失败可以重试该任务。采用本机钥匙串发布时，工作流先发布三端安装包，更新源在上述本地签名步骤完成后生效。
+| 验证范围 | 用途 |
+| --- | --- |
+| `wheel` | 验证三个可交付安装包。Ubuntu 20.04 在 5.4 内核中安装待发布 DEB，用相同文档和滚轮输入对照 1.1.6，检查正文、边距和表格位移。 |
+| `export-preflight` | 开发时通过 `preflight_os` 选择 Windows、Ubuntu 或两者，验证原生保存对话框和 PDF 打印。仅运行预检。 |
+| `export` | 发布导出功能变更时，重点验证打包后的 Windows、Ubuntu 保存与打印操作，以及 macOS 安装包。 |
+| `desktop` | 完整桌面冒烟测试。手动运行时可选，直接推送匹配 `Info.plist` 的版本标签时也走此范围。 |
 
-## 源码与官网
+日常修改滚轮相关代码时，**Ubuntu 20.04 wheel distance** 会对相关的 PR 和合入 `main` 的改动执行源代码对照。也可以单独运行 `gh workflow run ubuntu-wheel.yml --ref main`。只想演练打包时，在桌面工作流里保留 `publish=false`。
 
-仓库根目录为 `InkLeaf/`。在 GitHub 的 Settings → Pages 中选择 Deploy from a branch，分支选 `main`，目录选 `/docs`。官网通过 `https://bigbrotherwei.github.io/InkLeaf/` 访问。在其他账户部署时，将下文的仓库名和更新地址改成自己的地址。
+### 下载、官网与应用内更新
 
-## 为正式 macOS 更新配置发行密钥
+- **下载包**。工作流把 macOS 通用 DMG、Windows x64 ZIP 和一个适用于 Ubuntu 20.04、22.04、24.04 的 amd64 DEB 上传到同一份草稿 Release。三个附件在 GitHub 上的 SHA-256 与通过验证的产物逐一匹配后，工作流公开该版本，并沿用仓库的 Pre-release 渠道。
+- **官网和 README**。`downloads` 任务在安装包公开后核验附件并更新下载链接，随后确认 GitHub Pages 已提供新版页面。Pages 设置为 **Deploy from a branch → main → /docs**。[轻页官网](https://bigbrotherwei.github.io/InkLeaf/)
+- **Windows 和 Ubuntu 应用内更新**。1.1.3 起可从该 GitHub Release 找到新版本。客户端显示本次更新说明，下载并核验本平台安装包的大小与 SHA-256。1.1.2 及更早版本需要手动完成首次升级。
+- **Mac 应用内更新**。当仓库配置了 `INKLEAF_SPARKLE_PRIVATE_KEY` 这个 Actions secret，macOS runner 会签署通过验证的 DMG，`appcast` 任务负责生成并发布更新源。如果发行密钥保存在发布 Mac 的钥匙串，用下一节的一条命令收尾。
+
+### 发布 Mac 上的钥匙串签名
+
+在对应发行版本的代码目录中运行。发布 Mac 需要登录 GitHub CLI，并能使用钥匙串中的 Sparkle 账号 `InkLeaf`。
+
+```sh
+bash Scripts/finish-mac-update.sh v1.1.7
+```
+
+脚本从 Release 下载 DMG，先与 GitHub 记录的大小和 SHA-256 核对，再调用 Sparkle 的 `sign_update`。如遇系统钥匙串提示，发行者在本机点「允许」。脚本以应用内置公钥验证签名，并等待网站上的 `appcast.xml` 提供这份已签名的 DMG。用户的 Mac 使用内置公钥验证更新，整个过程不需要发行者的密码。
+
+签名回执保存在 `.build/published/v版本/update-signature.json`。如 Pages 部署或网络暂时失败，重新执行同一条命令就会复用回执并再次验签。
+
+### 查看进度和恢复失败任务
+
+在 Actions 运行页查看各平台的状态、产物和日志。命令行可使用 `gh run watch 运行编号 --exit-status`。失败时先检查对应任务的日志，然后选择 **Re-run failed jobs**，或执行 `gh run rerun 运行编号 --failed`。在同一次运行重试可以继续使用已通过的构建产物。
+
+若 Release 已经公开，只需补同步下载入口，可执行以下命令。它会校验公开附件并等待线上页面生效。
+
+```sh
+GITHUB_REPOSITORY=bigbrotherwei/InkLeaf TAG=v1.1.7 bash Scripts/publish-downloads.sh
+```
+
+公开的旧版本可从 [GitHub Releases](https://github.com/bigbrotherwei/InkLeaf/releases) 下载。
+
+## 可选的 macOS Developer ID 签名与公证
 
 1. 在发行 Mac 安装包含私钥的 Developer ID Application 证书，使用 `security find-identity -v -p codesigning` 核对身份。
 2. 使用 `xcrun notarytool store-credentials` 为公证服务保存一个钥匙串配置，下面使用名称 `InkLeaf-notary`。
@@ -47,7 +66,7 @@ sdk_dir=$(./Dependencies/fetch-sparkle.sh)
 "$sdk_dir/bin/generate_keys" --account InkLeaf -p
 ```
 
-## 制作 macOS 正式更新包
+### 制作公证更新包
 
 以下以 `1.0.33`、构建号 `34` 为例。每次发行应选择大于线上已有版本的构建号，并在构建发行包前提交该版本的源码。
 
@@ -74,7 +93,7 @@ python3 Scripts/prepare-release.py --app "$bundle" --repository bigbrotherwei/In
 
 先同步 Pages 分支上的最新清单。当前构建已发布手动下载提示时，签名包会将它升级为可安装条目。已有签名包的构建号必须递增。脚本验证正式签名、公证票据、应用内更新源与归档签名，并将合并后的清单和更新包写到 `.build/releases/v版本/`。
 
-## 上传顺序
+### 上传公证 ZIP
 
 1. 等该版本的桌面 Release 发布后，再将同一提交生成的两个 Mac 更新 ZIP 和 `appcast.xml` 附加到这一版。清单使用带公开版本号的永久 ZIP 地址，另一个 `InkLeaf-macOS.zip` 提供固定文件名。Windows 便携 ZIP 保留独立的文件名。
 2. 公开 Release 后，先检查清单中列出的 ZIP 可以下载，确认 Pages 上的清单与生成时的底稿一致，再将生成的清单提交到发布分支的 `docs/appcast.xml`。如果清单已更改，请先用最新底稿重新生成。
@@ -93,12 +112,8 @@ dmg=.build/release-assets/InkLeaf-1.0.33.dmg
 shasum -a 256 "$dmg"
 ```
 
-核对应用和校验和后，把 DMG 作为同一源码版本的 Release 附件上传。先通过公开附件地址下载并确认校验和，再更新官网的下载链接。打开 DMG 后，将“轻页”拖到“应用程序”即可安装。工作流也会把此 DMG 的固定下载地址发布给已安装轻页的 Mac 用户。
+核对应用和校验和后，把 DMG 作为同一源码版本的 Release 附件上传。官网同步任务在附件公开后校验下载并更新链接。打开 DMG 后，将“轻页”拖到“应用程序”即可安装。工作流也会把此 DMG 的固定下载地址发布给已安装轻页的 Mac 用户。
 
 首次从官网手动安装带更新器的版本后，后续可以在应用内升级。需要在发行前演练时，运行 `python3 Tests/release-update.py`。它使用临时签名与隔离的应用副本。
 
 有关接入、签名与发布清单的细节见 [Sparkle 官方文档](https://sparkle-project.org/documentation/publishing/) 和 [Apple Developer ID 文档](https://developer.apple.com/developer-id/)。
-
-## Windows 与 Ubuntu 的应用内更新
-
-自 1.1.3 起，客户端从官方 GitHub Releases 查询同平台的新版本（包括仓库的公开测试版），读取分组说明并核对安装包大小与 SHA-256。Windows 发布完整的 x64 ZIP，Ubuntu 发布 amd64 DEB。发布目录保留对应源码标签、完整许可证和原作者署名。Windows 和 Ubuntu 的 1.1.2 及更早版本需要手动完成首次升级。

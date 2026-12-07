@@ -23,11 +23,14 @@ printf 'instance-id: inkleaf-focal\nlocal-hostname: inkleaf-focal\n' > meta-data
 cloud-localds seed.iso "$tests/ubuntu-focal-guest.sh" meta-data
 printf '%s\n' "$scope" > scope
 payload=("Tests=$tests" scope)
-if [[ $scope == wheel-source ]]; then
+if [[ $scope == wheel || $scope == wheel-source ]]; then
     # Both measurements run on the same guest, viewport and virtual input device.
     mkdir baseline
     git -C "$project" archive v1.1.6 Linux Web Vendor | tar -xf - -C baseline
-    payload+=("Linux=$project/Linux" "Web=$project/Web" "Vendor=$project/Vendor" "baseline=baseline")
+    payload+=("baseline=baseline")
+fi
+if [[ $scope == wheel-source ]]; then
+    payload+=("Linux=$project/Linux" "Web=$project/Web" "Vendor=$project/Vendor")
 else
     sha256sum "$package"
     payload+=("package.deb=$package")

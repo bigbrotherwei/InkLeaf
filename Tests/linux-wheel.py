@@ -1,4 +1,4 @@
-"""Compare two source trees with real X11 wheel input in the same WebKitGTK desktop."""
+"""Compare a baseline source tree with the checkout or installed DEB on the same X11 desktop."""
 import argparse
 import json
 import os
@@ -32,8 +32,8 @@ def check_input_guards(inkleaf):
     print("PASS input fixtures for smooth mouse, touchpad, trackpoint, Ctrl, Shift, horizontal and diagonal", flush=True)
 
 
-def measure(root, output, guards):
-    sys.path.insert(0, str(root / "Linux"))
+def measure(root, output, guards, installed):
+    sys.path.insert(0, "/usr/lib/inkleaf" if installed else str(root / "Linux"))
     with tempfile.TemporaryDirectory(prefix="inkleaf-wheel-") as scratch:
         scratch = Path(scratch)
         for key in ("CONFIG", "DATA", "CACHE"):
@@ -42,10 +42,11 @@ def measure(root, output, guards):
         from inkleaf import Gdk, GLib
         if guards:
             check_input_guards(inkleaf)
-        inkleaf.ASSETS = scratch / "app"
-        for folder in ("Web", "Vendor"):
-            shutil.copytree(root / folder, inkleaf.ASSETS / folder)
-        (inkleaf.ASSETS / "version").write_text("wheel-test")
+        if not installed:
+            inkleaf.ASSETS = scratch / "app"
+            for folder in ("Web", "Vendor"):
+                shutil.copytree(root / folder, inkleaf.ASSETS / folder)
+            (inkleaf.ASSETS / "version").write_text("wheel-test")
         source = scratch / "WheelDistance.md"
         paragraphs = ["Inspection paragraph %d" % n for n in range(350)]
         columns = 18
@@ -174,15 +175,17 @@ def measure(root, output, guards):
             app.release()
 
 
-def compare(baseline, candidate):
+def compare(baseline, candidate, installed):
     with tempfile.TemporaryDirectory() as directory:
         results = []
         for label, root in (("baseline", baseline), ("candidate", candidate)):
             output = Path(directory) / (label + ".json")
-            print("Testing", label, root, flush=True)
+            print("Testing", label, "installed DEB" if installed and label == "candidate" else root, flush=True)
             command = [sys.executable, "-B", __file__, "--measure", str(root), "--output", str(output)]
             if label == "candidate":
                 command.append("--check-input-guards")
+                if installed:
+                    command.append("--installed")
             subprocess.run(command, check=True, timeout=100)
             results.append(json.loads(output.read_text()))
     before, after = results
@@ -201,9 +204,10 @@ if __name__ == "__main__":
     parser.add_argument("--source-root", type=Path, default=ROOT)
     parser.add_argument("--measure", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--installed", action="store_true", help="Test the installed DEB as the candidate")
     parser.add_argument("--check-input-guards", action="store_true")
     args = parser.parse_args()
     if args.measure:
-        measure(args.measure.resolve(), args.output, args.check_input_guards)
+        measure(args.measure.resolve(), args.output, args.check_input_guards, args.installed)
     else:
-        compare(args.baseline_root.resolve(), args.source_root.resolve())
+        compare(args.baseline_root.resolve(), args.source_root.resolve(), args.installed)

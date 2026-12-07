@@ -18,7 +18,9 @@ if [[ $scope == wheel-source ]]; then
 else
   sha256sum /mnt/package.deb
   dependencies+=(/mnt/package.deb openbox)
-  if [[ $scope == export ]]; then
+  if [[ $scope == wheel ]]; then
+    test_command=(/usr/bin/python3 -B /mnt/Tests/linux-wheel.py --baseline-root /mnt/baseline --installed)
+  elif [[ $scope == export ]]; then
     dependencies+=(poppler-utils)
     test_command=(/usr/bin/python3 -B /mnt/Tests/linux-export-options.py --gtk --installed)
   else

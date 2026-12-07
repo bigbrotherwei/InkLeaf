@@ -1,0 +1,49 @@
+name: Ubuntu 20.04 wheel distance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Linux/inkleaf.py'
+      - 'Web/editor.*'
+      - 'Web/reading-tools.*'
+      - 'Web/table-*.css'
+      - 'Web/table-selection.js'
+      - 'Vendor/vditor/**'
+      - 'Tests/linux-wheel.py'
+      - 'Tests/ubuntu-focal-*.sh'
+      - '.github/actions/focal-test/**'
+      - '.github/workflows/ubuntu-wheel.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'Linux/inkleaf.py'
+      - 'Web/editor.*'
+      - 'Web/reading-tools.*'
+      - 'Web/table-*.css'
+      - 'Web/table-selection.js'
+      - 'Vendor/vditor/**'
+      - 'Tests/linux-wheel.py'
+      - 'Tests/ubuntu-focal-*.sh'
+      - '.github/actions/focal-test/**'
+      - '.github/workflows/ubuntu-wheel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ubuntu-wheel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wheel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/focal-test
+        with:
+          target: --wheel-source

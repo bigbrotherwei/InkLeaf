@@ -1,0 +1,24 @@
+name: Test on Ubuntu 20.04
+description: Boot the pinned Focal guest and test the source or the supplied DEB.
+inputs:
+  target:
+    description: A local DEB path or --wheel-source
+    required: true
+  scope:
+    description: desktop, export or wheel when testing a DEB
+    default: desktop
+runs:
+  using: composite
+  steps:
+    - name: Install QEMU and cloud image tools
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage acl
+        if test -c /dev/kvm; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+    - name: Boot Ubuntu 20.04 and run the requested checks
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        INKLEAF_TEST_SCOPE: ${{ inputs.scope }}
+      run: bash Tests/ubuntu-focal-vm.sh "$TARGET"

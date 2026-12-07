@@ -485,7 +485,9 @@ try {
   await writeFile(documentPath, source);
   await writeFile(path.join(work, 'sample.png'), Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAFMAAAApCAIAAADGaYLwAAAAdUlEQVR4nO3PwQnAMAwEQRfid7pLSW4n/aQDNyD8iogEA/c92Bnvug6b93NY6+/4vYCcnJycnPwzefG+vC95z3pycnJy8lBevC/vS96znpycnJw8lBfvy/uS96wnJycnJw/lxfvyvuQ968nJycnJQ3nxvrzvBsqvCcIlY3rZAAAAAElFTkSuQmCC', 'base64'));
-  if (process.argv.includes('--export-only')) {
+  if (process.argv.includes('--wheel-only')) {
+    await launchAndCheck('wheel', scrollOnTableDivider);
+  } else if (process.argv.includes('--export-only')) {
     await launchAndCheck('export', checkExportOptions);
   } else if (process.argv.includes('--workspace-only')) {
     await launchAndCheck(1, async (send, evaluate, pid, port, originalId) => {
