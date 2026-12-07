@@ -184,7 +184,8 @@ kbd { padding: 0 .24em; border: 1px solid var(--line); border-radius: 4px; color
 .guide-link:hover { text-decoration: underline; text-underline-offset: .25em; }
 .share-formats { margin: 0; }
 .share-formats div { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 12px; padding-block: 16px; }
-.share-formats div:first-child { padding-top: 4px; border-bottom: 1px solid var(--line); }
+.share-formats div:first-child { padding-top: 4px; }
+.share-formats div + div { border-top: 1px solid var(--line); }
 .share-formats dt { color: var(--ink); font-size: clamp(16px, 1.25vw, 20px); font-weight: 500; }
 .share-formats dd { margin: 0; max-width: 29em; }
 .share-formats .detail-link { display: flex; width: fit-content; min-height: 30px; }

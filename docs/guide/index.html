@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="用一份真实的海岸步道笔记，跟着轻页练习原位排版、表格框选、代码和流程图、HTML 与 PDF 导出。">
+  <meta name="description" content="用一份真实的海岸步道笔记，跟着轻页练习原位排版、表格框选、代码和流程图、Markdown、HTML 与 PDF 导出。">
   <title>轻页使用指南 · 从第一份 Markdown 开始</title>
   <link rel="icon" href="../assets/lightpage.png">
   <link rel="stylesheet" href="../site.css">
@@ -56,13 +56,14 @@
     </section>
     <section id="export">
       <h2>把同一份笔记交给不同的人</h2>
-      <p>还要一起改稿，发 Markdown 原稿。只想让同事打开浏览器看，在「文件」菜单导出 HTML。要打印带去现场，从同一菜单导出 PDF。两种导出都会带上当前编辑的内容，原稿可以继续修改。</p>
+      <p>点工具栏的「导出」。要让同事接着改，选 Markdown。想用浏览器阅读，选 HTML。带去现场打印，选 PDF。填写文件名，再选保存位置。导出的副本包含当前编辑的内容。</p>
       <div class="samples" aria-label="同一份笔记的三种格式">
         <a href="../assets/examples/coastal-notes.md" download="海岸步道踏勘笔记.md"><strong>下载原稿</strong><span>Markdown · 可继续编辑</span></a>
         <a href="../assets/examples/coastal-notes.html"><strong>看网页效果</strong><span>HTML · 浏览器阅读</span></a>
         <a href="../assets/examples/coastal-notes.pdf"><strong>看打印效果</strong><span>PDF · A4 样例</span></a>
       </div>
-      <p>HTML 会嵌入能读取的本地图片。部分外部图片会沿用原网址，分享给离线读者时，先把这类图片保存到 Markdown 所在文件夹或其子文件夹，再插入文档。</p>
+      <p>平时编辑时，轻页用相对路径引用本地图片。导出 Markdown 或 HTML 时，打开「嵌入本地图片」，照片就会写进同一个文件。关闭后，接收方也需要能访问原图。网络图片保留原网址，离线分享前请先保存到本地，再插入笔记。</p>
+      <p>PDF 默认打印正文插图。需要文字版清单时，关闭「包含正文插图」，照片的位置会保留已填写的图片说明。</p>
     </section>
     <section id="questions">
       <h2>常见问题</h2>
