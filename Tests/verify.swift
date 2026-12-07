@@ -186,12 +186,13 @@ enum Verify {
             try check(try reopened.data(ofType: "Markdown") == original, "UTF-16 原样保存失败")
         }
         try await runEditorChecks("media")
+        try await runEditorChecks("media-transfer")
         try await wc.flush()
         try await doc.save(to: file, ofType: "Markdown", for: .saveOperation)
         try reopened.read(from: file, ofType: "Markdown")
-        try check(reopened.text.contains("data:image/png;base64,") && reopened.text.contains("width=\"120\"") &&
+        try check(!reopened.text.contains("data:image/") && reopened.text.contains(".assets/") && reopened.text.contains("width=\"120\"") &&
                   reopened.text.contains("目标段落"),
-                  "保存到磁盘后丢失嵌入图片或自定义宽度")
+                  "保存到磁盘后丢失相对图片路径或自定义宽度")
         try await checkHeadingDrag(in: wc.web)
         try await runEditorChecks("paragraph-styles")
         try await wc.flush()

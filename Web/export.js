@@ -74,75 +74,100 @@ function exportDiagram(source) {
   return image;
 }
 
-async function exportImageURL(image, liveImages) {
-  const src = image.getAttribute("src") || "";
-  if (/^data:image\/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml)[;,]/i.test(src)) return src;
-  const live = liveImages.find(node => node.getAttribute("src") === src);
-  if (!live) return /^https?:\/\//i.test(src) ? src : "";
-  let url;
-  try { url = new URL(live.currentSrc || live.src, location.href); } catch { return ""; }
-  const local = url.protocol === location.protocol && url.host === location.host;
-  if (local && !url.pathname.startsWith(new URL(".", location.href).pathname)) return "";
-  if (!live.complete) {
-    await Promise.race([live.decode().catch(() => {}), new Promise(done => setTimeout(done, 3000))]);
-  }
-  if (!live.naturalWidth || !live.naturalHeight) return !local && /^https?:$/.test(url.protocol) ? url.href : "";
-  if (local) {
-    // The host only serves image resources at document URLs. Keep the original bytes for GIF and SVG.
-    try {
-      const asset = new URL(url);
-      asset.searchParams.set("inkleaf-export-image", "1");
-      const response = await fetch(asset.href, {credentials:"omit"});
-      if (response.ok) {
-        const blob = await response.blob();
-        if (/^image\/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml)$/i.test(blob.type.split(";")[0])) {
-          return await new Promise((resolve,reject) => {
-            const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject;
-            reader.readAsDataURL(blob);
-          });
-        }
-      }
-    } catch { /* Some hosts only support image loading for custom URL schemes. */ }
-    // macOS validates the resolved image path in its resource handler, including symbolic links.
-    if (window.inkNativeTabHeader === true && location.protocol === "inkdoc:") return "";
-  }
-  if (live.complete && live.naturalWidth && live.naturalHeight) {
-    try {
-      const canvas = document.createElement("canvas");
-      canvas.width = live.naturalWidth; canvas.height = live.naturalHeight;
-      canvas.getContext("2d").drawImage(live, 0, 0);
-      const result = canvas.toDataURL();
-      if (result.startsWith("data:image/")) return result;
-    } catch { /* Cross-origin images retain their original web address. */ }
-  }
-  return !local && /^https?:$/.test(url.protocol) ? url.href : "";
+// The document host serves original image bytes under its own origin, and checks
+// the document resource scope. Network images stay links in Markdown and HTML.
+function exportImageMapper(embed, relativeBase) {
+  const cache = new Map();
+  return src => {
+    if (!src || /^(?:https?:|\/\/|#|data:image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|svg\+xml)[;,])/i.test(src)) return src;
+    if (/^[a-z][a-z+\d.-]*:/i.test(src) && !/^file:/i.test(src)) return "";
+    if (!embed) {
+      if (!relativeBase || /^(?:file:|\/)/i.test(src)) return src;
+      if (/^file:/i.test(relativeBase)) return new URL(src, relativeBase).href;
+      return relativeBase + src;
+    }
+    if (!cache.has(src)) cache.set(src, readLocalExportImage(src));
+    return cache.get(src);
+  };
 }
 
-async function createExportHTML(title) {
+async function readLocalExportImage(src) {
+  try {
+    const url = new URL(src, location.href);
+    const base = new URL(".", location.href);
+    if (url.protocol !== base.protocol || url.host !== base.host || !url.pathname.startsWith(base.pathname)) throw new Error();
+    url.searchParams.set("inkleaf-export-image", "1");
+    const response = await fetch(url.href, {credentials:"omit"});
+    if (!response.ok && response.status !== 0) throw new Error();
+    const blob = await response.blob();
+    if (!blob.size || !/^image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|svg\+xml)$/i.test(blob.type.split(";")[0])) throw new Error();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    let name = src;
+    try { name = decodeURI(src); } catch {}
+    throw new Error("无法嵌入图片「" + name + "」。请确认文件位于文档目录中且可以读取。");
+  }
+}
+
+async function createDocumentExport(format, title, images = true, relativeBase = "") {
   const markdown = await window.ink.flush();
+  if (format === "markdown") {
+    if (!images && !relativeBase) return markdown;
+    return exportMarkdownImages(markdown, exportImageMapper(images, relativeBase));
+  }
+  if (format !== "html" && format !== "pdf") throw new Error("不支持此导出格式。");
+  return renderExportHTML(markdown, title, format, images, relativeBase);
+}
+function exportMarkup(lute, markdown) {
+  // Lute strips SVG data URLs before our own export sanitizer sees the images.
+  // Mask only the base64 bytes for this render, including literal code examples.
+  if (!/data:image\/svg\+xml;base64,/i.test(markdown)) return lute.Md2HTML(markdown);
+  const prefix = "inkleaf-svg-" + Math.random().toString(36).slice(2) + "-";
+  const sources = [];
+  const masked = markdown.replace(/data:image\/svg\+xml;base64,[a-z0-9+/]+=*/gi, source => {
+    sources.push(source);
+    return prefix + (sources.length - 1) + ".svg";
+  });
+  const match = new RegExp(prefix + "(\\d+)\\.svg", "g");
+  return lute.Md2HTML(masked).replace(match, (_, index) => sources[Number(index)]);
+}
+
+function createExportHTML(title) {
+  return createDocumentExport("html", title, true);
+}
+
+async function renderExportHTML(markdown, title, format, images, relativeBase) {
   const state = editor.vditor, body = state.wysiwyg.element;
   const page = document.implementation.createHTMLDocument(String(title || "轻页文档"));
   page.documentElement.lang = "zh-CN";
   const charset = page.createElement("meta"); charset.setAttribute("charset","utf-8");
   const policy = page.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
-  policy.content = "default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+  policy.content = "default-src 'none'; img-src data: https: http:" + (format === "html" && !images ? " 'self' file:" : "") +
+    "; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
   const style = page.createElement("style"); style.textContent = exportDocumentCSS;
   page.head.prepend(charset,policy); page.head.append(style);
   const template = document.createElement("template");
-  template.innerHTML = state.lute.Md2HTML(markdown);
+  template.innerHTML = exportMarkup(state.lute, markdown);
   sanitizeExportMarkup(template.content);
   const article = page.createElement("article");
   article.append(template.content); page.body.append(article);
 
-  const liveImages = [...body.querySelectorAll("img")];
-  const resources = new Map();
+  const mapImage = exportImageMapper(images, relativeBase);
   await Promise.all([...article.querySelectorAll("img")].map(async image => {
-    const key = image.getAttribute("src");
-    if (!resources.has(key)) resources.set(key, exportImageURL(image,liveImages));
-    const src = await resources.get(key);
-    if (src) image.src = src;
-    else image.replaceWith(page.createTextNode(image.alt || "图片未加载"));
+    const src = image.getAttribute("src") || "";
+    if (format === "pdf" && !images) {
+      image.replaceWith(page.createTextNode(image.alt || ""));
+      return;
+    }
+    const url = await mapImage(src);
+    if (url) image.setAttribute("src", url);
+    else image.replaceWith(page.createTextNode(image.alt || ""));
   }));
 
   const tables = [...body.querySelectorAll("table[data-block]")];

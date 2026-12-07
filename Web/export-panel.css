@@ -1,0 +1,34 @@
+#editor .vditor-toolbar__item > button[data-type="ink-export"] {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: auto; padding-inline: 9px; font: 500 13px/1 var(--ui-font); white-space: nowrap;
+}
+#editor .vditor-toolbar button[data-type="ink-export"][aria-expanded="true"] {
+  background: #e9f0ff; color: #255dc0;
+}
+#export-panel {
+  position: fixed; inset: auto; margin: 0; padding: 20px; width: min(354px, calc(100vw - 16px));
+  max-height: calc(100vh - 12px); box-sizing: border-box; overflow: auto;
+  color: var(--ink); background: #fff; border: 1px solid #dce1e9; border-radius: 13px;
+  box-shadow: 0 12px 32px #1e314423, 0 2px 6px #1e314412; font: 13px/1.45 var(--ui-font);
+}
+#export-panel::backdrop { background: transparent; }
+#export-panel h2 { margin: 0 0 14px; color: var(--heading); font: 600 17px/1.35 var(--ui-font); }
+.export-formats { display: flex; gap: 8px; margin: 0 0 15px; padding: 0; border: 0; }
+.export-formats label { flex: 1; position: relative; cursor: pointer; }
+.export-formats input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.export-formats span { display: grid; justify-items: center; gap: 5px; padding: 9px 2px; border: 1px solid #d8dfe8; border-radius: 7px; color: #39475a; font-weight: 550; }
+.export-formats svg { width: 20px; height: 20px; stroke-width: 1.55; }
+.export-formats input:checked + span { background: #edf3ff; border-color: #5689ef; color: #214e9e; }
+.export-formats input:focus-visible + span, #export-panel :is(button, .export-name input, .export-images input):focus-visible { outline: 2px solid #719ef5; outline-offset: 2px; }
+.export-name { display: grid; gap: 5px; font-weight: 550; }
+.export-name input { box-sizing: border-box; width: 100%; height: 33px; padding: 6px 9px; border: 1px solid #ccd5e1; border-radius: 6px; font: 400 13px var(--ui-font); color: var(--ink); background: #fff; }
+.export-images { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; font-weight: 550; cursor: pointer; }
+.export-images input { appearance: none; -webkit-appearance: none; position: relative; width: 33px; height: 19px; margin: 0; border-radius: 12px; background: #a9b2be; cursor: pointer; }
+.export-images input:checked { background: #2767ed; }
+.export-images input::after { content: ""; position: absolute; left: 2px; top: 2px; width: 15px; height: 15px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #10203030; }
+.export-images input:checked::after { left: 16px; }
+#export-hint { margin: 4px 0 0; font-size: 12px; color: #626c7b; }
+.export-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.export-actions button { min-width: 62px; padding: 5px 14px; border: 1px solid #d5dce5; border-radius: 6px; background: white; color: var(--ink); cursor: pointer; font: 500 13px var(--ui-font); }
+.export-actions button[type="submit"] { color: white; background: #2366ea; border-color: #2366ea; }
+.export-actions button:hover { filter: brightness(.96); }

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace InkLeaf.Windows {
     internal sealed class MarkdownFile {
@@ -36,10 +37,31 @@ namespace InkLeaf.Windows {
             return String.Equals(destination, PathName, StringComparison.OrdinalIgnoreCase)
                 && (!File.Exists(destination) || !original.SequenceEqual(File.ReadAllBytes(destination)));
         }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FileInformation {
+            public uint Attributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+            public uint VolumeSerial, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+        }
+        [DllImport("kernel32.dll", SetLastError=true)]
+        private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation info);
+        internal bool IsSource(string path) {
+            if (PathName == null) return false;
+            if (String.Equals(path, PathName, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!File.Exists(path) || !File.Exists(PathName)) return false;
+            using (var source = File.Open(PathName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var target = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+                if (!GetFileInformationByHandle(source.SafeFileHandle, out var a) || !GetFileInformationByHandle(target.SafeFileHandle, out var b))
+                    throw new IOException("无法核对目标文件，请选择新的文件名。");
+                return a.VolumeSerial == b.VolumeSerial && a.IndexHigh == b.IndexHigh && a.IndexLow == b.IndexLow;
+            }
+        }
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         private static extern bool MoveFileEx(string source, string destination, uint flags);
+        internal byte[] Encode(string text) =>
+            text == Saved ? original : encoding.GetPreamble().Concat(encoding.GetBytes(text.Replace("\n",newline))).ToArray();
         internal void Save(string path, string text) {
-            byte[] bytes = text == Saved ? original : encoding.GetPreamble().Concat(encoding.GetBytes(text.Replace("\n",newline))).ToArray();
+            byte[] bytes = Encode(text);
             string pending = Path.Combine(Path.GetDirectoryName(path), ".inkleaf-" + Guid.NewGuid().ToString("N") + ".tmp");
             try {
                 using (var output = new FileStream(pending,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {

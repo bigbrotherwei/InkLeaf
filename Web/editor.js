@@ -20,6 +20,7 @@ let countTimer = 0;
 let codeLanguagePicker;
 let slashMenu;
 let linkPanel;
+let exportPanel;
 let savedNoticeTimer;
 
 // Vditor consumes Escape in the editable body. Its esc callback runs only
@@ -152,10 +153,13 @@ function rememberSelection() {
   const selection = getSelection();
   imageRange = selection.rangeCount && root.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
 }
+function imagePathURL(path) {
+  return path.split("/").map(part => encodeURIComponent(part).replace(/[()']/g, char =>
+    "%" + char.charCodeAt(0).toString(16))).join("/");
+}
 function insertImage(path, alt) {
   const embedded = /^data:image\/(?:png|jpeg|gif|webp|bmp|avif);base64,[A-Za-z0-9+/]+=*$/i.test(path);
-  const safePath = embedded ? path : path.split("/").map(part => encodeURIComponent(part).replace(/[()']/g, char =>
-    "%" + char.charCodeAt(0).toString(16))).join("/");
+  const safePath = embedded ? path : imagePathURL(path);
   if (mediaTools?.replacedFile(safePath)) return;
   const label = alt.replace(/[\\[\]]/g, c => "\\" + c).replace(/[\r\n]/g, " ");
   editor.focus();
@@ -179,7 +183,8 @@ const pictureButton = {
 const toolbar = [
   {name: "outline", tip: "显示或收起文档大纲", tipPosition: "se"}, "|", "bold", "italic", "strike", "|",
   "list", {name: "ordered-list", hotkey: ""}, "check", "quote", "|",
-  "link", pictureButton, {name: "table", hotkey: ""}, "code", {name:"diagram", tip:"插入流程图"}, "inline-code", "line", "undo", {name: "redo", hotkey: "⇧⌘Z", tipPosition: "sw"}
+  "link", pictureButton, {name: "table", hotkey: ""}, "code", {name:"diagram", tip:"插入流程图"}, "inline-code", "line", "undo", {name: "redo", hotkey: "⇧⌘Z", tipPosition: "sw"},
+  {name:"ink-export", tip:"导出文档", tipPosition:"sw", click: () => exportPanel?.open()}
 ].map(item => {
   if (item === "|") return item;
   const button = typeof item === "string" ? {name: item} : item;
@@ -207,6 +212,7 @@ const editor = new Vditor("editor", {
   after() {
     editor.vditor.lute.SetHeadingID(true);
     editor.vditor.wysiwyg.element.setAttribute("aria-label", "Markdown 正文");
+    exportPanel = installExportPanel(editor);
     linkPanel = installLinkPanel(editor, publish);
     codeLanguagePicker = installCodeLanguages(editor, publish);
     installCodeHighlighting(editor);
@@ -244,7 +250,12 @@ const editor = new Vditor("editor", {
 
 window.ink = {
   ready: false, snapshot, flush, exportHTML: createExportHTML, insertImage, showSavedNotice,
-  setDocumentInfo(name, saved, zoomPercent) {
+  hasFile: false, exportDocument: createDocumentExport,
+  openExport: format => exportPanel?.open(format),
+  imageDocumentReady: (id, ready) => mediaTools?.imageDocumentReady(id, ready),
+  imageStored: (id, path, error) => mediaTools?.imageStored(id, path, error),
+  setDocumentInfo(name, saved, zoomPercent, hasFile) {
+    this.hasFile = hasFile === undefined ? saved === true || (saved === false && this.hasFile) : hasFile;
     get("document-name").textContent = name;
     get("document-name").title = name;
     get("document-state").dataset.state = saved === true ? "saved" : "pending";
@@ -262,6 +273,7 @@ window.ink = {
     codeLanguagePicker.close();
     slashMenu.close();
     linkPanel.close();
+    exportPanel.close();
     mediaTools.reset();
     editHistory.reset();
     tableLayout.reset();

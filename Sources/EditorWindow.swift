@@ -72,6 +72,7 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         let name: String
         let saved: Bool?
         let zoom: Int
+        let hasFile: Bool
     }
     private weak var model: MarkdownDocument?
     private static let settingsKey = "editor.preferences.v1"
@@ -81,6 +82,8 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
     private var page: URL
     private var pendingLoad = 0
     private let readingDefaults: UserDefaults
+    var savingForImage: Bool { !imageSaveWaiters.isEmpty }
+    private var imageSaveWaiters: [(URL?) -> Void] = []
     private var readingKey: String?
 
     private static func readingKey(for url: URL?) -> String? {
@@ -292,12 +295,12 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         let name = documentName
         guard booted else { tabGroup.selected?.refreshTabs(); return }
         let saved: Bool? = model.isDocumentEdited ? false : (model.fileURL == nil ? nil : true)
-        let state = DocumentInfo(name: name, saved: saved, zoom: Int((web.pageZoom * 100).rounded()))
+        let state = DocumentInfo(name: name, saved: saved, zoom: Int((web.pageZoom * 100).rounded()), hasFile: model.fileURL != nil)
         guard state != chromeState else { return }
         tabGroup.selected?.refreshTabs()
         chromeState = state
-        web.callAsyncJavaScript("window.ink?.setDocumentInfo?.(name, saved, zoom); return true",
-                                arguments: ["name": state.name, "saved": state.saved as Any? ?? NSNull(), "zoom": state.zoom],
+        web.callAsyncJavaScript("window.ink?.setDocumentInfo?.(name, saved, zoom, hasFile); return true",
+                                arguments: ["name": state.name, "saved": state.saved as Any? ?? NSNull(), "zoom": state.zoom, "hasFile": state.hasFile],
                                 in: nil, in: .page, completionHandler: nil)
     }
 
@@ -365,6 +368,20 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         case "save":
             if hydrated { model?.save(nil) }
         case "image": chooseImage()
+        case "prepareImageDocument":
+            guard let id = message["id"] as? String else { return }
+            withImageDocument { [weak self] file in
+                self?.web.callAsyncJavaScript("window.ink.imageDocumentReady(id, ready); return true",
+                    arguments: ["id": id, "ready": file != nil], in: nil, in: .page, completionHandler: nil)
+            }
+        case "storeImage":
+            guard let id = message["id"] as? String, let name = message["name"] as? String,
+                  let data = message["data"] as? String else { return }
+            storeImage(id: id, name: name, data: data)
+        case "exportDocument":
+            guard let raw = message["format"] as? String, let format = ExportFormat(rawValue: raw),
+                  let name = message["name"] as? String, let images = message["images"] as? Bool else { return }
+            chooseExport(format, name: name, images: images)
         case "link":
             if let raw = message["url"] as? String, let url = URL(string: raw) { follow(url) }
         case "error":
@@ -465,59 +482,127 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
                                 in: nil, in: .page, completionHandler: nil)
     }
 
-    @objc func exportHTML(_ sender: Any?) { chooseExport(pdf: false) }
-    @objc func exportPDF(_ sender: Any?) { chooseExport(pdf: true) }
+    enum ExportFormat: String {
+        case markdown, html, pdf
 
-    private func chooseExport(pdf: Bool) {
-        guard let window, hydrated else { return }
+        var fileType: UTType {
+            switch self {
+            case .markdown: return UTType(filenameExtension: "md") ?? .plainText
+            case .html: return .html
+            case .pdf: return .pdf
+            }
+        }
+    }
+
+    @objc func exportHTML(_ sender: Any?) { openExport(.html) }
+    @objc func exportPDF(_ sender: Any?) { openExport(.pdf) }
+
+    private func openExport(_ format: ExportFormat) {
+        guard hydrated else { return }
+        web.callAsyncJavaScript("window.ink.openExport(format); return true", arguments: ["format": format.rawValue],
+                                in: nil, in: .page, completionHandler: nil)
+    }
+
+    private func chooseExport(_ format: ExportFormat, name: String, images: Bool) {
+        guard let window, hydrated, window.attachedSheet == nil else { return }
         let panel = NSSavePanel()
-        let type = pdf ? "PDF" : "HTML"
-        panel.title = "导出 " + type
+        panel.title = "导出文档"
         panel.prompt = "导出"
         panel.canCreateDirectories = true
-        panel.allowedContentTypes = [pdf ? .pdf : .html]
+        panel.allowedContentTypes = [format.fileType]
         panel.directoryURL = model?.fileURL?.deletingLastPathComponent()
-        panel.nameFieldStringValue = (documentName as NSString).deletingPathExtension + "." + type.lowercased()
+        panel.nameFieldStringValue = (name as NSString).lastPathComponent
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let destination = panel.url, let self else { return }
             Task { @MainActor in
-                do { try await self.writeExport(to: destination, pdf: pdf) }
+                do { try await self.writeExport(to: destination, format: format, images: images) }
                 catch { NSApp.presentError(error) }
             }
         }
     }
 
-    func writeExport(to destination: URL, pdf: Bool) async throws {
-        guard hydrated, let window else { throw LeafError.editorUnavailable }
-        if let source = model?.fileURL, source.standardizedFileURL.resolvingSymlinksInPath() == destination.standardizedFileURL.resolvingSymlinksInPath() {
-            throw NSError(domain: "InkLeaf.Export", code: 1, userInfo: [NSLocalizedDescriptionKey: "请选择其他文件名，以保留 Markdown 原稿。"])
+    func writeExport(to destination: URL, format: ExportFormat, images: Bool) async throws {
+        guard hydrated, let model, let window else { throw LeafError.editorUnavailable }
+        var base = ""
+        if let source = model.fileURL {
+            guard !DocumentImages.sameFile(source, destination) else {
+                throw NSError(domain: "InkLeaf.Export", code: 1, userInfo: [NSLocalizedDescriptionKey: "请选择其他文件名，以保留 Markdown 原稿。"])
+            }
+            base = DocumentImages.exportBase(for: source, relativeTo: destination)
         }
         let title = (documentName as NSString).deletingPathExtension
-        let result = try await web.callAsyncJavaScript("return await window.ink.exportHTML(title)",
-            arguments: ["title": title], in: nil, contentWorld: .page)
-        guard let html = result as? String else { throw LeafError.editorUnavailable }
-        let data = pdf ? try await PDFExportPage().render(html, for: window) : Data(html.utf8)
+        let result = try await web.callAsyncJavaScript("""
+            try { return {text: await window.ink.exportDocument(format,title,images,relativeBase)}; }
+            catch (error) { return {error: String(error.message || error)}; }
+            """, arguments: ["title": title, "format": format.rawValue, "images": images, "relativeBase": base],
+            in: nil, contentWorld: .page)
+        guard let value = result as? [String: Any] else { throw LeafError.editorUnavailable }
+        if let message = value["error"] as? String {
+            throw NSError(domain: "InkLeaf.Export", code: 2, userInfo: [NSLocalizedDescriptionKey: message])
+        }
+        guard let text = value["text"] as? String else { throw LeafError.editorUnavailable }
+        let data: Data
+        switch format {
+        case .markdown: data = try model.encodedMarkdown(text)
+        case .html: data = Data(text.utf8)
+        case .pdf: data = try await PDFExportPage().render(text, for: window)
+        }
         try data.write(to: destination, options: .atomic)
     }
 
+    private func withImageDocument(_ completion: @escaping (URL?) -> Void) {
+        guard hydrated, let model else { completion(nil); return }
+        if let file = model.fileURL { completion(file); return }
+        imageSaveWaiters.append(completion)
+        if imageSaveWaiters.count == 1 {
+            model.save(withDelegate: self, didSave: #selector(imageDocumentSaved(_:didSave:contextInfo:)), contextInfo: nil)
+        }
+    }
+
+    @objc private func imageDocumentSaved(_ document: NSDocument, didSave: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        let waiters = imageSaveWaiters
+        imageSaveWaiters.removeAll()
+        for finish in waiters { finish(didSave ? document.fileURL : nil) }
+    }
+
+    private func storeImage(id: String, name: String, data: String) {
+        let document = model?.fileURL
+        Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try DocumentImages.store(dataURL: data, name: name, for: document) }
+            }.value
+            var args: [String: Any] = ["id": id, "path": NSNull(), "error": NSNull()]
+            switch result {
+            case .success(let path): args["path"] = path
+            case .failure(let error): args["error"] = error.localizedDescription
+            }
+            web.callAsyncJavaScript("window.ink.imageStored(id, path, error); return true", arguments: args,
+                                    in: nil, in: .page, completionHandler: nil)
+        }
+    }
+
     private func chooseImage() {
-        guard let window else { return }
+        guard let window, hydrated, window.attachedSheet == nil else { return }
         let panel = NSOpenPanel()
         panel.title = "插入图片"
         panel.prompt = "插入"
         panel.allowedContentTypes = [.image]
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let image = panel.url else { return }
-            let path = Self.imagePath(image, relativeTo: self.model?.fileURL)
-            self.web.callAsyncJavaScript("window.ink.insertImage(path, alt)", arguments: ["path": path, "alt": image.deletingPathExtension().lastPathComponent], in: nil, in: .page, completionHandler: nil)
+            self.withImageDocument { [weak self] document in
+                guard let self, let document else { return }
+                Task { @MainActor in
+                    do {
+                        let path = try await Task.detached(priority: .userInitiated) {
+                            try DocumentImages.importFile(image, for: document)
+                        }.value
+                        self.web.callAsyncJavaScript("window.ink.insertImage(path, alt); return true",
+                            arguments: ["path": path, "alt": image.deletingPathExtension().lastPathComponent],
+                            in: nil, in: .page, completionHandler: nil)
+                    } catch { NSApp.presentError(error) }
+                }
+            }
         }
-    }
-
-    static func imagePath(_ image: URL, relativeTo file: URL?) -> String {
-        let imageParts = image.standardizedFileURL.pathComponents
-        guard let base = file?.deletingLastPathComponent().standardizedFileURL.pathComponents else { return image.path }
-        let common = zip(base, imageParts).prefix { $0.0 == $0.1 }.count
-        return (Array(repeating: "..", count: base.count - common) + Array(imageParts.dropFirst(common))).joined(separator: "/")
     }
 
     private func follow(_ url: URL) {

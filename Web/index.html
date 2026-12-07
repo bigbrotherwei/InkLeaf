@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="inkui://bundle/Web/document-find.css">
   <link rel="stylesheet" href="inkui://bundle/Web/reading-tools.css">
   <link rel="stylesheet" href="inkui://bundle/Web/settings.css">
+  <link rel="stylesheet" href="inkui://bundle/Web/export-panel.css">
   <title>轻页</title>
 </head>
 <body>
@@ -36,6 +37,20 @@
     </template>
   </main>
   <button type="button" id="image-resize" aria-label="拖动调整图片宽度，点击编辑图片" title="拖动调整宽度" hidden></button>
+  <dialog id="export-panel" aria-labelledby="export-heading">
+    <form>
+      <h2 id="export-heading">导出文档</h2>
+      <fieldset class="export-formats" aria-label="文件格式">
+        <label><input type="radio" name="format" value="markdown" checked><span>Markdown</span></label>
+        <label><input type="radio" name="format" value="html"><span>HTML</span></label>
+        <label><input type="radio" name="format" value="pdf"><span>PDF</span></label>
+      </fieldset>
+      <label class="export-name">文件名<input id="export-name" type="text" autocomplete="off" required></label>
+      <label class="export-images"><span id="export-image-label">嵌入本地图片</span><input id="export-images" type="checkbox" role="switch" aria-describedby="export-hint" checked></label>
+      <p id="export-hint"></p>
+      <div class="export-actions"><button type="button" data-export-cancel>取消</button><button type="submit">导出</button></div>
+    </form>
+  </dialog>
   <dialog id="table-picker" aria-labelledby="table-heading">
     <form class="tool-form">
       <div class="table-picker-head"><h2 id="table-heading">插入表格</h2><output id="table-size" for="table-rows table-cols"></output></div>
@@ -150,6 +165,8 @@
   <script src="inkui://bundle/Web/reading-tools.js"></script>
   <script src="inkui://bundle/Web/settings.js"></script>
   <script src="inkui://bundle/Web/link-panel.js"></script>
+  <script src="inkui://bundle/Web/export-panel.js"></script>
+  <script src="inkui://bundle/Web/export-markdown.js"></script>
   <script src="inkui://bundle/Web/export.js"></script>
   <script src="inkui://bundle/Web/editor.js"></script>
 </body>

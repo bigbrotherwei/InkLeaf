@@ -1,5 +1,4 @@
 #!/usr/bin/python3
-import base64
 import json
 import sys
 import tempfile
@@ -19,15 +18,13 @@ except ValueError:
 gi.require_version("Soup", "3.0" if WEBKIT_API == "4.1" else "2.4")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Soup, WebKit2
 
-from document import Document, write_atomically
+from document import Document, IMAGE_TYPES, write_atomically
 from updater import DesktopUpdater
 
 
 ASSETS = Path("/usr/share/inkleaf")
 PAGE = "inkdoc://local/.inkleaf-editor.html"
 PREFERENCES = Path(GLib.get_user_config_dir()) / "inkleaf" / "settings.json"
-IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
-               ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp", ".svg": "image/svg+xml"}
 ASSET_TYPES = {**IMAGE_TYPES, ".css": "text/css", ".js": "text/javascript", ".woff": "font/woff",
                ".woff2": "font/woff2", ".ttf": "font/ttf"}
 MARKDOWN_TYPES = {".md", ".markdown", ".mdown", ".mkd", ".mkdn", ".mdwn"}
@@ -153,7 +150,8 @@ class EditorPage(Gtk.Box):
             host.set_title(self.caption.get_text() + " — 轻页")
         if self.ready:
             state = None if not self.document.path and saved else saved
-            self.script(f"window.ink.setDocumentInfo({json.dumps(title)}, {json.dumps(state)}, {self.zoom})")
+            has_file = json.dumps(self.document.path is not None)
+            self.script(f"window.ink.setDocumentInfo({json.dumps(title)}, {json.dumps(state)}, {self.zoom}, {has_file})")
 
     def policy(self, web, decision, kind):
         if kind in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION, WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
@@ -229,7 +227,7 @@ class EditorPage(Gtk.Box):
         if images:
             formats = Gtk.FileFilter()
             formats.set_name("图片")
-            for mime in set(IMAGE_TYPES.values()) - {"image/svg+xml"}:
+            for mime in set(IMAGE_TYPES.values()):
                 formats.add_mime_type(mime)
             dialog.add_filter(formats)
         answer = dialog.run()
@@ -237,20 +235,29 @@ class EditorPage(Gtk.Box):
         dialog.destroy()
         return Path(path).resolve() if path else None
 
-    def export_document(self, format):
-        if not self.ready or self.export_request:
+    def open_export(self, format):
+        if self.ready:
+            self.script(f"window.ink.openExport({json.dumps(format)})")
+
+    def export_document(self, format, name=None, images=True):
+        extensions = {"markdown": ".md", "html": ".html", "pdf": ".pdf"}
+        if not self.ready or self.export_request or format not in extensions or type(images) is not bool:
             return
-        title = self.document.path.stem if self.document.path else "未命名"
-        path = self.choose(Gtk.FileChooserAction.SAVE, "导出为 " + format.upper(), title + "." + format)
+        extension = extensions[format]
+        default_name = Path(self.title).stem + ("-导出" if format == "markdown" else "") + extension
+        if not isinstance(name, str) or not name.strip() or "/" in name or "\0" in name:
+            name = default_name
+        path = self.choose(Gtk.FileChooserAction.SAVE, "导出 " + ("Markdown" if format == "markdown" else format.upper()), name)
         if not path:
             return
         if not path.suffix:
-            path = path.with_suffix("." + format)
+            path = path.with_suffix(extension)
             if path.exists() and self.alert("覆盖已有的导出文件？", (("取消", Gtk.ResponseType.CANCEL),
                                              ("覆盖", Gtk.ResponseType.YES))) != Gtk.ResponseType.YES:
                 return
-        if path.suffix.lower() != "." + format or path == self.document.path:
-            self.alert("请选择独立的 ." + format + " 文件。")
+        if path.suffix.lower() != extension or self.app.find_page(path) or (
+                self.document.path and self.document.path.exists() and path.exists() and path.samefile(self.document.path)):
+            self.alert("请选择独立的 " + extension + " 文件，避免覆盖打开的文档。")
             return
         token = uuid.uuid4().hex
         def timeout():
@@ -260,7 +267,8 @@ class EditorPage(Gtk.Box):
             return False
         timer = GLib.timeout_add_seconds(60, timeout)
         self.export_request = (token, format, path, timer)
-        self.script(f"""window.ink.exportHTML({json.dumps(title)}).then(
+        args = ", ".join(json.dumps(arg) for arg in (format, path.stem, images, self.document.export_base(path)))
+        self.script(f"""window.ink.exportDocument({args}).then(
            value => window.webkit.messageHandlers.leaf.postMessage({{type:'exported', id:'{token}', value}}),
            error => window.webkit.messageHandlers.leaf.postMessage({{type:'exportError', id:'{token}', message:String(error)}}))""")
 
@@ -324,17 +332,34 @@ class EditorPage(Gtk.Box):
         job["timer"] = GLib.timeout_add_seconds(120, lambda: finish("PDF 排版超时。"))
         page.load_html(html, None)
 
+    def prepare_image_document(self, completed):
+        if self.document.path:
+            completed(True)
+        elif self.app.reviewing or self.saving:
+            completed(False)
+        else:
+            self.saving = True
+            def synced(success):
+                try:
+                    success = success and self.save()
+                finally:
+                    self.saving = False
+                completed(success)
+            self.snapshot(synced)
+
     def insert_image(self):
-        path = self.choose(Gtk.FileChooserAction.OPEN, "插入图片", images=True)
-        if path:
+        source = self.choose(Gtk.FileChooserAction.OPEN, "插入图片", images=True)
+        if not source:
+            return
+        def insert(ready):
+            if not ready:
+                return
             try:
-                mime = IMAGE_TYPES.get(path.suffix.lower())
-                if not mime or mime == "image/svg+xml":
-                    raise ValueError("请选择 PNG、JPEG、GIF、WebP、AVIF 或 BMP 图片。")
-                uri = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
-                self.script(f"window.ink.insertImage({json.dumps(uri)}, {json.dumps(path.stem)})")
+                path = self.document.selected_image(source)
+                self.script(f"window.ink.insertImage({json.dumps(path)}, {json.dumps(source.stem)})")
             except (OSError, ValueError) as error:
                 self.alert(str(error))
+        self.prepare_image_document(insert)
 
     def on_message(self, manager, js):
         if self.web.get_uri() != PAGE:
@@ -367,6 +392,8 @@ class EditorPage(Gtk.Box):
             self.refresh()
         elif kind == "save":
             self.flush("save")
+        elif kind == "exportDocument":
+            self.export_document(message.get("format"), message.get("name"), message.get("images"))
         elif kind == "exitFullscreen":
             host = self.get_toplevel()
             if isinstance(host, DocumentWindow) and host.active_page is self and host.is_fullscreen():
@@ -383,6 +410,8 @@ class EditorPage(Gtk.Box):
                 if format == "pdf":
                     self.export_request = (token, format, path, None)
                     self.print_pdf(message["value"], path)
+                elif format == "markdown":
+                    write_atomically(path, self.document.encoded(message["value"]))
                 else:
                     write_atomically(path, message["value"].encode("utf-8"))
             except (GLib.Error, OSError, ValueError) as error:
@@ -400,6 +429,16 @@ class EditorPage(Gtk.Box):
             self.complete_snapshot(ok)
         elif kind == "image":
             self.insert_image()
+        elif kind == "prepareImageDocument":
+            ident = json.dumps(message.get("id"))
+            self.prepare_image_document(lambda saved: self.script(f"window.ink.imageDocumentReady({ident}, {json.dumps(saved)})"))
+        elif kind == "storeImage":
+            ident = json.dumps(message.get("id"))
+            try:
+                path = self.document.transferred_image(message.get("name"), message.get("data"))
+                self.script(f"window.ink.imageStored({ident}, {json.dumps(path)})")
+            except (ValueError, OSError) as error:
+                self.script(f"window.ink.imageStored({ident}, null, {json.dumps(str(error))})")
         elif kind == "settingsCheckUpdates":
             self.app.updater.check(self.get_toplevel())
         elif kind == "settingsAutoUpdates" and isinstance(message.get("enabled"), bool):
@@ -545,8 +584,8 @@ class DocumentWindow(Gtk.ApplicationWindow):
         command(files, "打开…", "<Primary>o", self.open_files)
         command(files, "保存", "<Primary>s", lambda: self.active_page.flush("save"))
         command(files, "另存为…", "<Primary><Shift>s", lambda: self.active_page.flush("saveAs"))
-        command(files, "导出为 HTML…", "<Primary><Shift>e", lambda: self.active_page.export_document("html"))
-        command(files, "导出为 PDF…", "<Primary><Shift>p", lambda: self.active_page.export_document("pdf"))
+        command(files, "导出为 HTML…", "<Primary><Shift>e", lambda: self.active_page.open_export("html"))
+        command(files, "导出为 PDF…", "<Primary><Shift>p", lambda: self.active_page.open_export("pdf"))
         command(files, "关闭当前标签", "<Primary>w", lambda: app.close_page(self.active_page))
         command(files, "退出轻页", "<Primary>q", self.close)
         edit = menu("编辑")

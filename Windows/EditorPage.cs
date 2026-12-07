@@ -167,7 +167,22 @@ namespace InkLeaf.Windows {
                 case "exitFullscreen": if (Host.ActiveDocument == this) Host.ExitFullscreen(); break;
                 case "save": await SaveDocumentAsync(false); break;
                 case "saveAs": await SaveDocumentAsync(true); break;
-                case "exportHTML": case "exportPDF": await ExportDocumentAsync(Equals(kind,"exportPDF")); break;
+                case "exportHTML": case "exportPDF": await OpenExport(Equals(kind,"exportPDF") ? "pdf" : "html"); break;
+                case "exportDocument":
+                    if (data.TryGetValue("images", out var images) && images is bool include)
+                        await ExportDocumentAsync(get("format"), get("name"), include);
+                    break;
+                case "prepareImageDocument":
+                    bool prepared = false;
+                    try { prepared = file.PathName != null || await SaveDocumentAsync(false); }
+                    finally { await Script("window.ink.imageDocumentReady(" + json.Serialize(get("id")) + "," + json.Serialize(prepared) + ")"); }
+                    break;
+                case "storeImage":
+                    string relative = null, error = null;
+                    try { relative = await Task.Run(() => resources.StoreTransferredImage(get("name"), get("data"))); }
+                    catch (Exception e) { error = e.Message; }
+                    await Script("window.ink.imageStored(" + json.Serialize(get("id")) + "," + json.Serialize(relative) + "," + json.Serialize(error) + ")");
+                    break;
                 case "image": if (ready) await PickImage(); break;
                 case "link":
                     if (Uri.TryCreate(get("url"),UriKind.Absolute,out var uri)) {
@@ -201,20 +216,11 @@ namespace InkLeaf.Windows {
                 Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute=true });
         }
         private async Task PickImage() {
-            using (var dialog = new OpenFileDialog { Filter="图片文件|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.avif",CheckFileExists=true }) {
+            using (var dialog = new OpenFileDialog { Filter="图片文件|" + String.Join(";",DocumentResources.InsertableImages.Select(type => "*" + type.Key)),CheckFileExists=true }) {
                 if (dialog.ShowDialog(Host)!=DialogResult.OK) return;
+                if (file.PathName == null && !await SaveDocumentAsync(false)) return;
                 var path=dialog.FileName;
-                if (!DocumentResources.ImageTypes.TryGetValue(Path.GetExtension(path),out var mime)) return;
-                string source=null;
-                if (file.PathName!=null) {
-                    string folder=Path.GetDirectoryName(file.PathName).TrimEnd('\\')+"\\";
-                    if (path.StartsWith(folder,StringComparison.OrdinalIgnoreCase)) {
-                        string relative=path.Substring(folder.Length).Replace('\\','/');
-                        var uri=new Uri(new Uri(DocumentResources.Page),String.Join("/",relative.Split('/').Select(Uri.EscapeDataString)));
-                        if (resources.LocalPath(uri)!=null) source=relative;
-                    }
-                }
-                if (source==null) source="data:"+mime+";base64,"+Convert.ToBase64String(File.ReadAllBytes(path));
+                string source=await Task.Run(() => resources.ImportPickedImage(path));
                 await Script("window.ink.insertImage("+json.Serialize(source)+","+json.Serialize(Path.GetFileNameWithoutExtension(path))+")");
             }
         }
@@ -222,7 +228,7 @@ namespace InkLeaf.Windows {
             string name=NameInTabs;
             bool dirty=current!=file.Saved;
             Host.UpdateCaption(this);
-            if (ready) Run(()=>Script("window.ink.setDocumentInfo("+json.Serialize(name)+","+(dirty?"false":file.PathName==null?"null":"true")+","+Math.Round(view.ZoomFactor*100)+")"));
+            if (ready) Run(()=>Script("window.ink.setDocumentInfo("+json.Serialize(name)+","+(dirty?"false":file.PathName==null?"null":"true")+","+Math.Round(view.ZoomFactor*100)+","+json.Serialize(file.PathName != null)+")"));
         }
         private async Task<string> Flush() {
             if (failed) throw new IOException("编辑器已关闭。请通过「另存为」保存已经同步的文字副本。");
@@ -258,24 +264,37 @@ namespace InkLeaf.Windows {
         internal static bool IsMarkdown(string path) =>
             new[]{".md",".markdown",".mdown",".mkd",".mkdn",".mdwn"}.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase);
 
-        internal async Task ExportDocumentAsync(bool pdf) {
+        internal Task OpenExport(string format) => !ready || failed ? Task.CompletedTask :
+            Script("window.ink.openExport(" + json.Serialize(format) + ")");
+
+        private async Task ExportDocumentAsync(string format, string name, bool images) {
             if (!ready || failed || pendingExport!=null) return;
-            string ext=pdf ? "pdf" : "html", title=Path.GetFileNameWithoutExtension(file.PathName) ?? "未命名";
-            using (var dialog=new SaveFileDialog { Filter=ext.ToUpperInvariant()+" 文件|*."+ext, DefaultExt=ext, FileName=title+"."+ext,
+            string ext;
+            switch (format) {
+                case "markdown": ext = "md"; break;
+                case "html": case "pdf": ext = format; break;
+                default: throw new InvalidDataException("请选择有效的导出格式。");
+            }
+            if (String.IsNullOrWhiteSpace(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new InvalidDataException("请输入有效的文件名。");
+            using (var dialog=new SaveFileDialog { Filter=ext.ToUpperInvariant()+" 文件|*."+ext, DefaultExt=ext, FileName=name,
                     InitialDirectory=file.PathName==null ? "" : Path.GetDirectoryName(file.PathName), OverwritePrompt=true }) {
                 if (dialog.ShowDialog(Host)!=DialogResult.OK) return;
                 var destination=dialog.FileName;
                 if (!String.Equals(Path.GetExtension(destination),"."+ext,StringComparison.OrdinalIgnoreCase) ||
-                    String.Equals(destination,file.PathName,StringComparison.OrdinalIgnoreCase)) throw new IOException("请选择独立的 ."+ext+" 文件。");
+                    file.IsSource(destination)) throw new IOException("请选择独立的 ."+ext+" 文件，以保留原稿。");
                 var reply=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                 pendingExport=reply; exportId=Guid.NewGuid().ToString("N");
                 string temp=Path.Combine(Path.GetDirectoryName(destination),".inkleaf-"+Guid.NewGuid().ToString("N")+"."+ext);
                 try {
-                    view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { type="export",id=exportId,title }));
+                    string title = Path.GetFileNameWithoutExtension(destination);
+                    string relativeBase = ExportRelativeBase(file.PathName, destination);
+                    view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { type="export",id=exportId,format,title,images,relativeBase }));
                     if (await Task.WhenAny(reply.Task,Task.Delay(60000))!=reply.Task) throw new IOException("导出文档超时。");
-                    string html=await reply.Task;
-                    if (pdf) await PrintDocumentAsync(html,temp);
-                    else File.WriteAllText(temp,html,new System.Text.UTF8Encoding(false));
+                    string content=await reply.Task;
+                    if (format=="pdf") await PrintDocumentAsync(content,temp);
+                    else if (format=="markdown") File.WriteAllBytes(temp,file.Encode(content));
+                    else File.WriteAllText(temp,content,new System.Text.UTF8Encoding(false));
                     if (File.Exists(destination)) File.Replace(temp,destination,null);
                     else File.Move(temp,destination);
                 } finally {
@@ -283,6 +302,18 @@ namespace InkLeaf.Windows {
                     if (File.Exists(temp)) File.Delete(temp);
                 }
             }
+        }
+
+        internal static string ExportRelativeBase(string document, string destination) {
+            if (document == null) return "";
+            string source = Path.GetDirectoryName(Path.GetFullPath(document));
+            string target = Path.GetDirectoryName(Path.GetFullPath(destination));
+            if (String.Equals(source, target, StringComparison.OrdinalIgnoreCase)) return "";
+            var sourceFolder = new Uri(source.TrimEnd('\\') + "\\");
+            if (!String.Equals(Path.GetPathRoot(source), Path.GetPathRoot(target), StringComparison.OrdinalIgnoreCase))
+                return sourceFolder.AbsoluteUri;
+            var targetFolder = new Uri(target.TrimEnd('\\') + "\\");
+            return targetFolder.MakeRelativeUri(sourceFolder).OriginalString;
         }
 
         private async Task PrintDocumentAsync(string html, string output) {

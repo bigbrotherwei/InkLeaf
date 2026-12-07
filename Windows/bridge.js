@@ -11,7 +11,10 @@
   }}});
   channel.addEventListener("message", async ({data}) => {
     if (data.type === "export") {
-      try { send({type:"exported", id:data.id, value:await window.ink.exportHTML(data.title)}); }
+      try {
+        const value = await window.ink.exportDocument(data.format, data.title, data.images, data.relativeBase);
+        send({type:"exported", id:data.id, value});
+      }
       catch (error) { send({type:"exportError", id:data.id, message:String(error)}); }
       return;
     }

@@ -15,7 +15,55 @@ namespace InkLeaf.Windows {
             {".png","image/png"}, {".jpg","image/jpeg"}, {".jpeg","image/jpeg"}, {".jfif","image/jpeg"}, {".gif","image/gif"},
             {".webp","image/webp"}, {".bmp","image/bmp"}, {".avif","image/avif"}, {".svg","image/svg+xml"}, {".ico","image/x-icon"}
         };
+        internal static IEnumerable<KeyValuePair<string,string>> InsertableImages =>
+            ImageTypes.Where(type => type.Key != ".ico");
         internal DocumentResources(MarkdownFile file) { document = file; }
+        internal string ImportPickedImage(string path) {
+            var extension = Path.GetExtension(path);
+            if (!InsertableImages.Any(type => String.Equals(type.Key, extension, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("不支持这种图片格式。");
+            string folder = Path.GetDirectoryName(document.PathName).TrimEnd('\\') + "\\";
+            if (path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) {
+                var relative = path.Substring(folder.Length).Replace('\\', '/');
+                var escaped = String.Join("/", relative.Split('/').Select(Uri.EscapeDataString));
+                if (LocalPath(new Uri(new Uri(Page), escaped)) != null) return relative;
+            }
+            using (var input = File.OpenRead(path)) {
+                return StoreImage(input, Path.GetFileNameWithoutExtension(path), extension);
+            }
+        }
+        internal string StoreTransferredImage(string name, string data) {
+            int comma = data?.IndexOf(',') ?? -1;
+            if (comma < 0 || comma > 70) throw new InvalidDataException("无法读取这张图片。");
+            string header = data.Substring(0, comma);
+            string extension = InsertableImages.FirstOrDefault(type =>
+                String.Equals(header, "data:" + type.Value + ";base64", StringComparison.OrdinalIgnoreCase)).Key;
+            if (extension == null) throw new InvalidDataException("不支持这种图片格式。");
+            var bytes = Convert.FromBase64String(data.Substring(comma + 1));
+            if (bytes.Length == 0) throw new InvalidDataException("图片内容为空。");
+            using (var input = new MemoryStream(bytes, false)) {
+                return StoreImage(input, Path.GetFileNameWithoutExtension(name), extension);
+            }
+        }
+        private string StoreImage(Stream input, string stem, string extension) {
+            if (document.PathName == null) throw new InvalidOperationException("请先保存 Markdown 文档。");
+            string parent = Path.GetDirectoryName(document.PathName);
+            string assets = Path.GetFileNameWithoutExtension(document.PathName) + ".assets";
+            string folder = Path.Combine(parent, assets);
+            Directory.CreateDirectory(folder);
+            if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) throw new IOException("图片目录是链接，请选择普通目录。");
+            var invalid = Path.GetInvalidFileNameChars();
+            var safe = new string((stem ?? "").Where(ch => !invalid.Contains(ch)).Take(50).ToArray()).Trim(' ', '.').Replace('.', '-');
+            if (safe.Length > 0 && Char.IsHighSurrogate(safe[safe.Length - 1])) safe = safe.Substring(0, safe.Length - 1);
+            if (safe.Length == 0) safe = "image";
+            string name = safe + "-" + Guid.NewGuid().ToString("N").Substring(0, 12) + extension.ToLowerInvariant();
+            string destination = Path.Combine(folder, name);
+            using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                try { input.CopyTo(output); output.Flush(true); }
+                catch { output.Close(); File.Delete(destination); throw; }
+            }
+            return assets + "/" + name;
+        }
         // Only local paths beneath the document's directory may be resolved by its Markdown.
         // Reject alternate streams, UNC, device paths, and junctions before any disk access.
         internal string LocalPath(Uri uri) {
@@ -24,7 +72,9 @@ namespace InkLeaf.Windows {
             if (rel.Length == 0 || rel.Contains('\\')) return null;
             var parts = rel.Split('/');
             var folder = Path.GetDirectoryName(document.PathName);
-            if (folder.StartsWith(@"\\",StringComparison.Ordinal)) return null;
+            // A user-opened network document may resolve its own managed image folder.
+            if (folder.StartsWith(@"\\",StringComparison.Ordinal) && !String.Equals(parts[0],
+                Path.GetFileNameWithoutExtension(document.PathName) + ".assets",StringComparison.OrdinalIgnoreCase)) return null;
             foreach (var part in parts) {
                 if (part == "" || part == "." || part == ".." || part.EndsWith(".") || part.EndsWith(" ") ||
                     part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;

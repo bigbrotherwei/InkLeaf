@@ -1,9 +1,16 @@
+import base64
 import codecs
 import os
 import re
 import stat
 import tempfile
+import uuid
 from pathlib import Path
+from urllib.parse import quote
+
+
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+               ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp", ".svg": "image/svg+xml"}
 
 
 def write_atomically(destination, data):
@@ -43,7 +50,57 @@ class Document:
     def externally_changed(self, destination):
         return self.path == destination and (not destination.exists() or destination.read_bytes() != self.original)
 
+    def encoded(self, text):
+        return self.original if text == self.saved else self.bom + text.replace("\n", self.newline).encode(self.encoding)
+
     def save(self, destination, text):
-        data = self.original if text == self.saved else self.bom + text.replace("\n", self.newline).encode(self.encoding)
+        data = self.encoded(text)
         write_atomically(destination, data)
         self.path, self.original, self.saved = destination, data, text
+
+    def export_base(self, destination):
+        if not self.path:
+            return ""
+        relative = os.path.relpath(self.path.parent, destination.parent.resolve())
+        return "" if relative == "." else quote(relative) + "/"
+
+    def selected_image(self, source):
+        source = source.resolve()
+        if not source.is_file() or source.suffix.lower() not in IMAGE_TYPES:
+            raise ValueError("请选择支持的图片文件。")
+        if self.path and self.path.parent in source.parents:
+            return source.relative_to(self.path.parent).as_posix()
+        return self.store_image(source.name, source.read_bytes(), source.suffix.lower())
+
+    def transferred_image(self, name, data_url):
+        if not isinstance(name, str) or not isinstance(data_url, str):
+            raise ValueError("无法读取图片。")
+        header, _, payload = data_url.partition(",")
+        extensions = [ext for ext, mime in IMAGE_TYPES.items() if header.lower() == "data:" + mime + ";base64"]
+        if not extensions or not payload:
+            raise ValueError("不支持这种图片格式。")
+        extension = Path(name).suffix.lower()
+        data = base64.b64decode(payload, validate=True)
+        return self.store_image(name, data, extension if extension in extensions else extensions[0])
+
+    def store_image(self, name, data, extension):
+        if not self.path:
+            raise ValueError("请先保存 Markdown 文档，再插入本地图片。")
+        # The name comes from the clipboard or drop. Only write into a real
+        # sibling directory, and never reuse or follow an existing filename.
+        folder = self.path.parent / (self.path.stem + ".assets")
+        folder.mkdir(mode=0o755, exist_ok=True)
+        directory = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            stem = re.sub(r"[\\/:*?\"<>|\x00-\x1f]", "_", Path(name).stem).strip(" .")[:44] or "image"
+            filename = stem + "-" + uuid.uuid4().hex[:12] + extension
+            fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=directory)
+            try:
+                with os.fdopen(fd, "wb") as image:
+                    image.write(data)
+            except OSError:
+                os.unlink(filename, dir_fd=directory)
+                raise
+        finally:
+            os.close(directory)
+        return (Path(folder.name) / filename).as_posix()

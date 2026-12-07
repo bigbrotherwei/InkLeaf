@@ -3,6 +3,7 @@
 // Show sized images and explicit table-cell line breaks as editable elements.
 function installInlineHtmlRendering(lute) {
   const permitted = new Set(["src", "alt", "title", "width"]);
+  function isEmbeddedSVG(img) { return /^data:image\/svg\+xml;base64,/i.test(img.getAttribute("src") || ""); }
   function visualize(html) {
     if (!html.includes("html-inline") && !html.includes("html-block")) return html;
     const fragment = document.createElement("template");
@@ -21,7 +22,7 @@ function installInlineHtmlRendering(lute) {
       parsed.innerHTML = source;
       const img = parsed.content.firstChild;
       if (parsed.content.childNodes.length !== 1 || img?.nodeName !== "IMG" ||
-          !img.getAttribute("src") || !/^\d+$/.test(img.getAttribute("width") || "") ||
+          !img.getAttribute("src") || (!/^\d+$/.test(img.getAttribute("width") || "") && !isEmbeddedSVG(img)) ||
           img.getAttributeNames().some(name => !permitted.has(name))) continue;
       if (block) {
         const p = document.createElement("p");
@@ -34,12 +35,12 @@ function installInlineHtmlRendering(lute) {
     return changed ? fragment.innerHTML : html;
   }
   function serialize(html) {
-    if (!html.includes("width=") || !html.includes("<img")) return html;
+    if (!html.includes("<img") || (!html.includes("width=") && !html.includes("data:image/svg+xml"))) return html;
     const fragment = document.createElement("template");
     fragment.innerHTML = html;
     let changed = false;
-    for (const img of fragment.content.querySelectorAll("img[width]")) {
-      if (img.closest(".vditor-wysiwyg__block") || !/^\d+$/.test(img.getAttribute("width"))) continue;
+    for (const img of fragment.content.querySelectorAll("img[width],img[src^='data:image/svg+xml']")) {
+      if (img.closest(".vditor-wysiwyg__block") || (!/^\d+$/.test(img.getAttribute("width")) && !isEmbeddedSVG(img))) continue;
       const clean = document.createElement("img");
       for (const attr of permitted) if (img.hasAttribute(attr)) clean.setAttribute(attr, img.getAttribute(attr));
       const code = document.createElement("code");
@@ -356,10 +357,40 @@ function installMediaTools(editor, publish, pickImage) {
   handle.onlostpointercapture = handle.onpointercancel = () => finishResize(false);
   handle.onclick = e => { if (hovered && (!moved || !e.detail)) showImage(hovered); };
 
+  const imageRequests = new Map();
+  let requestID = 0;
+  let preparingDocument = null;
+  function requestImageAction(type, message) {
+    const id = String(++requestID);
+    return new Promise((resolve, reject) => {
+      imageRequests.set(id, {resolve, reject});
+      try { post(type, {id, ...message}); }
+      catch (error) { imageRequests.delete(id); reject(error); }
+    });
+  }
+  function finishRequest(id, value, error) {
+    const waiter = imageRequests.get(id);
+    if (!waiter) return;
+    imageRequests.delete(id);
+    if (error) waiter.reject(new Error(error)); else waiter.resolve(value);
+  }
+  function readImage(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(reader.error);
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(file);
+    });
+  }
+  function imageError(error) {
+    const label = document.createElement("span");
+    label.textContent = error.message || "未能保存图片，请检查文档目录是否可写。";
+    editor.tip(label.outerHTML);
+  }
   function handleFiles(event) {
     if (composing) return;
     const transfer = event.clipboardData || event.dataTransfer;
-    const types = {png:"png", jpg:"jpeg", jpeg:"jpeg", gif:"gif", webp:"webp", bmp:"bmp", avif:"avif"};
+    const types = {png:"png", jpg:"jpeg", jpeg:"jpeg", gif:"gif", webp:"webp", bmp:"bmp", avif:"avif", svg:"svg+xml"};
     const files = Array.from(transfer?.files || []).filter(file => file.type.startsWith("image/") ||
       (!file.type && Object.hasOwn(types, file.name.split(".").pop().toLowerCase())));
     if (!files.length) return;
@@ -367,30 +398,39 @@ function installMediaTools(editor, publish, pickImage) {
     event.stopImmediatePropagation();
     let range = selectionRange();
     if (event.type === "drop") {
-      const drop = document.caretRangeFromPoint(event.clientX, event.clientY);
+      const drop = document.caretRangeFromPoint?.(event.clientX, event.clientY);
       if (drop && body.contains(drop.commonAncestorContainer)) range = drop;
     }
     const generation = epoch;
-    pending = pending.then(async () => {
-      const images = await Promise.all(files.map(file => new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(reader.error);
-        reader.onload = () => {
+    function enqueue(ready) {
+      if (!ready || generation !== epoch) return;
+      pending = pending.then(async () => {
+        const images = [];
+        for (const file of files) {
+          if (generation !== epoch) return;
+          const type = file.type || "image/" + types[file.name.split(".").pop().toLowerCase()];
+          const data = await readImage(file.type ? file : file.slice(0, file.size, type));
+          if (generation !== epoch) return;
+          const path = await requestImageAction("storeImage", {name:file.name, data});
+          if (!path || generation !== epoch) return;
           const img = document.createElement("img");
-          img.setAttribute("src", reader.result);
+          img.setAttribute("src", imagePathURL(path));
           img.alt = file.name.replace(/\.[^.]+$/, "") || "图片";
-          resolve(img);
-        };
-        const type = file.type || "image/" + types[file.name.split(".").pop().toLowerCase()];
-        reader.readAsDataURL(file.type ? file : file.slice(0, file.size, type));
-      })));
-      if (generation !== epoch || !restore(range)) return;
-      checkpoint();
-      const markup = images.map(img => img.outerHTML).join(" ");
-      document.execCommand("insertHTML", false, markup);
-      checkpoint();
-      publish();
-    }).catch(() => editor.tip("未能读取图片，请重试或使用图片按钮选择文件。"));
+          images.push(img);
+        }
+        if (!restore(range)) return;
+        checkpoint();
+        document.execCommand("insertHTML", false, images.map(img => img.outerHTML).join(" "));
+        checkpoint();
+        publish();
+      }).catch(imageError);
+    }
+    if (window.ink.hasFile) enqueue(true);
+    else {
+      // Save As itself flushes the editor. Only the subsequent file writes belong in that queue.
+      preparingDocument ||= requestImageAction("prepareImageDocument", {}).finally(() => { preparingDocument = null; });
+      preparingDocument.then(enqueue).catch(() => editor.tip("请先保存文档，再插入图片。"));
+    }
   }
   body.addEventListener("paste", handleFiles, true);
   body.addEventListener("drop", handleFiles, true);
@@ -401,7 +441,13 @@ function installMediaTools(editor, publish, pickImage) {
 
   return {
     flush: () => pending,
-    reset() { epoch++; this.dismiss(); },
+    imageStored: finishRequest,
+    imageDocumentReady: finishRequest,
+    reset() {
+      epoch++;
+      for (const id of imageRequests.keys()) finishRequest(id, null);
+      this.dismiss();
+    },
     dismiss() {
       finishResize(false);
       hovered = null;

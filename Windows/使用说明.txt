@@ -3,7 +3,7 @@
 1. 将整个 ZIP 解压到自己的文件夹。
 2. 双击 InkLeaf.exe 启动。保留同目录中的 DLL 和 assets 文件夹。
 3. 按 Ctrl+O 或把一份或多份 Markdown 文件拖入轻页来打开。文档在同一窗口的不同标签打开；Ctrl+W 关闭单个标签，窗口的 × 会退出整个轻页，按 Ctrl+N 新建，按 Ctrl+S 保存。
-4. 需要分享时，在「文件」菜单中选择导出 HTML 或 PDF，指定要保存的位置。
+4. 从工具栏点「导出」，选择 Markdown、HTML 或 PDF，再选择保存位置。要把带本地照片的笔记作为一个文件发送，导出 Markdown 或 HTML 时打开「嵌入本地图片」。导出 PDF 时可以选择是否包含正文插图。
 
 本程序使用 Windows 10/11 x64、.NET Framework 4.8 及 Microsoft Edge WebView2 运行时。
 若提示缺少 WebView2，请从微软官网下载 Evergreen Runtime，安装后重开轻页：

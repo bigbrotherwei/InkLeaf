@@ -87,8 +87,8 @@ namespace InkLeaf.Windows {
             Add(file,"保存","Ctrl+S",() => OnPage(p => p.SaveDocumentAsync(false)));
             Add(file,"另存为…","Ctrl+Shift+S",() => OnPage(p => p.SaveDocumentAsync(true)));
             file.DropDownItems.Add(new ToolStripSeparator());
-            Add(file,"导出为 &HTML…","Ctrl+Shift+E",() => OnPage(p => p.ExportDocumentAsync(false)));
-            Add(file,"导出为 &PDF…","Ctrl+Shift+P",() => OnPage(p => p.ExportDocumentAsync(true)));
+            Add(file,"导出为 &HTML…","Ctrl+Shift+E",() => OnPage(p => p.OpenExport("html")));
+            Add(file,"导出为 &PDF…","Ctrl+Shift+P",() => OnPage(p => p.OpenExport("pdf")));
             file.DropDownItems.Add(new ToolStripSeparator());
             Add(file,"关闭当前文档","Ctrl+W",() => CloseDocument(ActiveDocument));
             Add(file,"退出轻页","Alt+F4",Close);

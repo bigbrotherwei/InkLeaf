@@ -1,0 +1,61 @@
+// Run this focused regression in a saved document using the platform image bridge.
+const body = document.querySelector(".vditor-wysiwyg [contenteditable=true]");
+const byID = id => document.getElementById(id);
+const check = (ok, message) => { if (!ok) throw new Error(message); };
+const selectEnd = element => {
+  body.focus();
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  range.collapse(false);
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+};
+window.ink.load("正文插图");
+const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1sAAAAASUVORK5CYII="), c=>c.charCodeAt(0));
+const data = new DataTransfer();
+data.items.add(new File([png], "截图.png", {type:"image/png"}));
+selectEnd(body.lastElementChild);
+const event = new Event("paste", {bubbles:true, cancelable:true});
+Object.defineProperty(event, "clipboardData", {value:data});
+body.dispatchEvent(event);
+const pasted = await window.ink.flush();
+const source = img => img?.getAttribute("src") || "";
+const relativeImage = img => /^[^/:]+\.assets\/[^/]+\.png$/i.test(source(img));
+check(event.defaultPrevented && relativeImage(body.querySelector("img")) && pasted.includes(source(body.querySelector("img"))) &&
+  !pasted.includes("data:image/"), "粘贴后立即保存没有保留相对图片路径");
+const dest = body.lastElementChild.getBoundingClientRect();
+const drop = new MouseEvent("drop", {bubbles:true, cancelable:true, clientX:dest.left+1, clientY:dest.top+1});
+Object.defineProperty(drop, "dataTransfer", {value:data});
+body.dispatchEvent(drop);
+await window.ink.flush();
+check(drop.defaultPrevented && [...body.querySelectorAll("img")].filter(relativeImage).length === 2, "拖放图片失败");
+// During dragover the platform can expose Files while keeping their MIME types private.
+const over = new Event("dragover", {bubbles:true, cancelable:true});
+Object.defineProperty(over, "dataTransfer", {value:{types:["Files"], items:[{kind:"file", type:""}]}});
+body.dispatchEvent(over);
+check(over.defaultPrevented, "未公开 MIME 类型的照片无法拖入普通正文");
+window.ink.load("照片之前\n\n目标段落\n\n照片之后");
+selectEnd(body.firstElementChild);
+const target = body.children[1], at = target.getBoundingClientRect();
+const fileDrop = new MouseEvent("drop", {bubbles:true, cancelable:true, clientX:at.left+2, clientY:at.top+8});
+const photo = new DataTransfer();
+photo.items.add(new File([png], "photo.PNG"));
+Object.defineProperty(fileDrop, "dataTransfer", {value:photo});
+target.dispatchEvent(fileDrop);
+await window.ink.flush();
+const photoInText = body.children[1].querySelector("img");
+check(fileDrop.defaultPrevented && relativeImage(photoInText) && !body.firstElementChild.querySelector("img"), "照片没有落在鼠标所在的普通段落");
+await photoInText.decode();
+photoInText.setAttribute("width", "90");
+const edge = photoInText.getBoundingClientRect();
+check(edge.width === 90, "正文图片未按测试宽度显示");
+const handle = byID("image-resize");
+const pointer = (type, x) => handle.dispatchEvent(new PointerEvent(type, {pointerId:1, clientX:x, bubbles:true, cancelable:true}));
+handle.setPointerCapture = () => {};
+photoInText.dispatchEvent(new PointerEvent("pointerdown", {pointerId:1, button:0, bubbles:true, cancelable:true,
+  clientX:edge.right - 1, clientY:edge.top + edge.height / 2}));
+pointer("pointermove", edge.right + 29);
+pointer("pointerup", edge.right + 29);
+delete handle.setPointerCapture;
+check((await window.ink.flush()).includes('width="120"'), "直接拖动正文图片右侧边缘未能调整宽度");
+return true;
