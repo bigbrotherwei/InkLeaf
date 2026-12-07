@@ -11,7 +11,12 @@ else
     [[ -f "$package" ]]
 fi
 work=$(mktemp -d)
-trap 'if [[ -f "$work/guest.log" ]]; then cat "$work/guest.log"; fi; rm -rf "$work"' EXIT
+cleanup() {
+    if [[ $? != 0 && -f "$work/boot.log" ]]; then tail -n 80 "$work/boot.log"; fi
+    if [[ -f "$work/guest.log" ]]; then cat "$work/guest.log"; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
 cd "$work"
 
 # Pinned Canonical cloud image and its published SHA256SUMS entry.
@@ -42,7 +47,7 @@ cpu=max
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then accel=kvm; cpu=host; fi
 echo "Booting the Focal guest with QEMU acceleration: $accel"
 timeout --kill-after=10s 30m qemu-system-x86_64 \
-  -machine "accel=$accel" -cpu "$cpu" -m 3072 -smp 2 -display none -monitor none -serial stdio -no-reboot \
+  -machine "accel=$accel" -cpu "$cpu" -m 3072 -smp 2 -display none -monitor none -serial file:boot.log -no-reboot \
   -nic user,model=virtio-net-pci -drive file=focal.img,format=qcow2,if=virtio \
   -drive file=seed.iso,format=raw,if=virtio,readonly=on -drive file=payload.iso,format=raw,if=virtio,readonly=on \
   -device virtio-serial-pci -chardev file,id=guestlog,path=guest.log \

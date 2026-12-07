@@ -329,13 +329,98 @@ original = ("# 已安装的轻页\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
             "~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n![Pixel](pixel.png)\n\n"
             f"~~~cpp\n{code}\n~~~\n\n" + "\n\n".join(f"Observation {number}." for number in range(40))
             + "\n\nLast paragraph.\n").replace("\n", "\r\n")
+if "--code-edit-only" in sys.argv:
+    def sample(extra):
+        return "~~~json\n" + json.dumps(dict(lantern="amber", ribbon="linen", swatches=extra),
+                                          indent=2) + "\n~~~"
+    filler = "\n\n".join("Studio page %d" % i for i in range(25))
+    original = "\n\n".join(["# Paper studio", filler, sample(["green"]), filler,
+                             sample(["indigo " * 80] + ["blue"] * 40), filler]) + "\n"
 document.write_bytes(codecs.BOM_UTF8 + original.encode())
+if "--large-text" in sys.argv:
+    Gtk.Settings.get_default().set_property("gtk-xft-dpi", 120 * 1024)
 app = InkLeaf()
 app.register(None)
 app.hold()
 print(f"Python {sys.version.split()[0]}, WebKitGTK {WebKit2.get_major_version()}.{WebKit2.get_minor_version()}."
       f"{WebKit2.get_micro_version()} (GI {WEBKIT_API})", flush=True)
 window = open_file()
+if "--parity-only" in sys.argv:
+    evaluate(window, Path(__file__).with_name("desktop-parity.js").read_text())
+    result = wait_for(lambda: evaluate(window, "window.desktopParity"), "cross-platform document", timeout=25)
+    print("Desktop parity:", json.dumps(result, sort_keys=True), flush=True)
+    assert result and "error" not in result and all(value is True for value in result.values()), result
+    window.get_toplevel().destroy()
+    app.release()
+    sys.exit(0)
+if "--code-edit-only" in sys.argv:
+    if "--zoom" in sys.argv:
+        window.web.set_zoom_level(1.3)
+    print("Test DPI", Gtk.Settings.get_default().get_property("gtk-xft-dpi") / 1024,
+          "WebView zoom", window.web.get_zoom_level(), flush=True)
+    evaluate(window, Path(__file__).with_name("code-edit-metrics.js").read_text())
+    wid = focus_document(window)
+    dx, dy = window.web.translate_coordinates(window.get_toplevel(), 0, 0)
+    problems = []
+    for i in (0, 1):
+        evaluate(window, f"editor.vditor.wysiwyg.element.querySelectorAll('[data-type=code-block]')[{i}]"
+                         ".scrollIntoView({block:'start'}); true")
+        wait_for(lambda: evaluate(window, f"codeEditMetrics({i}, false).visible > 10"), "visible preview")
+        def metrics(editing):
+            return evaluate(window, f"codeEditMetrics({i}, {str(editing).lower()})")
+        preview = metrics(False)
+        pt = preview["painted"]
+        scale = window.web.get_allocated_width() / evaluate(window, "innerWidth")
+        x = str(round(dx + (pt["left"] + 3) * scale))
+        y = str(round(dy + (pt["top"] + pt["glyphHeight"] / 2) * scale))
+        press("mousemove", "--window", wid, x, y, "click", "1")
+        wait_for(lambda: metrics(True)["selected"], "caret inside code after real click")
+        # Allow the legacy highlighter and the gutter observer to finish painting.
+        until = time.monotonic() + .5
+        wait_for(lambda: time.monotonic() >= until, "code paint")
+        edit = metrics(True)
+        print("Code block", i, "preview", preview, "editing", edit, flush=True)
+        for key in ("glyphWidth", "glyphHeight", "spacing"):
+            for layer in ("painted", "raw"):
+                if abs(edit[layer][key] - preview["painted"][key]) > 1:
+                    problems.append((i, layer, key, preview["painted"][key], edit[layer][key]))
+        press("click", "5")
+        until = time.monotonic() + .65
+        wait_for(lambda: time.monotonic() >= until, "wheel settles")
+        moved = metrics(True)
+        print("Wheel", i, {k: moved[k] for k in ("scroll","inner","parentScroll","top","painted","mirrorInner")}, flush=True)
+        if i == 0:
+            if abs(moved["scroll"] - edit["scroll"]) < 8:
+                problems.append((i, "short block did not pass wheel to document"))
+        else:
+            if abs(edit["height"] - preview["height"]) > 2:
+                problems.append((i, "code viewport grew on click", preview["height"], edit["height"]))
+            if max(moved["inner"] - edit["inner"], moved["parentScroll"] - edit["parentScroll"]) < 8:
+                problems.append((i, "long code block did not scroll internally"))
+        if abs(moved["painted"]["top"] - moved["raw"]["top"]) > 1:
+            problems.append((i, "painted code detached from editable glyphs on scroll"))
+        if i == 1:
+            if moved["inner"] > edit["inner"]:
+                press("click", "4")
+                wait_for(lambda: metrics(True)["inner"] < moved["inner"] - 5, "reverse inner wheel")
+                # Use real wheel events throughout, then let the next one reach the document.
+                end = edit["content"] - edit["visible"]
+                for _ in range(30):
+                    if metrics(True)["inner"] >= end - 1:
+                        break
+                    press("click", "5")
+                wait_for(lambda: metrics(True)["inner"] >= end - 1, "last line of code")
+                boundary = metrics(True)
+                press("click", "5")
+                wait_for(lambda: metrics(True)["scroll"] > boundary["scroll"] + 5, "wheel beyond final code line")
+                print("Reached end of code", boundary["inner"], "of", end, flush=True)
+            press("type", "q")
+            wait_for(lambda: "q" in evaluate(window, "window.ink.snapshot()"), "typing after scrolling")
+    window.get_toplevel().destroy()
+    app.release()
+    assert not problems, problems
+    print("PASS code preview, caret, paint and native scroll", flush=True)
+    sys.exit(0)
 assert evaluate(window, "Boolean(document.querySelector('.vditor-reset table td'))")
 wait_for(lambda: evaluate(window, "Boolean(document.querySelector('.vditor-reset img')?.naturalWidth)"), "relative image")
 if "--wheel-only" in sys.argv:

@@ -60,10 +60,9 @@ function createCodeHighlightFallback() {
       document.addEventListener("scroll", scroll, true);
     }
     const css = getComputedStyle(code);
-    // WebKit can return an empty computed font shorthand for an explicit
-    // font-variant-ligatures setting. Copy the layout properties individually.
-    for (const property of ["fontFamily", "fontSize", "fontStyle", "fontWeight", "lineHeight",
-                             "letterSpacing", "wordSpacing", "fontVariantLigatures", "tabSize",
+    // The source and mirror share the same CSS font rule. Reapplying a
+    // computed font size can apply WebKitGTK's desktop text scaling twice.
+    for (const property of ["letterSpacing", "wordSpacing", "fontVariantLigatures", "tabSize",
                              "whiteSpace", "overflowWrap", "wordBreak", "direction", "textAlign", "padding"]) {
       mirror.style[property] = css[property];
     }

@@ -20,6 +20,8 @@ else
   dependencies+=(/mnt/package.deb openbox)
   if [[ $scope == wheel ]]; then
     test_command=(/usr/bin/python3 -B /mnt/Tests/linux-wheel.py --baseline-root /mnt/baseline --installed)
+  elif [[ $scope == code-edit ]]; then
+    test_command=(bash /mnt/Tests/linux-smoke.sh --code-edit-only)
   elif [[ $scope == export ]]; then
     dependencies+=(poppler-utils)
     test_command=(/usr/bin/python3 -B /mnt/Tests/linux-export-options.py --gtk --installed)

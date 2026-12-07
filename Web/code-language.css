@@ -5,7 +5,16 @@
 }
 #editor [data-type="code-block"] > pre > code {
   background: var(--block-surface, var(--code));
-  color: #303a4b; font: 13px/1.58 Menlo, Monaco, "PingFang SC", monospace;
+  color: #303a4b;
+}
+#editor [data-type="code-block"] > pre > code,
+#editor .ink-code-mirror {
+  font: 13px/1.58 Menlo, Monaco, "PingFang SC", monospace;
+}
+/* Vditor caps previews in some desktop WebViews. Keep their editable pane
+   the same height while allowing uncapped documents to scroll as a whole. */
+#editor [data-type="code-block"] > pre.vditor-wysiwyg__pre > code {
+  max-height: var(--code-preview-limit, none);
 }
 #editor [data-type="code-block"] > .vditor-wysiwyg__preview { margin: 0; }
 #editor pre > .vditor-copy {

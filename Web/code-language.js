@@ -148,6 +148,10 @@ function installCodeLanguages(editor, publish) {
     // Vditor only dispatches exact, lowercase renderer IDs. Render a clean
     // preview for aliases while leaving the author's original fence intact.
     const visibleCode = preview.querySelector(":scope > code");
+    const limit = !reservedRenderType(raw) && visibleCode ? visibleCode.style.maxHeight : "";
+    if (block.style.getPropertyValue("--code-preview-limit") !== limit) {
+      block.style.setProperty("--code-preview-limit", limit);
+    }
     if (diagramTypes.includes(diagram) && diagram.id !== raw && visibleCode && languageOf(visibleCode) === raw) {
       const fresh = prepareCodePreview(block);
       renderPreparedCodePreview(state, fresh);

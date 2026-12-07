@@ -271,6 +271,10 @@ enum Verify {
         try await runEditorChecks("document-find")
         try await runEditorChecks("reading-tools")
         try await checkReadingPosition(project: project)
+        _ = try await js(String(contentsOf: project.appendingPathComponent("Tests/desktop-parity.js"), encoding: .utf8))
+        try await eventually("window.desktopParity != null", "跨平台文档对照超时")
+        let parity = try await js("window.desktopParity") as? [String: Bool]
+        try check(parity?.isEmpty == false && parity?.values.allSatisfy { $0 } == true, "跨平台文档对照未通过")
         wc.window?.orderOut(nil)
     }
 
