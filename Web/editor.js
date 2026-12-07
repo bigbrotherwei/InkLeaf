@@ -109,6 +109,7 @@ function installDocumentCopy(body) {
   let fullRange = null;
   let nativePress = null;
   let dismissImage = null;
+  let imageAtSelectionDismissal = null;
   let claimedPress = null;
 
   function selectDocument() {
@@ -118,6 +119,7 @@ function installDocumentCopy(body) {
     // long Mac documents WebKit can leave unpainted tiles when it tints every
     // selected line and illustration while scrolling.
     nativePress = null;
+    imageAtSelectionDismissal = null;
     setDocumentSelectionFeedback(surface, mac && body.scrollHeight > body.clientHeight);
     selection.selectAllChildren(body);
     fullRange = selection.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
@@ -217,6 +219,7 @@ function installDocumentCopy(body) {
     // Plots often have white space inside the image itself. A first click
     // there dismisses the full highlight; the next can open image settings.
     if (target.matches("img") && !target.closest('[contenteditable=false],.vditor-wysiwyg__preview')) {
+      imageAtSelectionDismissal = target;
       body.focus({preventScroll:true});
       const after = document.createRange();
       after.setStartAfter(target);
@@ -278,8 +281,18 @@ function installDocumentCopy(body) {
     if (dismissImage && dismissImage === event.target) {
       event.preventDefault();
       event.stopImmediatePropagation();
+    } else if (event.detail !== 2 || event.target !== imageAtSelectionDismissal) {
+      imageAtSelectionDismissal = null;
     }
     dismissImage = null;
+  }, true);
+  window.addEventListener("dblclick", event => {
+    // The two presses dismissed the selection and opened image settings.
+    // Vditor would otherwise also leave its full-screen preview underneath.
+    if (event.target !== imageAtSelectionDismissal) return;
+    imageAtSelectionDismissal = null;
+    event.preventDefault();
+    event.stopImmediatePropagation();
   }, true);
   return selectDocument;
 }

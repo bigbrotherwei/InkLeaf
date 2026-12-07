@@ -63,7 +63,9 @@ enum Verify {
                     let info = try await js("""
                         const s=getSelection(), r=editor.vditor.wysiwyg.element;
                         return {collapsed:s.isCollapsed, anchor:s.anchorNode?.parentElement?.outerHTML.slice(0,140),
-                            focus:s.focusNode?.parentElement?.outerHTML.slice(0,140), scroll:r.scrollTop, seen:window.testSeen || []};
+                            focus:s.focusNode?.parentElement?.outerHTML.slice(0,140), start:s.anchorOffset, end:s.focusOffset,
+                            blocks:r.childNodes.length, heading:r.querySelector("h1")?.tagName, active:document.activeElement?.tagName,
+                            scroll:r.scrollTop, seen:window.testSeen || []};
                         """)
                     throw Failure(value + " · " + String(describing:info))
                 }
@@ -177,7 +179,16 @@ enum Verify {
                 window.ink.prepareDocumentPress(x,y,false);
                 img.dispatchEvent(new PointerEvent("pointerup",coords));
                 img.dispatchEvent(new MouseEvent("click",{...coords,detail:2}));
-                const opened=panel.open; if(opened) panel.close(); return opened;
+                const opened=panel.open;
+                img.dispatchEvent(new MouseEvent("dblclick",{...coords,detail:2}));
+                if(document.querySelector(".vditor-img__img")) throw Error("The second press also opened the image lightbox");
+                if(opened) panel.close();
+                if(document.elementFromPoint(x,y)!==img) throw Error("Image settings left the document covered");
+                // Independent image double-clicks still use the editor's usual preview.
+                img.dispatchEvent(new MouseEvent("dblclick",{...coords,detail:2}));
+                const preview=document.querySelector(".vditor-img__img");
+                if(!preview) throw Error("The standard image preview was disabled");
+                preview.click(); return opened;
                 """) as? Bool
             guard opened == true else { throw Failure("A delayed first press swallowed the next click on the same image") }
         }
@@ -297,7 +308,7 @@ enum Verify {
                         const rect=img.getBoundingClientRect(), y=rect.top+rect.height/2;
                         const x=blank ? rect.right+14 : rect.left+rect.width/2;
                         hit=document.elementFromPoint(x,y);
-                        if(blank ? img.closest("p").contains(hit) && hit!==img : hit===img) return [x,y];
+                        if(blank ? img.closest("p").contains(hit) && !hit.closest("img,button,[role=button]") : hit===img) return [x,y];
                     }
                     throw Error("Unexpected image hit: "+hit?.tagName);
                     """,["blank":blank]) as? [CGFloat] else { throw Failure("Missing image target") }
@@ -319,6 +330,8 @@ enum Verify {
                     try await wait("!!document.querySelector('#image-settings[open]')")
                     _ = try await js("""
                         const panel=document.querySelector("#image-settings");
+                        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                        if(document.querySelector(".vditor-img__img")) throw Error("Image settings and lightbox opened together");
                         const closed=new Promise(r=>panel.addEventListener("close",r,{once:true}));
                         panel.close(); await closed; return true;
                         """)
@@ -326,6 +339,12 @@ enum Verify {
                 if throughWindow { print("window input ·", blank ? "image margin" : "same image twice", copy ? "after copy" : "without copy") }
             }
             guard throughWindow else { return }
+            // Closing the settings must uncover the editor and restore ordinary text input.
+            let lastParagraph = ":scope > p:last-of-type"
+            _ = try await js("editor.vditor.wysiwyg.element.querySelector(s).scrollIntoView({block:'center'}); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))", ["s":lastParagraph])
+            try await click(at:try await point(at:lastParagraph,blank:true),throughWindow:true)
+            try key("q",12)
+            try await wait("editor.vditor.wysiwyg.element.querySelector(':scope > p:last-of-type').textContent.includes('q')")
             // Route the press, drag and release through the document window as AppKit does.
             // A new drag inside the old selection must still select just the new text.
             guard let dragPoints = try await js("""
