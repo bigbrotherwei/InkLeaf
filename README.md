@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://bigbrotherwei.github.io/InkLeaf/"><strong>官网与演示</strong></a> &nbsp;·&nbsp;
-  <a href="#下载与安装">下载 1.1.7</a> &nbsp;·&nbsp;
+  <a href="#下载与安装">下载 1.1.8</a> &nbsp;·&nbsp;
   <a href="https://bigbrotherwei.github.io/InkLeaf/guide/">使用指南</a> &nbsp;·&nbsp;
   <a href="#已支持的功能">功能清单</a> &nbsp;·&nbsp;
   <a href="#下一阶段">下一阶段</a> &nbsp;·&nbsp;
@@ -15,11 +15,11 @@
 
 ## 下载与安装
 
-| 平台 | 1.1.7 安装包 | 第一次打开 |
+| 平台 | 1.1.8 安装包 | 第一次打开 |
 | --- | --- | --- |
-| macOS 13 及以上 · Apple 芯片和 Intel | [下载 Mac 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.7/InkLeaf-1.1.7.dmg) | 约 5 MiB。打开磁盘映像，把「轻页」拖进「应用程序」，从访达启动。 |
-| Windows 10 / 11 · x64 | [下载 Windows 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.7/InkLeaf-1.1.7-windows-x64.zip) | 解压整个文件夹，再双击 `InkLeaf.exe`。 |
-| Ubuntu 20.04 / 22.04 / 24.04 · x86_64 | [下载 Linux 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.7/InkLeaf-1.1.7-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.1.7-linux-amd64.deb`。 |
+| macOS 13 及以上 · Apple 芯片和 Intel | [下载 Mac 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.8/InkLeaf-1.1.8.dmg) | 约 5 MiB。打开磁盘映像，把「轻页」拖进「应用程序」，从访达启动。 |
+| Windows 10 / 11 · x64 | [下载 Windows 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.8/InkLeaf-1.1.8-windows-x64.zip) | 解压整个文件夹，再双击 `InkLeaf.exe`。 |
+| Ubuntu 20.04 / 22.04 / 24.04 · x86_64 | [下载 Linux 版](https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.8/InkLeaf-1.1.8-linux-amd64.deb) | 在下载目录运行 `sudo apt install ./InkLeaf-1.1.8-linux-amd64.deb`。 |
 
 三端都可在 **设置 → 软件更新 → 检查更新** 查看版本说明、下载并原地升级。Windows 和 Ubuntu 的 1.1.2 及更早版本需要先从上表手动升级一次。Ubuntu 使用系统安装授权，Windows 便携版请放在自己可写入的文件夹。
 
