@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][int]$ProcessId,
-    [ValidateSet('state','close','placement','maximize','restore','arrange','tear','dropBody','merge')][string]$Action = 'state',
+    [ValidateSet('state','close','placement','maximize','restore','arrange','tear','dropBody','dropForeign','dropOwnBody','merge')][string]$Action = 'state',
     [string]$Decisions = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -115,7 +115,7 @@ if ($Action -in @('placement','maximize','restore')) {
     }
     exit
 }
-if ($Action -in @('arrange','tear','dropBody','merge')) {
+if ($Action -in @('arrange','tear','dropBody','dropForeign','dropOwnBody','merge')) {
     Add-Type -AssemblyName System.Windows.Forms
     $area=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $single=@($hosts | Where-Object { [WorkspaceProbe]::Text($_).Contains('Drop B.markdown') })
@@ -127,9 +127,18 @@ if ($Action -in @('arrange','tear','dropBody','merge')) {
         if ($other.Count) {[void][WorkspaceProbe]::MoveWindow($other[0],$area.Left+8,$area.Top+10,610,400,$true)}
     } elseif ($Action -eq 'tear') {
         [WorkspaceProbe]::DragSelected($single[0],$area.Right-22,$area.Top+100)
+    } elseif ($Action -eq 'dropForeign') {
+        $cover=New-Object Windows.Forms.Form
+        $cover.StartPosition='Manual'
+        $cover.SetBounds($area.Left+370,$area.Top+18,220,100)
+        $cover.Show()
+        try {
+            [Windows.Forms.Application]::DoEvents()
+            [WorkspaceProbe]::DragSelected($single[0],$cover.Left+85,$cover.Top+55)
+        } finally { $cover.Dispose() }
     } else {
-        if ($other.Count -ne 1) {throw 'Expected one other editor window'}
-        $tab=[WorkspaceProbe]::TabStrip($other[0])
+        $destination=if ($Action -eq 'dropOwnBody') {$single[0]} elseif ($other.Count -eq 1) {$other[0]} else {throw 'Expected one other editor window'}
+        $tab=[WorkspaceProbe]::TabStrip($destination)
         $r=New-Object WorkspaceProbe+Rect
         [void][WorkspaceProbe]::GetWindowRect($tab,[ref]$r)
         $y=if ($Action -eq 'merge') {$r.Top+12} else {$r.Bottom+24}

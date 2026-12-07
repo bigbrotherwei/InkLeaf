@@ -220,6 +220,7 @@ function workspace(pid, action='state', decisions='') {
     path.join(path.dirname(fileURLToPath(import.meta.url)),'windows-workspace.ps1'), '-ProcessId',String(pid),'-Action',action];
   if (decisions) args.push('-Decisions',decisions);
   const output = execFileSync('powershell.exe', args, {encoding:'utf8', timeout:45000});
+  if (['tear','dropBody','dropForeign','dropOwnBody','merge'].includes(action)) console.log(action, output.trim());
   return action === 'state' || action === 'placement' ? JSON.parse(output.trim()) : undefined;
 }
 
@@ -317,12 +318,19 @@ async function checkWorkspace(send, pid, port, originalId) {
     workspace(pid,'arrange');
     workspace(pid,'dropBody');
     assert.equal(workspace(pid).length,2,'Dropping over a document body should cancel the move');
+    workspace(pid,'dropForeign');
+    assert.equal(workspace(pid).length,2,'Dropping over another application should cancel the move');
     workspace(pid,'merge');
     await assertActive(names[1]);
     const moved=await readState();
     assert.equal(moved.selected,savedState.selected,'Moving cleared the selection');
     assert(moved.edited && Math.abs(moved.top-savedState.top)<=3,'Moving reset text or reading position');
     assert((await listPages()).some(page => page.id===reopened.id),'Moving replaced the live WebView');
+    workspace(pid,'maximize');
+    await until('Could not maximize merged workspace', () => workspace(pid,'placement').maximized);
+    workspace(pid,'dropOwnBody');
+    assert.equal(workspace(pid).length,1,'Dropping in a maximized document should cancel the move');
+    workspace(pid,'restore');
     await shortcut(moving,'z','KeyZ',90);
     await until('Moving cleared the undo history',async () => !(await readState()).edited);
     assert(await evaluate(moving,"window.ink.snapshot().includes(' pending')"),'Undo removed an unrelated edit');
@@ -337,17 +345,16 @@ async function checkWorkspace(send, pid, port, originalId) {
   } finally { for (const socket of sockets) socket.close(); }
 }
 
-try {
-  await writeFile(documentPath, source);
-  await writeFile(path.join(work, 'sample.png'), Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGPccuIOAwMDEwMYAAAcIgJc9antpQAAAABJRU5ErkJggg==', 'base64'));
+async function checkDocumentEditing() {
   const diagramPosition = await readFile(new URL('./diagram-toolbar-position.js', import.meta.url), 'utf8');
   let originalSize, changedSize;
   await launchAndCheck(1, async (send, evaluate, pid) => {
     const links = await readFile(new URL('./link-panel.js', import.meta.url), 'utf8');
-    assert.equal(await evaluate(`(async () => { const doc = window.ink.snapshot();
+    await evaluate(`window.linkDraftTest = (async () => { const doc = window.ink.snapshot();
       try { return await (async () => { ${links} })(); } finally { window.ink.load(doc); }
-    })()`), true);
+    })().then(ok => window.linkCheck = {ok}, error => window.linkCheck = {error:String(error)}); true`);
+    const result = await until('Editing and cancelling links in WebView2', () => evaluate('window.linkCheck'), 45000);
+    assert.equal(result.ok, true, result.error);
     console.log('PASS link drafts, empty confirmations and undo in WebView2');
     await evaluate(await readFile(new URL('./document-scroll.js', import.meta.url), 'utf8'));
     const scroll = await until('Scrolling the benchmark document', () => evaluate('window.inkScrollReport'), 45000);
@@ -414,7 +421,7 @@ try {
     assert(saved.startsWith('\uFEFF') && saved.includes('\r\n') && !/(?<!\r)\n/.test(saved), 'Encoding/newlines changed');
     for (const part of ['中文工作记录', '已打开', 'sample.png', '测试目标段落' + marker]) assert(saved.includes(part), part);
   });
-  await launchAndCheck(2, async (send, evaluate, pid, port, originalId) => {
+  await launchAndCheck(2, async (send, evaluate) => {
     await evaluate("document.querySelector('#open-settings').click()");
     await until('Preferences did not survive relaunch', () => evaluate(
       "document.querySelector('#setting-font-size').value === " + JSON.stringify(changedSize)));
@@ -427,10 +434,22 @@ try {
     assert(await evaluate('window.ink.snapshot().includes(' + JSON.stringify(marker) + ')'));
     assert(await evaluate("document.querySelector('.vditor-wysiwyg table').scrollWidth > document.querySelector('.vditor-wysiwyg table').clientWidth + 20"), 'Wider table did not survive save and reopen');
     await scrollOnTableDivider(send, evaluate);
-    await checkWorkspace(send, pid, port, originalId);
-    return true;
   });
   console.log('PASS: packaged Windows x64 EXE opened, rendered, edited, saved, closed and reopened the Markdown file');
+}
+
+try {
+  await writeFile(documentPath, source);
+  await writeFile(path.join(work, 'sample.png'), Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGPccuIOAwMDEwMYAAAcIgJc9antpQAAAABJRU5ErkJggg==', 'base64'));
+  if (process.argv.includes('--workspace-only')) {
+    await launchAndCheck(1, async (send, evaluate, pid, port, originalId) => {
+      await checkWorkspace(send, pid, port, originalId);
+      return true;
+    });
+  } else {
+    await checkDocumentEditing();
+  }
 } finally {
   await rm(work, {recursive: true, force: true, maxRetries: 8, retryDelay: 300});
 }

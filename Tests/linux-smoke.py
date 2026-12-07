@@ -95,6 +95,7 @@ def drag_tab(page, destination):
 
     sx, sy = center(page.caption)
     dx, dy = center(destination.caption) if hasattr(destination, "caption") else destination
+    print(f"Dragging {page.title} from {(sx, sy)} to {(dx, dy)}", flush=True)
     press("mousemove", str(sx), str(sy), "mousedown", "1")
     try:
         # Leave the notebook header vertically before entering the other
@@ -129,11 +130,15 @@ def check_tab_transfer(host, page, sibling):
       const body = editor.vditor.wysiwyg.element, target = body.querySelectorAll('p')[35];
       window.tabTransferBody = body; body.focus(); getSelection().collapse(target.firstChild, 2);
       document.execCommand('insertText', false, 'unsaved transfer');
-      target.scrollIntoView({block:'center'}); return true;
+      return true;
     })()""")
     wait_for(lambda: "unsaved transfer" in page.current, "unsaved document before tab drag")
-    top = evaluate(page, "window.tabTransferBody.scrollTop")
-    assert top > 100
+    # Vditor can replace the paragraph during insertText. Scroll the live
+    # editor after input has settled, as a user scrolling after typing would.
+    wait_for(lambda: evaluate(page, "window.tabTransferBody.scrollHeight - window.tabTransferBody.clientHeight > 1200"),
+             "scrollable live editor before the drag")
+    top = evaluate(page, "window.tabTransferBody.scrollTop = 720; window.tabTransferBody.scrollTop")
+    assert top == 720, top
 
     for by_menu in [True, False]:
         if by_menu:
@@ -152,7 +157,8 @@ def check_tab_transfer(host, page, sibling):
         wait_for(lambda: app.workspaces() == [host] and host.active_page is page, "rejoined tab and closed empty source")
         assert page.web is original_web and app.find_page(page.document.path) is page
         assert evaluate(page, "window.tabTransferBody === editor.vditor.wysiwyg.element && window.ink.snapshot().includes('unsaved transfer')")
-        assert abs(evaluate(page, "window.tabTransferBody.scrollTop") - top) <= 3
+        after = evaluate(page, "window.tabTransferBody.scrollTop")
+        assert abs(after - top) <= 3, (top, after)
     evaluate(page, "window.ink.history('undo'); true")
     wait_for(lambda: "unsaved transfer" not in page.current, "undo survives detaching and merging")
     assert page.current == page.document.saved and "unsaved transfer" not in page.document.path.read_text()

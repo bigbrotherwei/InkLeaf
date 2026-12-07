@@ -135,13 +135,21 @@ jobs:
       - name: Verify the portable in-place update and restart
         shell: pwsh
         run: ./Tests/windows-update.ps1 -ZipPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip"
-      - name: Open, edit, save and reopen Markdown using the packaged EXE
+      - name: Extract the Windows desktop app for UI tests
+        id: windows_extract
         if: always() && !cancelled() && steps.windows_build.outcome == 'success'
         shell: pwsh
         run: |
           $exeDir = Join-Path $env:RUNNER_TEMP '轻页 round trip'
           Expand-Archive -LiteralPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip" -DestinationPath $exeDir
-          node Tests/windows-smoke.mjs (Join-Path $exeDir 'InkLeaf.exe')
+      - name: Drag native tabs between windows and check document lifetime
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success'
+        shell: pwsh
+        run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe') --workspace-only
+      - name: Open, edit, save and reopen Markdown using the packaged EXE
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success'
+        shell: pwsh
+        run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe')
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ needs.version.outputs.tag }}
