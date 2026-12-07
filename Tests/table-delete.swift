@@ -12,7 +12,7 @@ extension Verify {
         | 字段 | 模式 |
         | --- | --- |
         | 上行 | 上一行末格哨兵 |
-        | 与<br>ro<br>独占 | 使用范围 |
+        | 灯<br>AB<br>暖色 | 使用范围 |
         | 下一格 | |
         | 其他 | 甲**加粗**乙 |
         | 长行 | \(longText) |
@@ -75,23 +75,23 @@ extension Verify {
         }
 
         let afterBreak = "sel.collapse(cell.childNodes[2], 0);"
-        try await test("在 ro 行首按删除键", select: afterBreak,
-                       expect: "cell.textContent === '与ro独占' && cell.querySelectorAll('br').length === 1 && cell.innerText.startsWith('与ro')")
+        try await test("在色号行首按删除键", select: afterBreak,
+                       expect: "cell.textContent === '灯AB暖色' && cell.querySelectorAll('br').length === 1 && cell.innerText.startsWith('灯AB')")
         try await Task.sleep(nanoseconds: 320_000_000)
         _ = try await web.evaluateJavaScript("window.ink.history('undo'); true")
         guard try await web.evaluateJavaScript("document.querySelector('.vditor-wysiwyg table').rows[2].cells[0].querySelectorAll('br').length === 2") as? Bool == true else {
             throw CheckError(message: "撤销删除后单元格内的手动换行没有恢复")
         }
         try await test("有内容的单元格起点按删除键", select: "sel.collapse(cell.firstChild, 0);",
-                       expect: "cell.innerText === '与\\nro\\n独占'")
+                       expect: "cell.innerText === '灯\\nAB\\n暖色'")
         try await test("空单元格中按删除键", row: 3, col: 1, select: "sel.collapse(cell, 0);", expect: "!cell.textContent.trim()")
         try await test("删除同一行的一个字符", select: "sel.collapse(cell.childNodes[2], 2);",
-                       expect: "cell.textContent === '与r独占'")
+                       expect: "cell.textContent === '灯A暖色'")
         try await test("删除同格内选中的文字", select: "sel.setBaseAndExtent(cell.childNodes[2], 0, cell.childNodes[2], 2);",
-                       expect: "cell.textContent === '与独占'")
-        try await test("单元格内向前删除字符", forward: true, select: afterBreak, expect: "cell.textContent === '与o独占'")
+                       expect: "cell.textContent === '灯暖色'")
+        try await test("单元格内向前删除字符", forward: true, select: afterBreak, expect: "cell.textContent === '灯B暖色'")
         try await test("单元格末端向前删除", forward: true, select: "sel.collapse(cell.lastChild, cell.lastChild.length);",
-                       expect: "cell.innerText === '与\\nro\\n独占'")
+                       expect: "cell.innerText === '灯\\nAB\\n暖色'")
         try await test("加粗文字开头删除前面的字符", row: 4, col: 1, select: "sel.collapse(cell.querySelector('strong').firstChild, 0);",
                        expect: "cell.textContent === '加粗乙' && cell.querySelector('strong')?.textContent === '加粗'")
         try await test("在软折行的行首按退格", row: 5, col: 1, select: """

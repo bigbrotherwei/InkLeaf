@@ -30,18 +30,18 @@ else
 fi
 args=(--repository "$GITHUB_REPOSITORY" --info-plist "$work/Info.plist" --release-json "$work/release" --signature-file "$work/receipt.json")
 file="$api/contents/docs/appcast.xml"
+head_oid() { gh api "$api/git/ref/heads/$branch" --jq .object.sha; }
 for attempt in 1 2 3 4 5; do
-    gh api -X GET "$file" -f "ref=$branch" > "$work/file"
+    head=$(head_oid)
+    gh api -X GET "$file" -f "ref=$head" > "$work/file"
     jq -er '.content' "$work/file" | base64 --decode > "$work/current"
     cp "$work/current" "$work/updated"
     python3 Scripts/update-appcast.py "${args[@]}" --appcast "$work/updated"
     if cmp -s "$work/current" "$work/updated"; then break; fi
     base64 < "$work/updated" | tr -d '\n' > "$work/base64"
-    jq -n --arg branch "$branch" --arg tag "$TAG" --rawfile content "$work/base64" --slurpfile file "$work/file" \
-        '{branch:$branch,sha:$file[0].sha,message:("Publish signed Mac update for " + $tag),content:$content}' > "$work/commit"
-    if gh api -X PUT "$file" --input "$work/commit" --silent 2>"$work/error"; then break; fi
-    cat "$work/error" >&2
-    if [[ $attempt == 5 ]] || ! grep -q 'HTTP 409' "$work/error"; then exit 1; fi
+    jq -n --rawfile content "$work/base64" '[{path:"docs/appcast.xml",contents:$content}]' > "$work/files"
+    if python3 Scripts/release_commit.py "$branch" "$head" "Publish signed Mac update for $TAG" < "$work/files"; then break; fi
+    [[ $attempt != 5 && $(head_oid) != "$head" ]] || exit 1
     sleep "$attempt"
 done
 

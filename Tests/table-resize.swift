@@ -129,14 +129,14 @@ extension Verify {
         guard let window = wc.window else { throw CheckError(message: "表格测试窗口无法打开") }
         let web = wc.web
         let markdown = """
-        表格比较
+        周末观星计划
 
-        | 维度 | ww<br>弱写 | xw<br />独占写 |
+        | 安排 | AM<br>晨光 | PM<br />晚霞 |
         | --- | :--- | :--- |
-        | 位组合 | **coDenyTrunc** | `coDenyExtend` |
-        | 自己能改 | 只能扩展 size；不能改 mtime、不能 truncate | mtime + extend + truncate 全部能改 |
-        | 排斥别人 | 只排斥改 size 的操作；不排斥别人改 mtime（字面量 `<br>`） | 排斥一切其他 token 持有者 |
-        | 与 ro / wo 共存 | ✅ 可以（ro、wo 都不冲突） | ❌ 不行 |
+        | 主题名 | **DawnPalette** | `DuskPalette` |
+        | 配色方案 | 用 light blue 打底，再点缀少许 gold；收尾时叠一层薄云 | coral + lilac + jade 营造傍晚色彩 |
+        | 制作手记 | 把纸片沿虚线折起，并标出图例（字面量 `<br>`） | 用星形印章填满画册边框 |
+        | 含 A / B 卡 | ✅ 齐备（A、B 两色齐全） | ❌ 待补 |
 
         [说明](https://example.org)
 
@@ -204,7 +204,7 @@ extension Verify {
         let bytes = Data(markdown.utf8)
         try bytes.write(to: file)
         try document.read(from: file, ofType: "Markdown")
-        try await eventually("\(table)?.rows.length === 5 && \(table).rows[1].innerText.includes('coDenyTrunc')", "未在正文加载截图中的表格")
+        try await eventually("\(table)?.rows.length === 5 && \(table).rows[1].innerText.includes('DawnPalette')", "观星计划表没有加载")
         guard try await js("""
         (() => {
           const cell = \(table).rows[4].cells[0], range = document.createRange();
@@ -218,7 +218,7 @@ extension Verify {
               const table = \(table);
               const cell = table.rows[0].cells[1], text = cell.innerText;
               const code = table.rows[3].cells[1].querySelector('code');
-              return !!cell.querySelector('br') && text.includes('ww') && text.includes('弱写') && !text.includes('<br') &&
+              return !!cell.querySelector('br') && text.includes('AM') && text.includes('晨光') && !text.includes('<br') &&
                 !!code && code.textContent.includes('<br>') && !code.querySelector('br');
             })()
             """) as? Bool == true else { throw CheckError(message: "表头手动换行或行内代码中的字面量 <br> 渲染错误") }
@@ -346,7 +346,7 @@ extension Verify {
         }
         try await document.save(to: file, ofType: "Markdown", for: .saveOperation)
         let saved = try String(contentsOf: file, encoding: .utf8)
-        guard saved.contains("|"), saved.contains("**coDenyTrunc 更新**"), saved.contains("`coDenyExtend`"),
+        guard saved.contains("|"), saved.contains("**DawnPalette 更新**"), saved.contains("`DuskPalette`"),
               saved.contains("[说明](https://example.org)"), !saved.contains("<table") else {
             throw CheckError(message: "调宽保存后普通表格、文本或 Markdown 标记丢失")
         }

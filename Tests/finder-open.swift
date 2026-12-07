@@ -47,7 +47,7 @@ enum VerifyFinderOpen {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let files = try ["读写锁设计笔记", "快速上手", "实现备注"].map { name in
+        let files = try ["花圃观察日记", "松果图鉴", "苔藓拓印"].map { name in
             let url = folder.appendingPathComponent(name + ".md")
             try Data(("# " + name + "\n").utf8).write(to: url)
             return url

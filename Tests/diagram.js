@@ -1,15 +1,15 @@
 const rich = editor.vditor.wysiwyg.element;
 const fixture = [
   "```mermaid", "stateDiagram-v2",
-  "    [*] --> kFollower",
-  "    kFollower --> kFollower: 抢主失败或回退，下一轮续约",
-  "    kFollower --> kBecomingLeader: 接管事务提交成功 (epoch+1)",
-  "    kBecomingLeader --> kLeader: BecomeLeader 闭包成功",
-  "    kBecomingLeader --> EXIT: 闭包失败（接管已成功）／续约期间发现已被接管",
-  "    kLeader --> EXIT: 被接管／续约超时／主动让位／写围栏发现 epoch 不符",
-  "    EXIT --> [*]: 外部监护重新拉起，新进程从 kFollower 重新开始",
+  "    [*] --> Waiting",
+  "    Waiting --> Waiting: 云层仍厚，再观察一阵",
+  "    Waiting --> Focusing: 夜空已晴朗 (sky+1)",
+  "    Focusing --> Exposing: 两颗参照星全部对齐",
+  "    Focusing --> Album: 镜面起雾（尚未拍摄）／调整焦距时晨光已经出现",
+  "    Exposing --> Album: 云层回流／电量不足／天色转亮／本夜星图已经集齐",
+  "    Album --> [*]: 把夜空照片装入相册，等待下一次观星的夜晚",
   "```", "", "```mermaid", "flowchart LR",
-  "    A[读取目录] -->|缓存命中| B[返回列表]", "    A -->|需要刷新| C[扫描目录]", "    C --> B",
+  "    A[挑选照片] -->|颜色清晰| B[制作明信片]", "    A -->|画面偏暗| C[调整亮度]", "    C --> B",
   "    style B fill:#def5df,stroke:#25763d,color:#18351b", "```", ""
 ].join("\n");
 window.ink.load(fixture);
@@ -20,8 +20,8 @@ for (let i = 0; i < 140 && charts().length < 2; i++) await delay();
 const [state, flow] = charts();
 check(state?.getAttribute("aria-roledescription") === "stateDiagram" && flow?.querySelector(".edgePaths path"), "状态图或流程图未在正文中展示");
 const labels = [...state.querySelectorAll(".edgeLabels .label")];
-const self = labels.find(l => l.textContent.includes("下一轮续约"));
-const next = labels.find(l => l.textContent.includes("epoch+1"));
+const self = labels.find(l => l.textContent.includes("再观察一阵"));
+const next = labels.find(l => l.textContent.includes("sky+1"));
 check(self && next, "找不到自循环和出边标签");
 function separated() {
   const a = self.getBoundingClientRect(), b = next.getBoundingClientRect();
@@ -45,7 +45,7 @@ for (const graph of [state, flow]) {
   check(graph.closest('[data-type="code-block"]').querySelector('pre:first-child').getClientRects().length === 0,
         "打开图表后显示了重复的源码");
 }
-const styled = [...flow.querySelectorAll(".node")].find(node => node.textContent.includes("返回列表")).querySelector("rect");
+const styled = [...flow.querySelectorAll(".node")].find(node => node.textContent.includes("制作明信片")).querySelector("rect");
 check(getComputedStyle(styled).fill === "rgb(222, 245, 223)" && getComputedStyle(styled).stroke === "rgb(37, 118, 61)", "自定义节点样式被覆盖");
 check(await window.ink.flush() === fixture, "图表排版改写了 Markdown");
 const simple = ["~~~mermaid", "flowchart LR", "A --> B", "~~~", "", "另一段正文", "",

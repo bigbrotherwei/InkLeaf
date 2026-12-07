@@ -2,7 +2,7 @@ const body = document.querySelector(".vditor-wysiwyg [contenteditable=true]");
 const sel = getSelection();
 const check = (ok, reason) => { if (!ok) throw new Error(reason); };
 const tick = () => new Promise(done => setTimeout(done, 300));
-window.ink.load("前言\n\n# 1.1 **为什么**需要\n\n第三段\n\n结束");
+window.ink.load("前言\n\n# 2.4 **萤火虫**图鉴\n\n第三段\n\n结束");
 body.focus();
 const title = body.querySelector("h1");
 const word = title.querySelector("strong").firstChild;
@@ -21,12 +21,12 @@ function choose(style) {
   picker.dispatchEvent(new Event("change", {bubbles:true}));
 }
 choose("h2");
-check(body.querySelector("h2 strong")?.textContent === "为什么" && sel.toString() === "为什么",
+check(body.querySelector("h2 strong")?.textContent === "萤火虫" && sel.toString() === "萤火虫",
   "标题 1 改成标题 2 后选区或加粗丢失");
 check(body.firstElementChild.matches("p") && body.firstElementChild.textContent === "前言",
   "反向框选标题后，样式菜单改动了首段");
 choose("p");
-check(body.children[1].tagName === "P" && sel.toString() === "为什么", "同一个选区不能继续改回正文");
+check(body.children[1].tagName === "P" && sel.toString() === "萤火虫", "同一个选区不能继续改回正文");
 sel.setBaseAndExtent(body.children[2].firstChild, 2, body.children[1].firstChild, 1);
 await tick();
 const selected = sel.toString();
@@ -50,7 +50,7 @@ check(headingPanel?.getClientRects().length > 0 && headingPanel.querySelector('i
 check(!headingPanel.querySelector('button:is([data-type=up],[data-type=down],[data-type=remove])'), "标题仍包含上移、下移、删除按钮");
 heading.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true}));
 choose("h1");
-check(body.querySelector("h1")?.textContent.includes("1.1") && sel.isCollapsed, "只放光标时不能修改当前段落");
+check(body.querySelector("h1")?.textContent.includes("2.4") && sel.isCollapsed, "只放光标时不能修改当前段落");
 window.ink.load("甲\n\n乙\n\n丙");
 sel.setBaseAndExtent(body.firstElementChild.firstChild, 0, body.lastElementChild.firstChild, 0);
 await tick();

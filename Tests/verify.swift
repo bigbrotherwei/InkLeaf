@@ -198,20 +198,20 @@ enum Verify {
         try await wc.flush()
         try await doc.save(to: file, ofType: "Markdown", for: .saveOperation)
         try reopened.read(from: file, ofType: "Markdown")
-        try check(reopened.text.contains("## 1.1 **为什么**需要"), "重新打开文件后标题级别或粗体丢失")
+        try check(reopened.text.contains("## 2.4 **萤火虫**图鉴"), "重新打开文件后标题级别或粗体丢失")
         try await runEditorChecks("outline")
         try await checkOutlineClicks(in: wc)
-        let line = "InodeLockMode " + String(repeating: "lockMode = flag & mask; ", count: 24) + "// 行尾"
+        let line = "PaletteRibbon " + String(repeating: "blue = hue + tint; ", count: 24) + "// 行尾"
         let code = line + "\n\t缩进<&>\n\n    原结尾"
         let newTail = " + 修改后的末尾"
         let fencedCode = """
-        使用 `open()` 打开文件。
+        用 `blend()` 混合颜色。
 
-        > 检查打开模式。
+        > 收集纸上的水彩。
 
-        | 方式 | 模式 | 数量 |
+        | 主题 | 材料 | 张数 |
         | --- | :---: | ---: |
-        | 打开文件 | read | 18 |
+        | 调色练习 | paper | 18 |
 
         ```text
         \(code)
@@ -553,7 +553,7 @@ enum Verify {
     @MainActor static func checkHeadingDrag(in web: WKWebView) async throws {
         let positions = try await web.evaluateJavaScript("""
         (() => {
-          window.ink.load('## 1.1为什么需要');
+          window.ink.load('## 2.4萤火虫图鉴');
           const heading = document.querySelector('.vditor-wysiwyg h2');
           heading.scrollIntoView({block:'center'});
           const range = document.createRange();
@@ -575,7 +575,7 @@ enum Verify {
         }
         let selected = try await web.evaluateJavaScript("getSelection().toString()") as? String
         try await Task.sleep(nanoseconds: 300_000_000)
-        guard selected == "为什么需要", try await web.evaluateJavaScript("getSelection().toString()") as? String == selected else {
+        guard selected == "萤火虫图鉴", try await web.evaluateJavaScript("getSelection().toString()") as? String == selected else {
             throw CheckError(message: "鼠标拖选标题后选区丢失，实际选中「" + (selected ?? "") + "」")
         }
     }

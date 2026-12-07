@@ -6,7 +6,7 @@
 
 ```sh
 asset=Vendor/vditor/dist/js/mermaid/mermaid.min.js
-git show "e3a04fa3eff036fed63c902c70644b6bef084512:$asset" > /tmp/inkleaf-mermaid-11.17.2-original.js
+git cat-file blob 79b89d7cb19a8e89a1fffa1d10c2e5987afd5481 > /tmp/inkleaf-mermaid-11.17.2-original.js
 esbuild /tmp/inkleaf-mermaid-11.17.2-original.js --target=safari16.0 --inject:./Dependencies/mermaid-stylesheet.js \
   --minify-whitespace --legal-comments=inline --charset=utf8 --outfile="$asset"
 shasum -a 256 "$asset"

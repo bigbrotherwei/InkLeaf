@@ -32,7 +32,7 @@ import WebKit
             }
             throw NSError(domain: "Settings", code: 1, userInfo: [NSLocalizedDescriptionKey: expr])
         }
-        let (doc, first) = try open("这里有 bare，这里也有 bare。")
+        let (doc, first) = try open("花园的 fern 标签和苗圃的 fern 标签。")
         try await expect(first, "window.ink?.ready === true")
         try await expect(first, "!!document.querySelector('footer #open-settings')?.getClientRects().length")
         let (otherDoc, second) = try open()
@@ -42,7 +42,7 @@ import WebKit
         _ = try await first.web.evaluateJavaScript("""
             (() => {
               const input = document.activeElement, button = document.querySelector('#open-settings');
-              input.value = 'bare';
+              input.value = 'fern';
               input.dispatchEvent(new Event('input', {bubbles:true}));
               document.querySelector('[data-find="next"]').click();
               input.setSelectionRange(1, 2);
@@ -62,7 +62,7 @@ import WebKit
             """)
         _ = try await first.web.evaluateJavaScript("document.querySelector('[data-settings-close]').click()")
         try await expect(first, """
-            document.activeElement.name === 'query' && document.activeElement.value === 'bare' &&
+            document.activeElement.name === 'query' && document.activeElement.value === 'fern' &&
             document.activeElement.selectionStart === 1 && document.activeElement.selectionEnd === 2 &&
             document.querySelector('#document-find output').textContent === '2 / 2'
             """)

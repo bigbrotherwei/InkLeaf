@@ -212,7 +212,7 @@ enum VerifyClose {
             NSDocumentController.shared.documents.contains { $0 === doc }
         }
 
-        let firstName = "读写锁设计笔记", tabName = "快速上手", thirdName = "表格编辑与协作约定（修订稿）"
+        let firstName = "花圃观察日记", tabName = "松果图鉴", thirdName = "森林观察手册与彩铅图录（修订稿）"
         let (first, firstEditor, firstFile) = try open(firstName)
         let (second, secondEditor, secondFile) = try open("独立窗口", join: false)
         defer { if isOpen(first) { first.close() }; if isOpen(second) { second.close() } }

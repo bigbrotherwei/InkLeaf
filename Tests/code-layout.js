@@ -45,7 +45,7 @@ function glyph(marker) {
   }
   throw new Error(phase + "模式下找不到 " + marker);
 }
-check(glyph("行尾").top > glyph("InodeLockMode").top + 1, "代码长行未随窗口折行");
+check(glyph("行尾").top > glyph("PaletteRibbon").top + 1, "代码长行未随窗口折行");
 const tab = glyph("缩进"), spaces = glyph("原结尾");
 check(tab.top > glyph("行尾").top, "手动换行未显示");
 check(spaces.top - tab.top > parseFloat(getComputedStyle(code).lineHeight) * 1.5, "中间的空行丢失");

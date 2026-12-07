@@ -37,12 +37,7 @@ for attempt in 1 2 3 4 5; do
         exit "$rc"
     }
     if [[ $additions == '[]' ]]; then break; fi
-    query='mutation ($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }'
-    jq -n --arg q "$query" --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" \
-        --arg head "$head" --arg message "Sync $TAG desktop downloads" --argjson files "$additions" \
-        '{query:$q,variables:{input:{branch:{repositoryNameWithOwner:$repo,branchName:$branch},
-        expectedHeadOid:$head,message:{headline:$message},fileChanges:{additions:$files}}}}' > "$work/mutation"
-    if gh api graphql --input "$work/mutation" --jq .data.createCommitOnBranch.commit.oid; then break; fi
+    if python3 Scripts/release_commit.py "$branch" "$head" "Sync $TAG desktop downloads" <<<"$additions"; then break; fi
     [[ $attempt != 5 && $(head_oid) != "$head" ]] || exit 1
 done
 
