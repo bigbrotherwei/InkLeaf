@@ -95,20 +95,33 @@ function snapshot() {
   return rendered === baseline ? original : rendered;
 }
 
+function setDocumentSelectionFeedback(surface, active) {
+  if (surface.classList.contains("ink-document-selected") === active) return;
+  surface.classList.toggle("ink-document-selected", active);
+  post("documentSelection", {active});
+}
+
 function installDocumentCopy(body) {
   contentChanges = new MutationObserver(invalidateMarkdown);
   contentChanges.observe(body, {subtree: true, childList: true, characterData: true, attributes: true});
-  let copiedDocument = false;
+  const surface = body.parentElement;
+  const mac = /Mac/.test(navigator.platform);
   let fullRange = null;
+  let nativePress = null;
   let dismissImage = null;
   let claimedPress = null;
 
   function selectDocument() {
     if (document.activeElement !== body || composing) return false;
-    copiedDocument = false;
     const selection = getSelection();
+    // Keep the actual DOM selection for copy, editing and accessibility. On
+    // long Mac documents WebKit can leave unpainted tiles when it tints every
+    // selected line and illustration while scrolling.
+    nativePress = null;
+    setDocumentSelectionFeedback(surface, mac && body.scrollHeight > body.clientHeight);
     selection.selectAllChildren(body);
-    fullRange = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+    fullRange = selection.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
+    if (!fullRange) setDocumentSelectionFeedback(surface, false);
     return true;
   }
 
@@ -138,8 +151,18 @@ function installDocumentCopy(body) {
       sameTextBoundary(range.endContainer, range.endOffset, fullRange.endContainer, fullRange.endOffset, false);
   }
 
+  document.addEventListener("selectionchange", () => {
+    if (surface.classList.contains("ink-document-selected") && !wholeDocumentSelected()) {
+      setDocumentSelectionFeedback(surface, false);
+    }
+  });
+  if (mac) new ResizeObserver(() => {
+    if (fullRange && wholeDocumentSelected()) {
+      setDocumentSelectionFeedback(surface, body.scrollHeight > body.clientHeight);
+    }
+  }).observe(body);
   body.addEventListener("keydown", event => {
-    const modifier = /Mac/.test(navigator.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     if (!event.defaultPrevented && !event.isComposing && modifier && !event.shiftKey && !event.altKey &&
         event.key.toLowerCase() === "a" && selectDocument()) {
       event.preventDefault();
@@ -149,7 +172,6 @@ function installDocumentCopy(body) {
   body.addEventListener("copy", event => {
     if (!event.clipboardData || !wholeDocumentSelected()) return;
     event.clipboardData.setData("text/plain", snapshot());
-    copiedDocument = true;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
@@ -184,50 +206,75 @@ function installDocumentCopy(body) {
     return closest;
   }
 
-  // Let a normal click place a fresh native caret even inside the previous
-  // full selection, where WebKit would otherwise prepare to drag its content.
-  function releaseCopiedSelection(event) {
+  function canPlaceCaret(target) {
+    return target && body.contains(target) && !target.closest("button,input,select,textarea,[role=button]");
+  }
+
+  function collapseAt(target, x, y) {
+    fullRange = null;
+    setDocumentSelectionFeedback(surface, false);
+    const selection = getSelection();
+    // Plots often have white space inside the image itself. A first click
+    // there dismisses the full highlight; the next can open image settings.
+    if (target.matches("img") && !target.closest('[contenteditable=false],.vditor-wysiwyg__preview')) {
+      body.focus({preventScroll:true});
+      const after = document.createRange();
+      after.setStartAfter(target);
+      selection.collapse(after.startContainer, after.startOffset);
+      return "image";
+    }
+    const caret = document.caretRangeFromPoint?.(x, y);
+    // Between block margins WebKit can choose offset zero of the next table
+    // header. Anchor the blank area to the closest heading's actual text end.
+    const lineEnd = whitespaceCaretAt(target, caret, x, y);
+    if (lineEnd) {
+      selection.collapse(lineEnd.startContainer, lineEnd.startOffset);
+      return "line-end";
+    }
+    if (caret && body.contains(caret.startContainer)) selection.collapse(caret.startContainer, caret.startOffset);
+    else selection.removeAllRanges();
+    return "caret";
+  }
+
+  if (mac) window.ink.prepareDocumentPress = (x, y, collapse) => {
+    nativePress = null;
+    claimedPress = null;
+    dismissImage = null;
+    if (!collapse) return;
+    const target = document.elementFromPoint(x, y);
+    if (composing || !canPlaceCaret(target) || !wholeDocumentSelected()) return;
+    nativePress = {target, x, y, mode:collapseAt(target, x, y)};
+  };
+
+  function releaseDocumentSelection(event) {
+    const target = event.target;
     if (event.type === "pointerdown") { dismissImage = null; claimedPress = null; }
-    if (event.type === "mousedown" && claimedPress && event.target === claimedPress) {
+    if (event.type === "mousedown" && claimedPress && target === claimedPress) {
       claimedPress = null;
       event.preventDefault();
       return;
     }
-    if (!copiedDocument || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ||
-        !body.contains(event.target) || event.target.closest("button,input,select") || !wholeDocumentSelected()) return;
-    copiedDocument = false;
-    const selection = getSelection();
-    // Plots often have white space inside the image itself. A first click
-    // there dismisses the full highlight; the next can open image settings.
-    if (event.target.matches("img") && !event.target.closest('[contenteditable=false],.vditor-wysiwyg__preview')) {
-      dismissImage = event.target;
-      body.focus({preventScroll:true});
-      const after = document.createRange();
-      after.setStartAfter(dismissImage);
-      selection.collapse(after.startContainer, after.startOffset);
-      if (event.type === "pointerdown") claimedPress = event.target;
-      event.preventDefault();
+    const prior = nativePress;
+    nativePress = null;
+    if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || !canPlaceCaret(target)) return;
+    const {clientX:x, clientY:y} = event;
+    const prepared = prior && Math.abs(prior.x - x) < 2 && Math.abs(prior.y - y) < 2;
+    if (!prepared && !wholeDocumentSelected()) return;
+    const mode = prepared && prior.target === target ? prior.mode : collapseAt(target, x, y);
+    if (mode === "caret") return; // Keep native text dragging and table gestures.
+    if (event.type === "pointerdown") claimedPress = target;
+    event.preventDefault();
+    if (mode === "image") {
+      dismissImage = target;
       event.stopImmediatePropagation();
-      return;
     }
-    const caret = document.caretRangeFromPoint?.(event.clientX, event.clientY);
-    // Between block margins WebKit can choose offset zero of the next table
-    // header. Anchor the blank area to the closest heading's actual text end.
-    const lineEnd = whitespaceCaretAt(event.target, caret, event.clientX, event.clientY);
-    if (lineEnd) {
-      selection.collapse(lineEnd.startContainer, lineEnd.startOffset);
-      if (event.type === "pointerdown") claimedPress = event.target;
-      event.preventDefault();
-      return;
-    }
-    if (caret && body.contains(caret.startContainer)) selection.collapse(caret.startContainer, caret.startOffset);
-    else selection.removeAllRanges();
   }
   // Resize grips can consume the press at document capture. WebKit can also
   // send only the compatibility mouse event following native scrolling.
-  for (const type of ["pointerdown", "mousedown"]) window.addEventListener(type, releaseCopiedSelection, true);
+  for (const type of ["pointerdown", "mousedown"]) window.addEventListener(type, releaseDocumentSelection, true);
   window.addEventListener("pointerup", () => { claimedPress = null; }, true);
   window.addEventListener("click", event => {
+    nativePress = null;
     if (dismissImage && dismissImage === event.target) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -452,6 +499,7 @@ window.ink = {
     // setValue replaces the page but retains the previous selection toolbar
     // and its popover. The new document starts with a fresh editing context.
     clearTimeout(wysiwyg.hlToolbarTimeoutId);
+    setDocumentSelectionFeedback(wysiwyg.element.parentElement, false);
     wysiwyg.range = null;
     wysiwyg.popover.style.display = "none";
     wysiwyg.popover.replaceChildren();

@@ -123,6 +123,16 @@ main { flex: 1; min-height: 0; }
 }
 #editor .vditor-wysiwyg { overflow: auto; color: var(--ink); background: var(--paper); }
 #editor .vditor-wysiwyg { border-radius: inherit; }
+@media screen and (forced-colors: none) {
+  #editor .ink-document-selected > .vditor-reset::selection,
+  #editor .ink-document-selected > .vditor-reset *::selection {
+    color: inherit; background: transparent;
+  }
+  #editor .ink-document-selected::after {
+    content: ""; position: absolute; inset: 0 var(--page-gutter); z-index: 1;
+    pointer-events: none; background: rgb(65 133 224 / 23%); will-change: opacity;
+  }
+}
 #editor .vditor-wysiwyg > .vditor-reset {
   max-width: none; width: 100%; min-height: 100%; margin: 0;
   padding: 32px var(--page-gutter) 80px !important;

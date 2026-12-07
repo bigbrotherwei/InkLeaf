@@ -90,6 +90,11 @@ final class DocumentHostWindow: NSWindow, NSDraggingDestination {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown { focusPendingPage() }
+        if event.type == .leftMouseDown,
+           event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty,
+           attachedSheet == nil, let editor = windowController as? EditorWindow, pages.front === editor.web {
+            editor.prepareDocumentPress(at: event.locationInWindow, clickCount: event.clickCount)
+        }
         super.sendEvent(event)
     }
 

@@ -79,6 +79,8 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
     private static let settingsChanged = Notification.Name("InkLeafEditorPreferencesChanged")
     private var booted = false
     private var hydrated = false
+    private var documentSelectionActive = false
+    private var resetOnNextDocumentPress = false
     private var page: URL
     private var pendingLoad = 0
     private let readingDefaults: UserDefaults
@@ -326,9 +328,27 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         refreshDocumentInfo()
     }
 
+    func prepareDocumentPress(at windowPoint: NSPoint, clickCount: Int) {
+        let collapse = documentSelectionActive && clickCount == 1
+        guard collapse || resetOnNextDocumentPress else { return }
+        let point = web.convert(windowPoint, from: nil), bounds = web.bounds
+        guard bounds.contains(point) else { return }
+        let y = web.isFlipped ? point.y - bounds.minY : bounds.maxY - point.y
+        // Queue the caret change before WebKit decides whether to drag the selection.
+        // The next press ends this gesture even if WebKit delivered a DOM down late.
+        resetOnNextDocumentPress = collapse
+        web.callAsyncJavaScript("window.ink?.prepareDocumentPress?.(x, y, collapse)",
+                                arguments: ["x": (point.x - bounds.minX) / web.pageZoom, "y": y / web.pageZoom, "collapse": collapse],
+                                in: nil, in: .page, completionHandler: nil)
+    }
+
     func receive(_ message: [String: Any]) {
         switch message["type"] as? String {
+        case "documentSelection":
+            documentSelectionActive = message["active"] as? Bool == true
         case "boot":
+            documentSelectionActive = false
+            resetOnNextDocumentPress = false
             booted = true
             chromeState = nil
             loadText()
