@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.1.9</title>
+      <sparkle:version>43</sparkle:version>
+      <sparkle:shortVersionString>1.1.9</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Mon, 07 Dec 2026 12:20:57 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.9/InkLeaf-1.1.9.dmg</link>
+      <description><![CDATA[<h3>问题修复</h3><ul><li>在 Mac 上全选图文长文档后，单击段落或标题旁的空白即可取消高亮、继续编辑。直接全选和全选后复制都支持这一操作。</li><li>改善 Mac 上保持全文选中时的滚动显示，减少快速翻过表格和插图时正文短暂留白的情况。</li><li>全文选中时，第一次单击图片取消全选，再点同一张图打开图片设置。快速连点也只打开一个面板，关闭后即可继续编辑正文。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.9/InkLeaf-1.1.9.dmg" length="5253059" type="application/octet-stream" sparkle:edSignature="ZCm4XEK7dsVz6onrXXBV+hQCXudVv6aEc6na+hnhkGyNmH5ZwAoeM1vGWnIdhNftka3jCPVsM6krQ0ncH+JeCQ=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.1.8</title>
       <sparkle:version>42</sparkle:version>
       <sparkle:shortVersionString>1.1.8</sparkle:shortVersionString>
