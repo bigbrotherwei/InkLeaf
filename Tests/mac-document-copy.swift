@@ -17,11 +17,15 @@ struct CheckError: LocalizedError {
 @main
 enum Verify {
     @MainActor static func main() {
+        if CommandLine.arguments.contains("--scroll-paint") { startPaintWatchdog() }
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(CommandLine.arguments.contains("--window-input") ? .regular : .accessory)
         Task { @MainActor in
             do { try await withTestMouse { try await run() }; print("PASS · Mac 文档全选、系统剪贴板和复制后的原生点击输入"); exit(0) }
-            catch { print("FAIL ·", error.localizedDescription); exit(1) }
+            catch {
+                let detail = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String
+                print("FAIL ·", detail ?? error.localizedDescription); exit(1)
+            }
         }
         app.run()
     }
@@ -34,7 +38,10 @@ enum Verify {
         let draft = MarkdownDocument()
         draft.fileURL = template
         try draft.read(from: Data(source.utf8), ofType: "Markdown")
-        let webEditor = EditorWindow(document: draft, resources: root)
+        let defaultsName = "InkLeaf.CopyTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: defaultsName)!
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+        let webEditor = EditorWindow(document: draft, resources: root, readingDefaults: defaults)
         draft.addWindowController(webEditor)
         guard let win = webEditor.window else { throw Failure("Missing window") }
         let portrait = CommandLine.arguments.contains("--portrait")
@@ -85,7 +92,25 @@ enum Verify {
                 """,["selector":selector,"blank":blank]) as? [CGFloat] else { throw Failure("Missing target " + selector) }
             return xy.map { $0 * web.pageZoom }
         }
-        func click(at point: [CGFloat]) async throws {
+        func focusTestWindow() async throws {
+            if win.isKeyWindow && NSApp.isActive { return }
+            NSApp.activate(ignoringOtherApps:true)
+            win.makeKeyAndOrderFront(nil)
+            for _ in 0..<60 {
+                if win.isKeyWindow && NSApp.isActive { return }
+                try await Task.sleep(nanoseconds:20_000_000)
+            }
+            throw Failure("Window input requires the test editor to be the active window")
+        }
+        func click(at point: [CGFloat], throughWindow: Bool = false, clickCount: Int = 1) async throws {
+            if throughWindow {
+                try await focusTestWindow()
+                // WebKit can defer DOM pointerdown until the physical button is released.
+                let view = try mouse(.leftMouseDown, in:web, at:point, clickCount:clickCount, throughWindow:true)
+                try await Task.sleep(nanoseconds:30_000_000)
+                _ = try await deliveredMouse(.leftMouseUp, in:web, at:point, capturedBy:view, clickCount:clickCount, throughWindow:true)
+                return
+            }
             let view = try await deliveredMouse(.leftMouseDown, in:web, at:point)
             _ = try await deliveredMouse(.leftMouseUp, in:web, at:point, capturedBy:view)
         }
@@ -122,13 +147,50 @@ enum Verify {
             """)
         let ink = try await point(at:target)
         let margin = try await point(at:target, blank:true)
-        func selectAndCopy() async throws {
+        func selectDocument() async throws {
             try key("a",0,.command)
             try await wait(all)
+        }
+        func selectAndCopy() async throws {
+            try await selectDocument()
             try key("c",8,.command)
         }
         func headingCases() async throws {
             try await checkHeadingCopy(in:web,source:source,selectAndCopy:selectAndCopy) { try key("z",6) }
+        }
+        func checkLateImagePress() async throws {
+            // WK can deliver the first DOM down after its up and the next click
+            // before its own DOM down. AppKit still sees both presses in order.
+            let opened = try await js("""
+                const b=editor.vditor.wysiwyg.element,img=b.querySelector("img"),panel=document.querySelector("#image-settings");
+                img.scrollIntoView({block:"center"});
+                await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                const box=img.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
+                if (document.elementFromPoint(x,y)!==img) throw Error("Image is not visible");
+                b.focus({preventScroll:true});window.ink.selectDocumentContents();
+                const coords={bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,buttons:0};
+                window.ink.prepareDocumentPress(x,y,true);
+                img.dispatchEvent(new PointerEvent("pointerup",coords));
+                img.dispatchEvent(new MouseEvent("mouseup",coords));
+                img.dispatchEvent(new PointerEvent("pointerdown",coords));
+                if (panel.open || !getSelection().isCollapsed) throw Error("First click should only dismiss selection");
+                window.ink.prepareDocumentPress(x,y,false);
+                img.dispatchEvent(new PointerEvent("pointerup",coords));
+                img.dispatchEvent(new MouseEvent("click",{...coords,detail:2}));
+                const opened=panel.open; if(opened) panel.close(); return opened;
+                """) as? Bool
+            guard opened == true else { throw Failure("A delayed first press swallowed the next click on the same image") }
+        }
+        if CommandLine.arguments.contains("--window-input") {
+            try await checkSelectionClicks(throughWindow: true)
+            try await checkLateImagePress()
+            return
+        }
+        if CommandLine.arguments.contains("--scroll-paint") {
+            try await checkScrollPaint(in: web, window: win, source: source, selectDocument: selectDocument) {
+                try key("c", 8, .command)
+            }
+            return
         }
         if CommandLine.arguments.contains("--heading-only") { try await headingCases(); return }
         let start = ProcessInfo.processInfo.systemUptime
@@ -207,38 +269,87 @@ enum Verify {
               stationary?["menuHidden"] as? Bool == true else {
             throw Failure("A stationary click during scrolling selected cells or left the document highlighted: " + String(describing:stationary))
         }
-        // Leave room beside one of the fixture's full-resolution illustrations.
-        _ = try await js("editor.vditor.wysiwyg.element.querySelectorAll('img')[8].width=240;return true")
-        for blank in [true,false] {
-            try await click(at:try await revealCell(table:2,row:9))
-            try await selectAndCopy()
-            guard let xy = try await js("""
-                const b=editor.vditor.wysiwyg.element, img=b.querySelectorAll("img")[8];
-                img.scrollIntoView({block:"center"});
-                await new Promise(r=>setTimeout(r,35));
-                const rect=img.getBoundingClientRect(), y=rect.top+rect.height/2;
-                const x=blank ? rect.right+14 : rect.left+rect.width/2, hit=document.elementFromPoint(x,y);
-                if(blank ? !img.parentElement.contains(hit) || hit===img : hit!==img) throw Error("Unexpected image hit");
-                return [x,y];
-                """,["blank":blank]) as? [CGFloat] else { throw Failure("Missing image target") }
-            let imagePoint = xy.map { $0 * web.pageZoom }
-            try await wait(all)
-            if blank {
-                try await click(at:imagePoint)
-            } else {
-                // The first click on an image deliberately stops propagation
-                // at window capture. Observe its result before sending mouseup.
-                let imageView = try mouse(.leftMouseDown,in:web,at:imagePoint)
-                try await wait("getSelection().isCollapsed")
-                _ = try await deliveredMouse(.leftMouseUp,in:web,at:imagePoint,capturedBy:imageView)
+        func checkSelectionClicks(throughWindow: Bool) async throws {
+            for (blank, copy) in [(true, false), (false, false), (true, true), (false, true)] {
+                // Closing the dialog can rebuild the image; size the current node.
+                _ = try await js("editor.vditor.wysiwyg.element.querySelectorAll('img')[8].width=240;return true")
+                if throughWindow {
+                    try await focusTestWindow()
+                    _ = try await js("""
+                        const b=editor.vditor.wysiwyg.element,p=b.querySelector(":scope > p");
+                        b.focus({preventScroll:true});getSelection().collapse(p.firstChild,0);
+                        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                        if(document.activeElement!==b) throw Error("Editor did not receive focus");
+                        return true;
+                        """)
+                } else {
+                    try await click(at:try await revealCell(table:2,row:9))
+                }
+                try await selectDocument()
+                if copy { try key("c",8,.command) }
+                guard let xy = try await js("""
+                    const b=editor.vditor.wysiwyg.element;
+                    let hit;
+                    for(let i=0;i<30;i++){
+                        const img=b.querySelectorAll("img")[8];
+                        img.scrollIntoView({block:"center"});
+                        await new Promise(r=>requestAnimationFrame(r));
+                        const rect=img.getBoundingClientRect(), y=rect.top+rect.height/2;
+                        const x=blank ? rect.right+14 : rect.left+rect.width/2;
+                        hit=document.elementFromPoint(x,y);
+                        if(blank ? img.closest("p").contains(hit) && hit!==img : hit===img) return [x,y];
+                    }
+                    throw Error("Unexpected image hit: "+hit?.tagName);
+                    """,["blank":blank]) as? [CGFloat] else { throw Failure("Missing image target") }
+                let imagePoint = xy.map { $0 * web.pageZoom }
+                try await wait(all)
+                if blank {
+                    try await click(at:imagePoint, throughWindow:throughWindow)
+                } else {
+                    // The first click on an image deliberately stops propagation
+                    // at window capture. Observe its result before sending mouseup.
+                    if throughWindow { try await focusTestWindow() }
+                    let imageView = try mouse(.leftMouseDown,in:web,at:imagePoint,throughWindow:throughWindow)
+                    try await wait("getSelection().isCollapsed")
+                    _ = try await deliveredMouse(.leftMouseUp,in:web,at:imagePoint,capturedBy:imageView,throughWindow:throughWindow)
+                }
+                try await wait("getSelection().isCollapsed && !document.querySelector('dialog[open]')")
+                if !blank {
+                    try await click(at:imagePoint, throughWindow:throughWindow, clickCount: throughWindow && !copy ? 2 : 1)
+                    try await wait("!!document.querySelector('#image-settings[open]')")
+                    _ = try await js("""
+                        const panel=document.querySelector("#image-settings");
+                        const closed=new Promise(r=>panel.addEventListener("close",r,{once:true}));
+                        panel.close(); await closed; return true;
+                        """)
+                }
+                if throughWindow { print("window input ·", blank ? "image margin" : "same image twice", copy ? "after copy" : "without copy") }
             }
-            try await wait("getSelection().isCollapsed && !document.querySelector('dialog[open]')")
-            if !blank {
-                try await click(at:imagePoint)
-                try await wait("!!document.querySelector('#image-settings[open]')")
-                _ = try await js("document.querySelector('#image-settings').close();return true")
-            }
+            guard throughWindow else { return }
+            // Route the press, drag and release through the document window as AppKit does.
+            // A new drag inside the old selection must still select just the new text.
+            guard let dragPoints = try await js("""
+                const p=editor.vditor.wysiwyg.element.querySelector("p");
+                p.scrollIntoView({block:"center"});
+                await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                const text=document.createTreeWalker(p,NodeFilter.SHOW_TEXT).nextNode();
+                if(!text || !text.data.startsWith("FirstParagraph")) throw Error("Missing text drag fixture");
+                return [2,9].flatMap(i=>{
+                  const r=document.createRange();r.setStart(text,i);r.setEnd(text,i+1);
+                  const b=r.getBoundingClientRect();return [b.left+b.width*.15,b.top+b.height*.5];
+                });
+                """) as? [CGFloat], dragPoints.count == 4 else { throw Failure("Missing text drag points") }
+            let startPoint = dragPoints.prefix(2).map { $0 * web.pageZoom }
+            let endPoint = dragPoints.suffix(2).map { $0 * web.pageZoom }
+            try await click(at:startPoint,throughWindow:throughWindow)
+            try await selectDocument()
+            let startView = try mouse(.leftMouseDown,in:web,at:startPoint,throughWindow:throughWindow)
+            try await wait("getSelection().isCollapsed")
+            _ = try await deliveredMouse(.leftMouseDragged,in:web,at:endPoint,capturedBy:startView,throughWindow:throughWindow)
+            _ = try await deliveredMouse(.leftMouseUp,in:web,at:endPoint,capturedBy:startView,throughWindow:throughWindow)
+            try await wait("getSelection().toString().includes('rstPa') && getSelection().toString().length <= 10")
         }
+        try await checkSelectionClicks(throughWindow: false)
         let scopeDoc = "Before body\n\n```c\nint paper = 3;\n```\n\n| Stem | Sun |\n| --- | --- |\n| Fern | Lake |\n| Pine | Hill |\n\nAfter body\n"
         _ = try await js("window.ink.load(s); return true",["s":scopeDoc])
         try await wait("!!editor.vditor.wysiwyg.element.querySelector('.vditor-wysiwyg__preview code')")
@@ -264,5 +375,6 @@ enum Verify {
         _ = try await js("return true")
         guard board.string(forType:.string) == "Fern\tLake\nPine\tHill" else { throw Failure("Table selection was not copied as TSV") }
         try await headingCases()
+        try await checkLateImagePress()
     }
 }

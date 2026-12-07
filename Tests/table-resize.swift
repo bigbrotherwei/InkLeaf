@@ -27,7 +27,7 @@ extension Verify {
     }
 
     @discardableResult
-    @MainActor static func mouse(_ kind: NSEvent.EventType, in web: WKWebView, at coords: [CGFloat], capturedBy: NSView? = nil, clickCount: Int = 1) throws -> NSView {
+    @MainActor static func mouse(_ kind: NSEvent.EventType, in web: WKWebView, at coords: [CGFloat], capturedBy: NSView? = nil, clickCount: Int = 1, throughWindow: Bool = false) throws -> NSView {
         guard let window = web.window else { throw CheckError(message: "找不到测试窗口") }
         let point = NSPoint(x: coords[0], y: web.isFlipped ? coords[1] : web.bounds.height - coords[1])
         let location = web.convert(point, to: nil)
@@ -37,6 +37,10 @@ extension Verify {
                                              pressure: kind == .leftMouseUp ? 0 : 1),
               let view = capturedBy ?? window.contentView?.hitTest(location) else { throw CheckError(message: "鼠标目标不在测试窗口中") }
         setMouseButton?(kind == .leftMouseDown || kind == .leftMouseDragged)
+        if throughWindow {
+            window.sendEvent(event)
+            return view
+        }
         switch kind {
         case .mouseMoved: view.mouseMoved(with: event)
         case .leftMouseDown: view.mouseDown(with: event)
@@ -50,7 +54,7 @@ extension Verify {
     // delivery for this point before sending the next native event.
     @discardableResult
     @MainActor static func deliveredMouse(_ kind: NSEvent.EventType, in web: WKWebView, at point: [CGFloat],
-                                         capturedBy: NSView? = nil, clickCount: Int = 1) async throws -> NSView {
+                                         capturedBy: NSView? = nil, clickCount: Int = 1, throughWindow: Bool = false) async throws -> NSView {
         let phase: String
         switch kind {
         case .leftMouseDown: phase = "down"
@@ -76,7 +80,7 @@ extension Verify {
         let cssPoint = point.map { $0 / web.pageZoom }
         _ = try await web.callAsyncJavaScript(script, arguments: ["phase":phase, "x":cssPoint[0], "y":cssPoint[1]],
                                               in: nil, contentWorld: .page)
-        let receiver = try Verify.mouse(kind, in: web, at: point, capturedBy: capturedBy, clickCount: clickCount)
+        let receiver = try Verify.mouse(kind, in: web, at: point, capturedBy: capturedBy, clickCount: clickCount, throughWindow: throughWindow)
         let delivered = try await web.callAsyncJavaScript("return await window.tableTestMouseDelivery",
                                                          arguments: [:], in: nil, contentWorld: .page)
         guard delivered as? Bool == true else { throw CheckError(message: "未收到鼠标 \(phase) 事件 \(point)") }
