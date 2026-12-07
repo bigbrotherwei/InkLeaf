@@ -16,6 +16,13 @@ dpkg-query -W -f='${Package} ${Version}\n' inkleaf python3 gir1.2-gtk-3.0 'gir1.
 
 runtime=/run/user/$(id -u ubuntu)
 install -d -m 0700 -o ubuntu -g ubuntu "$runtime"
+if grep -qx export /mnt/scope; then
+  apt-get -o Acquire::Retries=4 install -y --no-install-recommends poppler-utils
+  test_command=(/usr/bin/python3 -B /mnt/Tests/linux-export-options.py --gtk --installed)
+else
+  test_command=(bash /mnt/Tests/linux-smoke.sh)
+fi
 runuser -u ubuntu -- env HOME=/home/ubuntu XDG_RUNTIME_DIR="$runtime" LANG=C.UTF-8 \
-  dbus-run-session -- xvfb-run -a bash /mnt/Tests/linux-smoke.sh
+  GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 \
+  dbus-run-session -- xvfb-run -a "${test_command[@]}"
 echo PASS > /dev/virtio-ports/org.inkleaf.test

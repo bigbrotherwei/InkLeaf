@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+(\.\d+)?$')][string]$Version,
     [Parameter(Mandatory)][ValidateRange(1,65535)][int]$Build,
-    [Parameter(Mandatory)][string]$OutputDir
+    [Parameter(Mandatory)][string]$OutputDir,
+    [switch]$TestBuild
 )
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
@@ -19,10 +20,14 @@ $name = "InkLeaf-$assetVersion-windows-x64.zip"
 $destination = Join-Path $output $name
 if (Test-Path $destination) { throw "Output already exists: $destination" }
 $temporary = Join-Path $output ('.pack-' + [guid]::NewGuid().ToString('N'))
-$stage = Join-Path $temporary 'portable'
+$stage = if ($TestBuild) { $output } else { Join-Path $temporary 'portable' }
+if ($TestBuild -and (Get-ChildItem -LiteralPath $stage -Force | Select-Object -First 1)) {
+    throw "Choose an empty directory for the native test build: $stage"
+}
 New-Item -ItemType Directory -Force $stage | Out-Null
 try {
-    & dotnet build (Join-Path $PSScriptRoot 'InkLeaf.csproj') --configuration Release --output $stage "-p:Version=$Version" "-p:FileVersion=$fileVersion" "-p:InformationalVersion=$assetVersion" "-p:IncludeSourceRevisionInInformationalVersion=false"
+    $configuration = if ($TestBuild) { 'Debug' } else { 'Release' }
+    & dotnet build (Join-Path $PSScriptRoot 'InkLeaf.csproj') --configuration $configuration --output $stage "-p:Version=$Version" "-p:FileVersion=$fileVersion" "-p:InformationalVersion=$assetVersion" "-p:IncludeSourceRevisionInInformationalVersion=false"
     if ($LASTEXITCODE -ne 0) { throw "dotnet build failed: $LASTEXITCODE" }
     $assets = Join-Path $stage 'assets'
     New-Item -ItemType Directory -Force (Join-Path $assets 'Windows') | Out-Null
@@ -47,6 +52,7 @@ try {
     foreach ($relative in @('InkLeaf.exe','InkLeaf.Update.exe','LICENSE','NOTICE','WebView2Loader.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','assets/Web/index.html','assets/Vendor/vditor/dist/index.min.js')) {
         if (!(Test-Path (Join-Path $stage $relative))) { throw "Missing artifact: $relative" }
     }
+    if ($TestBuild) { return }
     # The updater replaces only files listed in the installed package manifest.
     $manifest = @(Get-ChildItem $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
         $relative = $_.FullName.Substring($stage.Length + 1).Replace('\','/')

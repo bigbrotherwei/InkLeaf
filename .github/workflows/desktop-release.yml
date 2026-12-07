@@ -5,6 +5,14 @@ on:
     tags: ['v[0-9]*.[0-9]*.[0-9]*', 'v[0-9]*-[0-9]*']
   workflow_dispatch:
     inputs:
+      validation:
+        description: '选择本次验证范围'
+        type: choice
+        default: desktop
+        options:
+          - desktop
+          - export-preflight
+          - export
       publish:
         description: '将三个验证通过的下载包发布到同一个测试版 Release'
         type: boolean
@@ -14,7 +22,45 @@ permissions:
   contents: read
 
 jobs:
+  export-preflight:
+    if: inputs.validation == 'export-preflight'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Windows'
+        with:
+          node-version: 22
+      - name: Exercise the Windows save window and WebView2 PDF printer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install pypdf==5.9.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $output = Join-Path $env:RUNNER_TEMP 'export-preflight'
+          $version, $build = python -c "import plistlib; p=plistlib.load(open('Info.plist','rb')); print(p['CFBundleShortVersionString']); print(p['CFBundleVersion'])"
+          ./Windows/build.ps1 -Version $version -Build $build -OutputDir $output -TestBuild
+          node Tests/windows-smoke.mjs (Join-Path $output 'InkLeaf.exe') --export-only
+      - name: Exercise the GTK save window and WebKitGTK PDF printer
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb xauth dbus-x11 poppler-utils
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-export-options.py --gtk
+        env:
+          GDK_BACKEND: x11
+          GTK_USE_PORTAL: 0
+          GSETTINGS_BACKEND: memory
+          WEBKIT_DISABLE_COMPOSITING_MODE: 1
+          LIBGL_ALWAYS_SOFTWARE: 1
+
   version:
+    if: inputs.validation != 'export-preflight'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.info.outputs.version }}
@@ -133,6 +179,7 @@ jobs:
             if ($result.ExitCode -ne 0) { throw "WebView2 Runtime installation failed ($($result.ExitCode))" }
           }
       - name: Verify the portable in-place update and restart
+        if: inputs.validation != 'export'
         shell: pwsh
         run: ./Tests/windows-update.ps1 -ZipPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip"
       - name: Extract the Windows desktop app for UI tests
@@ -143,13 +190,20 @@ jobs:
           $exeDir = Join-Path $env:RUNNER_TEMP '轻页 round trip'
           Expand-Archive -LiteralPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip" -DestinationPath $exeDir
       - name: Drag native tabs between windows and check document lifetime
-        if: always() && !cancelled() && steps.windows_extract.outcome == 'success'
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export'
         shell: pwsh
         run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe') --workspace-only
       - name: Open, edit, save and reopen Markdown using the packaged EXE
-        if: always() && !cancelled() && steps.windows_extract.outcome == 'success'
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export'
         shell: pwsh
         run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe')
+      - name: Verify native saving and PDF printing in the packaged Windows app
+        if: inputs.validation == 'export'
+        shell: pwsh
+        run: |
+          python -m pip install pypdf==5.9.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe') --export-only
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ needs.version.outputs.tag }}
@@ -173,11 +227,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y "./dist/InkLeaf-$ASSET_VERSION-linux-amd64.deb" xvfb xauth xdotool dbus-x11 openbox
       - name: Verify Ubuntu update download, package identity and in-place installation
+        if: inputs.validation != 'export'
         run: |
           /usr/bin/python3 -B Tests/linux-update.py dist/*-linux-amd64.deb
           dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-ui.py
       - name: Open, edit, save and reopen a document in the installed GTK app
+        if: inputs.validation != 'export'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
+      - name: Verify native saving and PDF printing in the installed GTK app
+        if: inputs.validation == 'export'
+        run: |
+          sudo apt-get install -y poppler-utils
+          env GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-export-options.py --gtk --installed
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ needs.version.outputs.tag }}
@@ -200,7 +261,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./dist/*-linux-amd64.deb xvfb xauth xdotool dbus-x11 openbox
       - name: Verify the installed editor on Ubuntu 22.04
+        if: inputs.validation != 'export'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
+      - name: Verify native saving and PDF printing in the installed GTK app
+        if: inputs.validation == 'export'
+        run: |
+          sudo apt-get install -y poppler-utils
+          env GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-export-options.py --gtk --installed
 
   linux-focal:
     needs: [version, linux]
@@ -218,6 +285,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage acl
           if test -c /dev/kvm; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
       - name: Install the packaged editor in Ubuntu 20.04 and exercise it on its 5.4 kernel
+        env:
+          INKLEAF_TEST_SCOPE: ${{ inputs.validation }}
         run: bash Tests/ubuntu-focal-vm.sh dist/*-linux-amd64.deb
 
   publish:

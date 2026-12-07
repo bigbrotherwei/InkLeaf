@@ -16,7 +16,7 @@ const documentPath = path.join(work, '工作记录.md');
 const marker = ' 已在 Windows 验证保存';
 const body = ['# 中文工作记录', '', '| 阶段 | 说明 |', '| --- | --- |', '| 记录 | 已打开 |',
   '', '~~~mermaid', 'flowchart LR', 'A --> B', '~~~', '', '![相对图片](sample.png)', '', '测试目标段落', '',
-  ...Array.from({length:36}, (_, i) => '阅读段落 ' + i + '\r\n'), ''].join('\r\n');
+  ...Array.from({length:36}, (_, i) => '阅读段落 ' + i + '\r\n'), 'ExportEndMarker', ''].join('\r\n');
 const source = Buffer.from('\uFEFF' + body);
 const notes = [];
 
@@ -161,47 +161,16 @@ async function widenTableAtEdge(send, evaluate) {
   assert.deepEqual(await evaluate(metrics), stopped, 'Table continued resizing after releasing the mouse');
 }
 
-function acceptSaveDialog(pid) {
-  // Accept only the native Save dialog owned by the test process, even on a runner without foreground focus.
-  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
-    Add-Type @'
-using System;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
-public class SaveDialog {
-delegate bool WindowVisitor(IntPtr w, IntPtr data);
-[DllImport("user32")] static extern bool EnumThreadWindows(int thread, WindowVisitor callback, IntPtr data);
-[DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder name, int size);
-[DllImport("user32")] static extern bool IsWindowVisible(IntPtr w);
-[DllImport("user32")] static extern IntPtr GetDlgItem(IntPtr w, int id);
-[DllImport("user32")] static extern bool PostMessage(IntPtr w, int msg, IntPtr wp, IntPtr lp);
-public static bool Accept(int pid) {
-  bool found = false;
-  foreach (ProcessThread t in Process.GetProcessById(pid).Threads) {
-    EnumThreadWindows(t.Id, delegate(IntPtr w, IntPtr data) {
-      var cls = new StringBuilder(128); GetClassName(w, cls, cls.Capacity);
-      if (!IsWindowVisible(w) || cls.ToString() != "#32770") return true;
-      IntPtr button = GetDlgItem(w, 1);
-      if (button == IntPtr.Zero) return true;
-      found = PostMessage(w, 0x111, (IntPtr)1, button);
-      return !found;
-    }, IntPtr.Zero);
-    if (found) break;
-  }
-  return found;
-}
-}
-'@
-    for ($i=0; $i -lt 80; $i++) {
-      if ([SaveDialog]::Accept(${pid})) { exit 0 }
-      Start-Sleep -Milliseconds 125
-    }
-    throw 'The native export Save dialog did not open.'
-  `], {timeout:20000});
+function respondToSaveDialog(pid, name, {cancel = false, chosenName = ''} = {}) {
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'windows-save-dialog.ps1');
+  const args = ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,
+    '-ProcessId',String(pid),'-InitialName',name];
+  if (cancel) args.push('-Cancel');
+  if (chosenName) args.push('-ChosenName', chosenName);
+  execFileSync('powershell.exe', args, {timeout:30000, stdio:'inherit'});
 }
 
-async function exportFromPanel(send, evaluate, pid, format, name, images) {
+async function exportFromPanel(send, evaluate, pid, format, name, images, dialog = {}) {
   if (format === 'markdown') {
     const point = await evaluate("(() => { const button = document.querySelector('button[data-type=ink-export]'); button.scrollIntoView({block:'nearest',inline:'nearest'}); const r = button.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()");
     await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...point});
@@ -218,8 +187,13 @@ async function exportFromPanel(send, evaluate, pid, format, name, images) {
     if (images.checked !== ${images}) images.click();
     document.querySelector('#export-panel button[type=submit]').click();
   })()`);
-  acceptSaveDialog(pid);
-  return await until('File was not exported as ' + name, () => readFile(path.join(work, name)), 50000);
+  respondToSaveDialog(pid, name, dialog);
+  const target = path.join(work, dialog.chosenName || name);
+  if (dialog.cancel) {
+    await assert.rejects(readFile(target), {code:'ENOENT'}, 'Canceling the native dialog wrote a file');
+    return;
+  }
+  return await until('File was not exported as ' + target, () => readFile(target), 50000);
 }
 
 async function checkExports(send, evaluate, pid, expectedText) {
@@ -238,9 +212,12 @@ async function checkExports(send, evaluate, pid, expectedText) {
 
 async function checkExportOptions(send, evaluate, pid) {
   await until('Diagram illustration did not render', () => evaluate("!!document.querySelector('.vditor-wysiwyg__preview svg')"));
+  const canceled = '取消保存.md';
+  await exportFromPanel(send, evaluate, pid, 'markdown', canceled, true, {cancel:true});
   await checkExports(send, evaluate, pid, '相对图片');
   const expected = await readFile(path.join(work, 'sample.png'));
-  const copy = await exportFromPanel(send, evaluate, pid, 'markdown', '带图副本.md', true);
+  const copy = await exportFromPanel(send, evaluate, pid, 'markdown', canceled, true, {chosenName:'带图副本.md'});
+  await assert.rejects(readFile(path.join(work, canceled)), {code:'ENOENT'});
   assert(copy.toString().includes('data:image/png;base64,' + expected.toString('base64')), 'Standalone Markdown lost the original picture');
   const linked = await exportFromPanel(send, evaluate, pid, 'markdown', '保留路径.md', false);
   assert.deepEqual(linked, source, 'Linked Markdown changed source text, BOM or newlines');
@@ -248,6 +225,8 @@ async function checkExportOptions(send, evaluate, pid) {
   assert.match(html.toString(), /src="(?:\.\/)?sample\.png"/);
   const noPictures = await exportFromPanel(send, evaluate, pid, 'pdf', '无插图.pdf', false);
   assert.equal(noPictures.subarray(0, 5).toString(), '%PDF-');
+  execFileSync('python', [fileURLToPath(new URL('./windows-export-pdf.py', import.meta.url)),
+    path.join(work, '工作记录.pdf'), path.join(work, '无插图.pdf')], {stdio:'inherit'});
   assert.deepEqual(await readFile(documentPath), source, 'An export edited the source file');
 
   // A trusted document can send a paste event with a File but no native path.
@@ -500,7 +479,7 @@ async function checkDocumentEditing() {
 try {
   await writeFile(documentPath, source);
   await writeFile(path.join(work, 'sample.png'), Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGPccuIOAwMDEwMYAAAcIgJc9antpQAAAABJRU5ErkJggg==', 'base64'));
+    'iVBORw0KGgoAAAANSUhEUgAAAFMAAAApCAIAAADGaYLwAAAAdUlEQVR4nO3PwQnAMAwEQRfid7pLSW4n/aQDNyD8iogEA/c92Bnvug6b93NY6+/4vYCcnJycnPwzefG+vC95z3pycnJy8lBevC/vS96znpycnJw8lBfvy/uS96wnJycnJw/lxfvyvuQ968nJycnJQ3nxvrzvBsqvCcIlY3rZAAAAAElFTkSuQmCC', 'base64'));
   if (process.argv.includes('--export-only')) {
     await launchAndCheck('export', checkExportOptions);
   } else if (process.argv.includes('--workspace-only')) {

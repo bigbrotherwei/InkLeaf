@@ -14,7 +14,8 @@ echo '18f2977d77dfea1b74aee14533bd21c34f789139e949c57023b7364894b7e5e9  focal.im
 qemu-img resize -f qcow2 focal.img +8G
 printf 'instance-id: inkleaf-focal\nlocal-hostname: inkleaf-focal\n' > meta-data
 cloud-localds seed.iso "$tests/ubuntu-focal-guest.sh" meta-data
-genisoimage -quiet -R -V INKLEAF_TEST -o payload.iso -graft-points "package.deb=$package" "Tests=$tests"
+printf '%s\n' "${INKLEAF_TEST_SCOPE:-desktop}" > scope
+genisoimage -quiet -R -V INKLEAF_TEST -o payload.iso -graft-points "package.deb=$package" "Tests=$tests" scope
 sha256sum "$package"
 
 accel=tcg
