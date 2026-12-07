@@ -80,6 +80,39 @@ def read_preferences():
         return {}
 
 
+def scale_document_wheel(event):
+    if event.state & Gtk.accelerator_get_default_mod_mask():
+        return
+    device = event.get_source_device()
+    if not device or device.get_source() != Gdk.InputSource.MOUSE:
+        return
+    direction = event.direction
+    if direction in (Gdk.ScrollDirection.UP, Gdk.ScrollDirection.DOWN):
+        event.direction = Gdk.ScrollDirection.SMOOTH
+        event.delta_x = 0
+        event.delta_y = -2 if direction == Gdk.ScrollDirection.UP else 2
+    elif direction == Gdk.ScrollDirection.SMOOTH and not event.delta_x:
+        event.delta_y *= 2
+
+
+class FocalEditorWebView(WebKit2.WebView):
+    """Match the document wheel step on Ubuntu 20.04 to newer desktops."""
+
+    def __init__(self, **properties):
+        super().__init__(**properties)
+        self.over_editable = False
+        self.connect("mouse-target-changed", self.mouse_target_changed)
+
+    def mouse_target_changed(self, _view, target, _modifiers):
+        self.over_editable = target.context_is_editable()
+
+    def do_scroll_event(self, event):
+        if self.over_editable:
+            scale_document_wheel(event)
+        # One native event retains its destination, modifiers and scroll phase.
+        return WebKit2.WebView.do_scroll_event(self, event)
+
+
 class EditorPage(Gtk.Box):
     def __init__(self, app, document, draft_name):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
@@ -102,7 +135,9 @@ class EditorPage(Gtk.Box):
         bridge = (Path(__file__).with_name("clipboard.js")).read_text(encoding="utf-8")
         manager.add_script(WebKit2.UserScript.new(bridge, WebKit2.UserContentInjectedFrames.TOP_FRAME,
                            WebKit2.UserScriptInjectionTime.START, [PAGE], None))
-        self.web = WebKit2.WebView(web_context=app.context, user_content_manager=manager)
+        focal = GLib.get_os_info("ID") == "ubuntu" and GLib.get_os_info("VERSION_ID") == "20.04"
+        view_type = FocalEditorWebView if focal else WebKit2.WebView
+        self.web = view_type(web_context=app.context, user_content_manager=manager)
         self.web.connect("decide-policy", self.policy)
         self.web.connect("web-process-terminated", self.web_terminated)
         self.web.connect("drag-data-received", self.read_drag_files)

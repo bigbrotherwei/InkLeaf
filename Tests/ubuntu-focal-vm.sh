@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 1 && -f $1 ]]
-package=$(realpath "$1")
+[[ $# == 1 ]]
 tests=$(cd "$(dirname "$0")" && pwd)
+project=$(dirname "$tests")
+scope=${INKLEAF_TEST_SCOPE:-desktop}
+if [[ $1 == --wheel-source ]]; then
+    scope=wheel-source
+else
+    package=$(realpath "$1")
+    [[ -f "$package" ]]
+fi
 work=$(mktemp -d)
 trap 'if [[ -f "$work/guest.log" ]]; then cat "$work/guest.log"; fi; rm -rf "$work"' EXIT
 cd "$work"
@@ -14,9 +21,18 @@ echo '18f2977d77dfea1b74aee14533bd21c34f789139e949c57023b7364894b7e5e9  focal.im
 qemu-img resize -f qcow2 focal.img +8G
 printf 'instance-id: inkleaf-focal\nlocal-hostname: inkleaf-focal\n' > meta-data
 cloud-localds seed.iso "$tests/ubuntu-focal-guest.sh" meta-data
-printf '%s\n' "${INKLEAF_TEST_SCOPE:-desktop}" > scope
-genisoimage -quiet -R -V INKLEAF_TEST -o payload.iso -graft-points "package.deb=$package" "Tests=$tests" scope
-sha256sum "$package"
+printf '%s\n' "$scope" > scope
+payload=("Tests=$tests" scope)
+if [[ $scope == wheel-source ]]; then
+    # Both measurements run on the same guest, viewport and virtual input device.
+    mkdir baseline
+    git -C "$project" archive v1.1.6 Linux Web Vendor | tar -xf - -C baseline
+    payload+=("Linux=$project/Linux" "Web=$project/Web" "Vendor=$project/Vendor" "baseline=baseline")
+else
+    sha256sum "$package"
+    payload+=("package.deb=$package")
+fi
+genisoimage -quiet -R -V INKLEAF_TEST -o payload.iso -graft-points "${payload[@]}"
 
 accel=tcg
 cpu=max
