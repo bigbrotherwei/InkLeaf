@@ -162,6 +162,7 @@ if ($Action -in @('arrange','tear','dropBody','dropForeign','dropOwnBody','merge
     } elseif ($Action -eq 'dropForeign') {
         $cover=New-Object Windows.Forms.Form
         $cover.StartPosition='Manual'
+        $cover.TopMost=$true
         $cover.SetBounds($area.Left+370,$area.Top+18,220,100)
         $cover.Show()
         try {
