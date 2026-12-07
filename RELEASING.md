@@ -23,6 +23,8 @@ gh run list --workflow desktop-release.yml --branch main --limit 3
 | `export` | 发布导出功能变更时，重点验证打包后的 Windows、Ubuntu 保存与打印操作，以及 macOS 安装包。 |
 | `desktop` | 完整桌面冒烟测试。手动运行时可选，直接推送匹配 `Info.plist` 的版本标签时也走此范围。 |
 
+如果 GitHub 的 Apple 芯片构建机长时间排队或未能接单，手动运行时可加 `-f mac_runner=macos-15-intel`。两种主机都会构建并核验同时支持 Intel 和 Apple 芯片的通用安装包。
+
 日常修改滚轮相关代码时，**Ubuntu 20.04 wheel distance** 会对相关的 PR 和合入 `main` 的改动执行源代码对照。也可以单独运行 `gh workflow run ubuntu-wheel.yml --ref main`。只想演练打包时，在桌面工作流里保留 `publish=false`。
 
 ### 下载、官网与应用内更新

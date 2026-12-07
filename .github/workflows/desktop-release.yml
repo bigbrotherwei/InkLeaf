@@ -20,6 +20,11 @@ on:
         type: choice
         default: all
         options: [all, windows, ubuntu]
+      mac_runner:
+        description: '构建通用 Mac 安装包的主机'
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel]
       publish:
         description: '将三个验证通过的下载包发布到同一个测试版 Release'
         type: boolean
@@ -110,7 +115,7 @@ jobs:
 
   mac:
     needs: version
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 25
     outputs:
       signed_update: ${{ steps.sign.outputs.signed }}
