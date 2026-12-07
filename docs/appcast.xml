@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.1.7</title>
+      <sparkle:version>41</sparkle:version>
+      <sparkle:shortVersionString>1.1.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Mon, 07 Dec 2026 06:48:04 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.7/InkLeaf-1.1.7.dmg</link>
+      <description><![CDATA[<h3>问题修复</h3><ul><li>调整 Ubuntu 20.04 的鼠标滚轮步长。阅读正文或表格时，每格滚轮上下移动的距离增至原来的两倍，浏览长文更轻松。触控板和表格横向滚动沿用原来的速度。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.1.7/InkLeaf-1.1.7.dmg" length="5222563" type="application/octet-stream" sparkle:edSignature="rUVlZDatKS2lPzbefxi92XJ6GjJO96ohH/nJrsHg8M3Pohb8874uG0hVgAGMUZ9kNjxMWA5DS5ZOgf05S7QUAQ=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.1.6</title>
       <sparkle:version>40</sparkle:version>
       <sparkle:shortVersionString>1.1.6</sparkle:shortVersionString>
