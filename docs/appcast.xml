@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.2.0</title>
+      <sparkle:version>44</sparkle:version>
+      <sparkle:shortVersionString>1.2.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 15 Dec 2026 11:34:13 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.0/InkLeaf-1.2.0.dmg</link>
+      <description><![CDATA[<h3>功能更新</h3><ul><li>把相关文档拖到同一组，或右键标签批量分组。可以给分组命名、换色，单击组名收起或展开。彩色线条从当前文档上方绕过，沿其他标签底部延伸。</li><li>点击右上角「打开」选择文档。原文件被其他程序修改后，可在当前标签重新加载，也可以按 ⌘R（Mac）或 Ctrl+R（Windows、Linux）主动刷新。若有未保存的修改，轻页会先询问。</li><li>点击左下角「本地历史」可预览、另存或恢复旧版正文。每份文件在本机最多保留 30 条记录，恢复后手动保存才会写入原文件。</li></ul><h3>问题修复</h3><ul><li>修复连续撤销时阅读位置逐次上移的问题。重新加载提示出现时，左侧大纲也会保持原位。</li><li>设置窗口切换页面时保持相同大小，修复修改大纲快捷键后不生效的问题。</li><li>改善 Mac 多显示器下从 Finder 打开文档时的窗口选择，减少另一块屏幕意外切换桌面的情况。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.0/InkLeaf-1.2.0.dmg" length="5339867" type="application/octet-stream" sparkle:edSignature="aUkij3K1t2jK2Ysg6TfWz8vIxRM/2e0MllG1g3+mnGNDPXavkKlS8rZf0ae53WagvGDYooTeehh+IwhbFbDkDw=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.1.9</title>
       <sparkle:version>43</sparkle:version>
       <sparkle:shortVersionString>1.1.9</sparkle:shortVersionString>
