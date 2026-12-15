@@ -56,6 +56,47 @@ private final class EditorWebView: WKWebView {
 
 final class EditorWindow: NSWindowController, WKNavigationDelegate {
     let web: WKWebView
+    let tabID = UUID().uuidString
+    var workspaceGroup: WorkspaceGroup?
+    private var checkedStamp: String?
+    private var checkingFile = false
+
+    private func checkFile() {
+        guard let model, let url = model.fileURL, !checkingFile, !reloading, hydrated,
+              tabGroup.selected === self, model.savesInProgress == 0 else { return }
+        checkingFile = true
+        let previous = checkedStamp, baseline = model.savedText
+        Task { @MainActor in
+            defer { checkingFile = false }
+            let result = await Task.detached { () -> (String, Bool)? in
+                guard let info = try? FileManager.default.attributesOfItem(atPath:url.path),
+                      let date = info[.modificationDate] as? Date else { return nil }
+                let stamp = "\(date.timeIntervalSince1970)-\(info[.size] ?? 0)-\(info[.systemFileNumber] ?? 0)"
+                guard stamp != previous else { return nil }
+                let latest = try? MarkdownDocument.FileContents(Data(contentsOf:url))
+                return (stamp, latest?.text != baseline)
+            }.value
+            guard let (stamp, changed) = result, model.fileURL == url, model.savedText == baseline,
+                  !closing, !reloading else { return }
+            checkedStamp = stamp
+            web.callAsyncJavaScript("ink.workspace.changed(changed ? stamp : null)", arguments:
+                ["stamp":stamp,"changed":changed], in:nil, in:.page, completionHandler:nil)
+        }
+    }
+
+    @objc func editGroup(_ sender: Any?) {
+        guard let active = tabGroup.selected else { return }
+        let tabs = tabGroup.members.map { tab -> [String:Any] in
+            var entry: [String:Any] = ["key":tab.tabID, "title":tab.documentName]
+            if let group = tab.workspaceGroup {
+                entry["group"] = ["id":group.id, "name":group.name, "color":group.color] as [String:Any]
+            }
+            return entry
+        }
+        let x = (active.window?.mouseLocationOutsideOfEventStream.x ?? 0) / active.web.pageZoom - 32
+        active.web.callAsyncJavaScript("ink.workspace.showGroups({tabs,key,x})",
+            arguments:["tabs":tabs,"key":tabID,"x":x], in:nil, in:.page, completionHandler:nil)
+    }
     private var hostWindow: DocumentHostWindow? { window as? DocumentHostWindow }
     private let joinOpenDocuments: Bool?
     private static weak var recentGroup: DocumentTabs?
@@ -79,6 +120,7 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
     private static let settingsChanged = Notification.Name("InkLeafEditorPreferencesChanged")
     private var booted = false
     private var hydrated = false
+    private(set) var reloading = false
     private var documentSelectionActive = false
     private var resetOnNextDocumentPress = false
     private var page: URL
@@ -105,7 +147,8 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
     }
 
     init(document: MarkdownDocument, resources: URL, codePasteboard: NSPasteboard = .general,
-         readingDefaults: UserDefaults = .standard, joinOpenDocuments: Bool? = nil) {
+         readingDefaults: UserDefaults = .standard, joinOpenDocuments: Bool? = nil,
+         initialScreen: NSScreen? = nil) {
         self.joinOpenDocuments = joinOpenDocuments
         model = document
         self.readingDefaults = readingDefaults
@@ -123,8 +166,12 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         config.userContentController.addScriptMessageHandler(CodeClipboard(codePasteboard), contentWorld: .page, name: "copyCode")
         web = EditorWebView(frame: .zero, configuration: config)
         web.registerForDraggedTypes(web.registeredDraggedTypes + [.fileURL])
+        // Give AppKit the intended display before the backing window exists.
+        // Moving an already-created window can briefly activate the old Space.
+        let screen = initialScreen.flatMap { NSScreen.screens.contains($0) ? $0 : nil }
         let window = DocumentHostWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 780),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false, screen: screen)
         super.init(window: window)
         relay.owner = self
         NotificationCenter.default.addObserver(self, selector: #selector(settingsDidChange),
@@ -141,7 +188,11 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         window.installEditorArea(resources: resources)
         window.presentPage(web)
         window.center()
-        _ = window.setFrameAutosaveName("InkLeaf.Document")
+        var frameName = "InkLeaf.Document"
+        if NSScreen.screens.count > 1, let id = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+            frameName += "." + id.stringValue
+        }
+        _ = window.setFrameAutosaveName(frameName)
         refreshTabs()
         refreshDocumentInfo()
         web.navigationDelegate = self
@@ -151,25 +202,42 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
     required init?(coder: NSCoder) { fatalError("Programmatic window") }
 
     override func showWindow(_ sender: Any?) {
+        showWindow(sender, on: nil)
+    }
+
+    func showWindow(_ sender: Any?, on requestedScreen: NSScreen?, joining group: DocumentTabs? = nil) {
+        let screen = requestedScreen.flatMap { NSScreen.screens.contains($0) ? $0 : nil }
+        func available(_ editor: EditorWindow) -> Bool {
+            guard editor !== self, editor.participatesInWorkspace, !editor.closing,
+                  let host = editor.window, host.isVisible, !host.isMiniaturized,
+                  host.attachedSheet == nil, host.isOnActiveSpace || editor.tabGroup === group else { return false }
+            return screen == nil || host.screen == screen
+        }
         if !presented {
             presented = true
             if participatesInWorkspace {
-                let visibleGroup = NSApp.orderedWindows.compactMap { $0.windowController as? EditorWindow }.first {
-                    $0 !== self && $0.participatesInWorkspace && $0.window?.isVisible == true &&
-                        $0.window?.isMiniaturized == false && $0.window?.attachedSheet == nil &&
-                        $0.window?.isOnActiveSpace == true
-                }?.tabGroup
+                let visible = NSApp.orderedWindows.compactMap { $0.windowController as? EditorWindow }.first(where: available)
                 // Finder can open files before Launch Services has activated
                 // the application. Its first window isn't always in orderedWindows yet.
-                let destination = visibleGroup ?? Self.recentGroup
-                if let destination, let host = destination.selected?.window,
-                   host.isMiniaturized == false, host.attachedSheet == nil {
+                if let target = [group?.selected, visible, Self.recentGroup?.selected].compactMap({ $0 }).first(where: available) {
+                    let destination = target.tabGroup
                     tabGroup = destination
                     destination.add(self)
                     Self.recentGroup = destination
                     return
                 }
                 Self.recentGroup = tabGroup
+            }
+            if let screen, let window {
+                shouldCascadeWindows = false
+                // A previously saved frame may be outside the current display
+                // after a monitor is rotated or reconnected.
+                if window.screen != screen {
+                    let area = screen.visibleFrame
+                    let width = min(area.width, window.frame.width), height = min(area.height, window.frame.height)
+                    window.setFrame(NSRect(x: area.midX - width / 2, y: area.midY - height / 2,
+                                           width: width, height: height).integral, display: false)
+                }
             }
         }
         if tabGroup.selected !== self {
@@ -399,6 +467,28 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
             }
         case "save":
             if hydrated { model?.save(nil) }
+        case "reload": reloadDocument(nil)
+        case "checkFile": checkFile()
+        case "tabGroups":
+            guard let id = message["id"] as? String, let name = message["name"] as? String,
+                  let color = message["color"] as? Int, let keys = message["keys"] as? [String],
+                  (0..<7).contains(color), (!name.isEmpty || keys.isEmpty) else { return }
+            tabGroup.assign(id:id, name:String(name.prefix(24)), color:color, keys:Set(keys))
+        case "historyList", "historyRead", "historyBackup":
+            guard let url = model?.fileURL, hydrated else { return }
+            let store = LocalVersions(url)
+            let id = message["id"] as? String ?? ""
+            if let current = message["value"] as? String, message["type"] as? String == "historyBackup" {
+                let ok = store.ids.contains(id) && (try? store.record(current, "restore")) != nil
+                web.callAsyncJavaScript("ink.workspace.backedUp(id, ok)", arguments:["id":id,"ok":ok],
+                    in:nil, in:.page, completionHandler:nil)
+            } else if !id.isEmpty {
+                web.callAsyncJavaScript("ink.workspace.showVersion(id, text)", arguments:["id":id,
+                    "text":(store.read(id) as Any?) ?? NSNull()], in:nil, in:.page, completionHandler:nil)
+            } else {
+                web.callAsyncJavaScript("ink.workspace.historyData(ids)", arguments:["ids":store.ids],
+                    in:nil, in:.page, completionHandler:nil)
+            }
         case "image": chooseImage()
         case "prepareImageDocument":
             guard let id = message["id"] as? String else { return }
@@ -466,6 +556,59 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         guard let state = value as? [String: Any], let text = state["text"] as? String else { throw LeafError.editorUnavailable }
         remember(state["view"] as? [String: Any], for: key)
         model?.accept(text)
+    }
+
+    @objc func reloadDocument(_ sender: Any?) {
+        guard !reloading, !closing, hydrated, let model, model.savesInProgress == 0,
+              tabGroup.selected === self, let window, window.attachedSheet == nil else { return }
+        guard let url = model.fileURL else {
+            let alert = NSAlert()
+            alert.messageText = "请先保存当前文档"
+            alert.informativeText = "保存后就可以从磁盘重新加载。"
+            alert.beginSheetModal(for: window)
+            return
+        }
+        reloading = true
+        Task { @MainActor in
+            defer { reloading = false }
+            do {
+                try await flush()
+                let expected = model.text
+                if model.isDocumentEdited {
+                    let alert = NSAlert()
+                    alert.messageText = "重新加载「\(url.lastPathComponent)」？"
+                    alert.informativeText = "未保存的修改将丢失，此操作无法撤销。"
+                    alert.addButton(withTitle: "取消")
+                    alert.addButton(withTitle: "放弃修改并重新加载").hasDestructiveAction = true
+                    guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn else { return }
+                }
+                let token = pendingLoad
+                let (contents, date) = try await Task.detached {
+                    let date = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
+                    let contents = try MarkdownDocument.FileContents(Data(contentsOf: url))
+                    if contents.text != expected { try LocalVersions(url).record(expected, "reload") }
+                    return (contents, date)
+                }.value
+                guard !closing, hydrated, token == pendingLoad, model.fileURL == url else { return }
+                let result = try await web.callAsyncJavaScript(
+                    "return window.ink.reloadFromDisk(value, expected, session)",
+                    arguments: ["value":contents.text, "expected":expected, "session":token],
+                    in: nil, contentWorld: .page)
+                guard result as? Bool == true else {
+                    let alert = NSAlert()
+                    alert.messageText = "文档有新的编辑，已停止重新加载。"
+                    _ = await alert.beginSheetModal(for: window)
+                    return
+                }
+                checkedStamp = nil
+                model.adopt(contents)
+                model.fileModificationDate = date
+                model.updateChangeCount(.changeCleared)
+                refreshDocumentInfo()
+            } catch {
+                if !closing { _ = await NSAlert(error: error).beginSheetModal(for: window) }
+            }
+        }
     }
 
     func refreshLocation() {

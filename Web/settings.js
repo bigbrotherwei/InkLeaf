@@ -30,6 +30,18 @@ function installSettings(post, toggleOutline, showFind) {
   function displayKey(key) {
     return key.replace("Alt+Shift+", isMac ? "⌥ ⇧ " : "Alt + Shift + ");
   }
+  function shortcutFor(event) {
+    if (event.metaKey || event.ctrlKey) return "";
+    if (event.altKey && event.shiftKey) {
+      // Option can produce a symbol on macOS. Prefer the physical key and
+      // accept its letter on hosts that omit KeyboardEvent.code.
+      const letter = /^Key[A-Z]$/.test(event.code) ? event.code.slice(3)
+        : /^[A-Za-z]$/.test(event.key) ? event.key.toUpperCase() : "";
+      return letter ? "Alt+Shift+" + letter : "";
+    }
+    if (event.altKey || event.shiftKey) return "";
+    return validKey(event.code) ? event.code : validKey(event.key) ? event.key : "";
+  }
   function setRecording(button = null) {
     recording = button;
     for (const control of shortcuts) {
@@ -37,7 +49,8 @@ function installSettings(post, toggleOutline, showFind) {
       control.textContent = waiting ? "请按快捷键…" : displayKey(prefs[control.dataset.shortcut]);
       control.setAttribute("aria-pressed", String(waiting));
     }
-    info.textContent = recording ? "按 F2–F10 或 Alt（⌥）+ Shift + 字母。Esc 取消。" : "点击要更改的按键，按下新的快捷键。";
+    info.textContent = recording ? "按 F2–F10 或 Alt（⌥）+ Shift + 字母。Esc 取消。"
+      : "点击按键录入快捷键，修改立即生效。" + (isMac ? "功能键可能需要同时按住 fn。" : "");
   }
   function render() {
     for (const [name, field] of Object.entries(fields)) field.value = String(prefs[name]);
@@ -131,19 +144,19 @@ function installSettings(post, toggleOutline, showFind) {
     post("settingsAutoUpdates", {enabled:event.target.checked});
   });
   document.getElementById("settings-check").addEventListener("click", () => { post("settingsCheckUpdates"); });
-  document.addEventListener("keydown", event => {
-    if (event.isComposing || event.repeat) return;
+  // Resolve shortcuts before editor, table and code-block key handlers.
+  window.addEventListener("keydown", event => {
+    if (event.isComposing) return;
     const cancel = () => { event.preventDefault(); event.stopImmediatePropagation(); };
     if (event.key === "," && (isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey) {
       cancel(); open(); return;
     }
     if (!recording && document.querySelector("dialog[open]")) return;
-    const key = event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey && /^Key[A-Z]$/.test(event.code)
-      ? "Alt+Shift+" + event.code.slice(3)
-      : !event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey ? event.key : "";
+    const key = shortcutFor(event);
     if (recording) {
       if (event.key === "Tab") { setRecording(); return; }
       cancel();
+      if (event.repeat) return;
       if (event.key === "Escape") { setRecording(); return; }
       if (["Alt", "Shift", "Control", "Meta"].includes(event.key)) return;
       if (!validKey(key)) { info.textContent = "请选择 F2–F10，或 Alt（⌥）+ Shift + 字母。"; return; }
@@ -155,6 +168,7 @@ function installSettings(post, toggleOutline, showFind) {
       save({...prefs, [name]: key});
     } else if (key && (key === prefs.outlineKey || key === prefs.findKey)) {
       cancel();
+      if (event.repeat) return;
       if (key === prefs.outlineKey) toggleOutline(); else showFind();
     }
   }, true);

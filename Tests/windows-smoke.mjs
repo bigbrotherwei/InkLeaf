@@ -463,6 +463,23 @@ async function checkDocumentEditing() {
     const saved = await readFile(documentPath, 'utf8');
     assert(saved.startsWith('\uFEFF') && saved.includes('\r\n') && !/(?<!\r)\n/.test(saved), 'Encoding/newlines changed');
     for (const part of ['中文工作记录', '已打开', 'sample.png', '测试目标段落' + marker]) assert(saved.includes(part), part);
+    const external = saved + '\r\n\r\n潮汐记录已更新\r\n';
+    await writeFile(documentPath, external);
+    await until('External modification not detected', () => evaluate(
+      "!document.getElementById('external-file').hidden && !ink.snapshot().includes('潮汐记录已更新')"));
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      await send('Input.dispatchKeyEvent', {type, key:'r', code:'KeyR', modifiers:2, windowsVirtualKeyCode:82});
+    }
+    await until('Ctrl+R did not reload the original file', () =>
+      evaluate("window.ink.snapshot().includes('潮汐记录已更新') && document.querySelector('#status').textContent === '已保存'"));
+    assert.equal(await readFile(documentPath,'utf8'), external);
+    await evaluate("document.getElementById('open-history').click()");
+    await until('No versions after saving and refreshing', () =>
+      evaluate("document.querySelectorAll('#local-history nav button').length >= 3"));
+    await evaluate("document.querySelectorAll('#local-history nav button')[1].click()");
+    await until('Missing preview of the previous version', () =>
+      evaluate("!document.querySelector('#local-history .ws-confirm').disabled"));
+    await evaluate("document.getElementById('local-history').close()");
   });
   await launchAndCheck(2, async (send, evaluate) => {
     await evaluate("document.querySelector('#open-settings').click()");

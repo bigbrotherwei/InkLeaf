@@ -115,7 +115,7 @@ async function readLocalExportImage(src) {
 }
 
 async function createDocumentExport(format, title, images = true, relativeBase = "") {
-  const markdown = await window.ink.flush();
+  const markdown = (format === "markdown" ? window.ink.workspace?.exportVersion() : null) ?? await window.ink.flush();
   if (format === "markdown") {
     if (!images && !relativeBase) return markdown;
     return exportMarkdownImages(markdown, exportImageMapper(images, relativeBase));

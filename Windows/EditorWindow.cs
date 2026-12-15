@@ -27,7 +27,71 @@ namespace InkLeaf.Windows {
         private Point pressPoint;
         private bool draggingTab;
         internal EditorPage ActiveDocument => tabs.SelectedTab?.Tag as EditorPage;
-        private IEnumerable<EditorPage> Members => tabs.TabPages.Cast<TabPage>().Select(tab => (EditorPage)tab.Tag);
+        internal sealed class TabGroup {
+            public string id { get; set; } = Guid.NewGuid().ToString("N");
+            public string name { get; set; } = "新分组";
+            public int color { get; set; }
+            internal bool Folded;
+        }
+
+        // Keep collapsed pages in the document lifecycle even when absent from the native strip.
+        private readonly List<TabPage> allTabs = new List<TabPage>();
+        private readonly Button openFile = new Button { Text="打开", Dock=DockStyle.Right, Width=62, FlatStyle=FlatStyle.Flat };
+        private IEnumerable<EditorPage> Members => allTabs.Select(tab => (EditorPage)tab.Tag);
+        private bool rebuilding;
+        private static readonly int[] accents = {0xff9946,0x679bf1,0x5ab884,0x9975e6,0xe978a2,0xe5b839,0x3eb5c0};
+
+        private void EditGroup(EditorPage page, int x) {
+            var data = new { key=page.TabKey, x=x*96/DeviceDpi, tabs=Members.Select(
+                p => new {key=p.TabKey, title=p.NameInTabs, group=p.Group}).ToArray() };
+            OnPage(p => p.ShowGroups(data));
+        }
+
+        internal void AssignGroup(string id, string name, int color, string[] keys) {
+            if (id == null || name == null || color < 0 || color >= accents.Length ||
+                (id.Length > 0 && !Members.Any(p => p.Group?.id == id))) return;
+            var group = new TabGroup {name=name.Substring(0,Math.Min(24,name.Length)),color=color};
+            if (id.Length > 0) group.id=id;
+            foreach (var page in Members) {
+                if (keys.Contains(page.TabKey)) page.Group=group;
+                else if (page.Group?.id == id) page.Group=null;
+            }
+            DrawGroups(ActiveDocument);
+        }
+
+        private void DrawGroups(EditorPage active) {
+            var order = allTabs.GroupBy(tab => (object)((EditorPage)tab.Tag).Group ?? tab)
+                               .SelectMany(block => block).ToList();
+            allTabs.Clear();
+            allTabs.AddRange(order);
+            rebuilding=true;
+            tabs.SuspendLayout();
+            try {
+                tabs.TabPages.Clear();
+                foreach (var tab in order) {
+                    var page=(EditorPage)tab.Tag;
+                    var group=page.Group;
+                    if (group != null && group.Folded) {
+                        var leader = active?.Group == group ? active : Members.First(p => p.Group == group);
+                        if (page != leader) continue;
+                    }
+                    tabs.TabPages.Add(tab);
+                }
+                if (active != null) tabs.SelectedTab=TabOf(active);
+            } finally {
+                tabs.ResumeLayout();
+                rebuilding=false;
+            }
+            PresentActive();
+            tabs.Invalidate();
+        }
+        private Rectangle Chip(EditorPage page, Rectangle bounds) {
+            var group = page.Group;
+            if (group == null || (!group.Folded && Members.First(p => p.Group == group) != page)) return Rectangle.Empty;
+            var area=Rectangle.Inflate(bounds,-5,-4);
+            area.Width=group.Folded ? area.Width-24 : Math.Min(area.Width/2,TextRenderer.MeasureText(group.name,tabs.Font).Width+8);
+            return area;
+        }
         private static EditorWindow[] Windows => Application.OpenForms.OfType<EditorWindow>().Where(w => !w.IsDisposed).ToArray();
         internal static IEnumerable<EditorPage> Documents => Windows.SelectMany(window => window.Members);
 
@@ -40,7 +104,9 @@ namespace InkLeaf.Windows {
             addTab.FlatAppearance.BorderSize = 0;
             addTab.Click += (_, __) => Open(null);
             var header = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = SystemColors.Window };
-            header.Controls.Add(tabs); header.Controls.Add(addTab);
+            openFile.FlatAppearance.BorderSize=0;
+            openFile.Click += (_, __) => ActiveDocument?.OpenDialog();
+            header.Controls.Add(tabs); header.Controls.Add(addTab); header.Controls.Add(openFile);
             Controls.Add(pages); Controls.Add(header); Controls.Add(menu);
             MainMenuStrip = menu;
             BuildMenu();
@@ -84,6 +150,7 @@ namespace InkLeaf.Windows {
             var help = new ToolStripMenuItem("帮助(&H)");
             Add(file,"新建","Ctrl+N",() => Open(null));
             Add(file,"打开…","Ctrl+O",() => ActiveDocument?.OpenDialog());
+            Add(file,"重新加载原文件","Ctrl+R",() => OnPage(p => p.ReloadDocumentAsync()));
             Add(file,"保存","Ctrl+S",() => OnPage(p => p.SaveDocumentAsync(false)));
             Add(file,"另存为…","Ctrl+Shift+S",() => OnPage(p => p.SaveDocumentAsync(true)));
             file.DropDownItems.Add(new ToolStripSeparator());
@@ -142,11 +209,13 @@ namespace InkLeaf.Windows {
                 return null;
             }
         }
-        private TabPage TabOf(EditorPage page) => tabs.TabPages.Cast<TabPage>().FirstOrDefault(tab => tab.Tag == page);
+        private TabPage TabOf(EditorPage page) => allTabs.FirstOrDefault(tab => tab.Tag == page);
         private void Attach(EditorPage page, int index=-1) {
             page.Host = this;
             pages.Controls.Add(page);
             var tab = new TabPage { Text = page.NameInTabs, Tag = page, ToolTipText = page.PathName ?? page.NameInTabs };
+            int before = index < 0 || index >= tabs.TabPages.Count ? allTabs.Count : allTabs.IndexOf(tabs.TabPages[index]);
+            allTabs.Insert(before,tab);
             if (index < 0 || index >= tabs.TabPages.Count) tabs.TabPages.Add(tab);
             else tabs.TabPages.Insert(index, tab);
             tabs.SelectedTab = tab;
@@ -157,6 +226,7 @@ namespace InkLeaf.Windows {
             if (tab == null) return;
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Activate();
+            if (page.Group?.Folded == true) { page.Group.Folded=false; DrawGroups(page); }
             tabs.SelectedTab = tab;
             PresentActive();
         }
@@ -165,6 +235,7 @@ namespace InkLeaf.Windows {
             if (!reviewing && count > 1) tabs.SelectedIndex = (tabs.SelectedIndex + count + by) % count;
         }
         private void PresentActive() {
+            if (rebuilding) return;
             var active = ActiveDocument;
             if (active == null) return;
             foreach (var member in Members) member.Visible = member == active;
@@ -185,16 +256,33 @@ namespace InkLeaf.Windows {
             return new Rectangle(tab.Right-size-3, tab.Top+(tab.Height-size)/2, size, size);
         }
         private void DrawTab(object sender, DrawItemEventArgs e) {
+            if (rebuilding || e.Index < 0 || e.Index >= tabs.TabCount) return;
             var tab = tabs.TabPages[e.Index];
             bool active = tabs.SelectedIndex == e.Index;
             e.Graphics.FillRectangle(active ? SystemBrushes.Window : SystemBrushes.Control, e.Bounds);
             var close = CloseRect(e.Bounds);
             var text = Rectangle.FromLTRB(e.Bounds.Left+8, e.Bounds.Top, close.Left, e.Bounds.Bottom);
-            TextRenderer.DrawText(e.Graphics,tab.Text,tabs.Font,text, SystemColors.ControlText,
+            var owner=(EditorPage)tab.Tag;
+            var group=owner.Group;
+            if (group != null) {
+                var tint=Color.FromArgb(accents[group.color] | unchecked((int)0xff000000));
+                using (var line=new SolidBrush(tint))
+                    e.Graphics.FillRectangle(line,e.Bounds.Left,e.Bounds.Bottom-2,e.Bounds.Width,2);
+                var chip=Chip(owner,e.Bounds);
+                if (!chip.IsEmpty) {
+                    using (var fill=new SolidBrush(Color.FromArgb(76,tint))) e.Graphics.FillRectangle(fill,chip);
+                    string label=group.name + (group.Folded ? "  "+Members.Count(p => p.Group == group) : "");
+                    using (var normal = new Font(tabs.Font,FontStyle.Regular))
+                        TextRenderer.DrawText(e.Graphics,label,normal,chip,Color.FromArgb(57,60,66),
+                            TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+                    text=Rectangle.FromLTRB(chip.Right+3,text.Top,text.Right,text.Bottom);
+                }
+            }
+            if (group?.Folded != true) TextRenderer.DrawText(e.Graphics,tab.Text,tabs.Font,text, SystemColors.ControlText,
                 TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(e.Graphics,"×",tabs.Font,close,SystemColors.GrayText,
                 TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
-            if (active) e.Graphics.FillRectangle(SystemBrushes.Highlight,e.Bounds.Left,e.Bounds.Bottom-2,e.Bounds.Width,2);
+            if (active && group == null) e.Graphics.FillRectangle(SystemBrushes.Highlight,e.Bounds.Left,e.Bounds.Bottom-2,e.Bounds.Width,2);
         }
         private void TabMouseDown(object sender, MouseEventArgs e) {
             if (reviewing) return;
@@ -202,6 +290,11 @@ namespace InkLeaf.Windows {
                 var bounds = tabs.GetTabRect(i);
                 if (!bounds.Contains(e.Location)) continue;
                 var page = (EditorPage)tabs.TabPages[i].Tag;
+                if (e.Button == MouseButtons.Left && Chip(page,bounds).Contains(e.Location)) {
+                    page.Group.Folded = !page.Group.Folded;
+                    DrawGroups(ActiveDocument);
+                    return;
+                }
                 if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && CloseRect(bounds).Contains(e.Location))) CloseDocument(page);
                 else if (e.Button == MouseButtons.Left) {
                     pressedTab = page;
@@ -210,6 +303,7 @@ namespace InkLeaf.Windows {
                 }
                 else if (e.Button == MouseButtons.Right) {
                     var actions = new ContextMenuStrip();
+                    actions.Items.Add("加入或编辑分组…", null, (_, __) => EditGroup(page,e.X));
                     actions.Items.Add("移到独立窗口",null,(_, __) => Detach(page)).Enabled = tabs.TabPages.Count > 1;
                     actions.Items.Add("关闭文档",null,(_, __) => CloseDocument(page));
                     actions.Closed += (_, __) => actions.Dispose();
@@ -263,6 +357,19 @@ namespace InkLeaf.Windows {
                 else ActiveDocument?.FocusEditor();
                 return;
             }
+            if (target == this) {
+                for (int i=0; i<tabs.TabCount; i++) {
+                    var area=tabs.GetTabRect(i);
+                    var peer=(EditorPage)tabs.TabPages[i].Tag;
+                    // Leave both edges available for ordinary tab reordering.
+                    if (peer == page || (!Rectangle.Inflate(area,-12,0).Contains(e.Location) &&
+                                         !Chip(peer,area).Contains(e.Location))) continue;
+                    page.Group = peer.Group ?? (peer.Group = new TabGroup());
+                    page.Group.Folded=false;
+                    DrawGroups(page);
+                    return;
+                }
+            }
             int x = target.tabs.PointToClient(point).X, index = 0;
             for (; index < target.tabs.TabCount; index++) {
                 var bounds = target.tabs.GetTabRect(index);
@@ -311,8 +418,15 @@ namespace InkLeaf.Windows {
             if (tab == null) return;
             var selected = tabs.SelectedTab;
             int index = tabs.TabPages.IndexOf(tab);
+            var wasGrouped = page.Group != null;
+            page.Group = null;
+            allTabs.Remove(tab);
             tabs.TabPages.Remove(tab);
             tab.Dispose();
+            if (wasGrouped) {
+                DrawGroups(ActiveDocument ?? Members.FirstOrDefault());
+                return;
+            }
             if (selected != tab && selected != null) tabs.SelectedTab = selected;
             else if (tabs.TabPages.Count > 0) tabs.SelectedIndex = Math.Min(index,tabs.TabPages.Count-1);
         }
@@ -341,7 +455,7 @@ namespace InkLeaf.Windows {
         private static void SetReviewing(bool value) {
             reviewing = value;
             foreach (var window in Windows) {
-                window.pages.Enabled = window.menu.Enabled = window.tabs.Enabled = window.addTab.Enabled = !value;
+                window.pages.Enabled = window.menu.Enabled = window.tabs.Enabled = window.addTab.Enabled = window.openFile.Enabled = !value;
             }
         }
         internal void CloseDocument(EditorPage page) {

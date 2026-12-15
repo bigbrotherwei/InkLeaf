@@ -33,6 +33,13 @@ namespace InkLeaf.Windows {
             if (index >= 0) newline = raw[index] == '\n' ? "\n" : (index+1 < raw.Length && raw[index+1] == '\n' ? "\r\n" : "\r");
             Saved = raw.Replace("\r\n","\n").Replace("\r","\n");
         }
+        // DocumentResources keeps a reference to this file for relative images.
+        internal void Adopt(MarkdownFile fresh) {
+            original = fresh.original;
+            encoding = fresh.encoding;
+            newline = fresh.newline;
+            Saved = fresh.Saved;
+        }
         internal bool HasExternalChanges(string destination) {
             return String.Equals(destination, PathName, StringComparison.OrdinalIgnoreCase)
                 && (!File.Exists(destination) || !original.SequenceEqual(File.ReadAllBytes(destination)));

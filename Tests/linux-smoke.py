@@ -208,6 +208,24 @@ def check_file_drop(window):
     press("key", "ctrl+Tab")
     wait_for(lambda: host.active_page is first, "Ctrl+Tab switches to next document")
     second = app.find_page(files[1])
+    host.edit_group(first, 200)
+    wait_for(lambda: evaluate(first, "document.getElementById('tab-groups').open"), "native group editor")
+    evaluate(first, """(() => {
+      const d=document.getElementById('tab-groups');
+      d.querySelector('input').value='沿海路线';
+      d.querySelectorAll('.ws-pages input')[2].click();
+      d.querySelectorAll('.ws-colors button')[2].click();
+      d.querySelector('.ws-confirm').click(); return true;
+    })()""")
+    wait_for(lambda: first.group and first.group is second.group, "tab group membership")
+    assert first.group["color"] == 2 and first.group["name"] == "沿海路线"
+    first.chip.clicked()
+    wait_for(lambda: not second.get_visible(), "collapse grouped tabs")
+    second.present()
+    wait_for(lambda: second.get_visible() and host.active_page is second, "open folded document")
+    host.assign_group(dict(id=first.group["id"], name="", keys=[], color=0))
+    assert not first.group and not second.group
+    first.present()
     check_tab_transfer(host, first, second)
     # This button was constructed by a previous owner of the tab.
     host.notebook.get_tab_label(first).get_children()[-1].clicked()
@@ -511,6 +529,20 @@ wait_for(lambda: marker.encode() in document.read_bytes(), "Ctrl+S wrote the fil
 saved = document.read_bytes()
 assert saved.startswith(codecs.BOM_UTF8) and b"\r\n" in saved and b"\n" not in saved.replace(b"\r\n", b"")
 assert saved.count(b"void review()") == 1, "Copy must not insert a second code block"
+saved += "\r\n\r\n潮汐记录已更新\r\n".encode()
+document.write_bytes(saved)
+wait_for(lambda: evaluate(window, "!document.getElementById('external-file').hidden"), "external change banner")
+assert "潮汐记录已更新" not in window.current
+press("key", "ctrl+r")
+wait_for(lambda: "潮汐记录已更新" in window.current and not window.saving, "Ctrl+R after external change")
+assert window.current == window.document.saved and document.read_bytes() == saved
+assert evaluate(window, "window.ink.snapshot().includes('潮汐记录已更新')")
+evaluate(window, "document.getElementById('open-history').click(); true")
+wait_for(lambda: evaluate(window, "document.querySelectorAll('#local-history nav button').length >= 3"), "local versions")
+evaluate(window, "document.querySelectorAll('#local-history nav button')[1].click(); true")
+wait_for(lambda: evaluate(window, "!document.querySelector('#local-history .ws-confirm').disabled"), "previous version available")
+evaluate(window, "document.getElementById('local-history').close(); true")
+focus_document(window)
 press("key", "ctrl+w")
 wait_for(lambda: not app.get_windows(), "Ctrl+W closed the saved document")
 reopened = open_file()

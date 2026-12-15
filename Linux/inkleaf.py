@@ -18,7 +18,7 @@ except ValueError:
 gi.require_version("Soup", "3.0" if WEBKIT_API == "4.1" else "2.4")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Soup, WebKit2
 
-from document import Document, IMAGE_TYPES, write_atomically
+from document import Document, LocalVersions, IMAGE_TYPES, write_atomically
 from updater import DesktopUpdater, take_update_session
 
 
@@ -119,6 +119,9 @@ class EditorPage(Gtk.Box):
         self.app = app
         self.document = document
         self.draft_name = draft_name
+        self.tab_key = uuid.uuid4().hex
+        self.group = None
+        self.checked_stamp = None
         self.current = document.saved
         self.ready = False
         self.pending = None
@@ -427,6 +430,43 @@ class EditorPage(Gtk.Box):
             self.refresh()
         elif kind == "save":
             self.flush("save")
+        elif kind == "tabGroups":
+            host = self.get_toplevel()
+            if isinstance(host, DocumentWindow) and host.active_page is self:
+                host.assign_group(message)
+        elif kind == "checkFile" and self.document.path and not self.saving:
+            try:
+                path = self.document.path
+                stat = path.stat()
+                stamp = f"{stat.st_ino}-{stat.st_mtime_ns}-{stat.st_size}"
+                if self.checked_stamp != stamp:
+                    changed = self.document.externally_changed(path)
+                    self.checked_stamp = stamp
+                    self.script(f"ink.workspace.changed({json.dumps(stamp if changed else None)})")
+            except OSError:
+                pass
+        elif kind in ("historyList", "historyRead", "historyBackup") and self.document.path:
+            store = LocalVersions(self.document.path)
+            key = message.get("id")
+            if kind == "historyList":
+                self.script(f"ink.workspace.historyData({json.dumps(store.ids())})")
+            elif kind == "historyRead":
+                try:
+                    value = store.read(key)
+                except (OSError, ValueError):
+                    value = None
+                self.script(f"ink.workspace.showVersion({json.dumps(key)},{json.dumps(value)})")
+            else:
+                ok = False
+                try:
+                    if key in store.ids() and isinstance(message.get("value"), str):
+                        store.record(message["value"], "restore")
+                        ok = True
+                except OSError:
+                    pass
+                self.script(f"ink.workspace.backedUp({json.dumps(key)},{json.dumps(ok)})")
+        elif kind == "reload":
+            self.reload_document()
         elif kind == "exportDocument":
             self.export_document(message.get("format"), message.get("name"), message.get("images"))
         elif kind == "exitFullscreen":
@@ -496,6 +536,9 @@ class EditorPage(Gtk.Box):
             try:
                 PREFERENCES.parent.mkdir(parents=True, exist_ok=True)
                 write_atomically(PREFERENCES, json.dumps(message["value"]).encode("utf-8"))
+                for page in self.app.pages():
+                    if page.ready:
+                        page.refresh_settings()
             except OSError as error:
                 self.alert("无法保存设置。" + str(error))
 
@@ -532,6 +575,49 @@ class EditorPage(Gtk.Box):
         GLib.source_remove(timer)
         completed(success)
 
+    def reload_document(self):
+        if self.app.reviewing or self.saving or not self.ready:
+            return
+        path = self.document.path
+        if not path:
+            self.alert("请先保存当前文档，保存后就可以从磁盘重新加载。")
+            return
+        self.saving = True
+
+        def synced(success):
+            if not success:
+                self.saving = False
+                return
+            expected = self.current
+            if expected != self.document.saved and self.alert(
+                    f"重新加载「{path.name}」？未保存的修改将丢失，此操作无法撤销。",
+                    (("取消", Gtk.ResponseType.CANCEL), ("放弃修改并重新加载", Gtk.ResponseType.YES))
+            ) != Gtk.ResponseType.YES:
+                self.saving = False
+                return
+            try:
+                fresh = Document(path)
+                if fresh.saved != expected:
+                    LocalVersions(path).record(expected, "reload")
+            except (OSError, ValueError) as error:
+                self.saving = False
+                self.alert("无法重新加载原文件。" + str(error))
+                return
+
+            def applied(result, error):
+                self.saving = False
+                if error or not result.to_boolean():
+                    self.alert("文档有新的编辑或编辑器未就绪，已停止重新加载。")
+                    return
+                self.checked_stamp = None
+                self.document = fresh
+                self.current = fresh.saved
+                self.refresh()
+
+            self.script(f"window.ink.reloadFromDisk({json.dumps(fresh.saved)}, {json.dumps(expected)})", applied)
+
+        self.snapshot(synced)
+
     def flush(self, operation):
         if self.app.reviewing or self.saving:
             return
@@ -560,7 +646,10 @@ class EditorPage(Gtk.Box):
                                     ("覆盖", Gtk.ResponseType.YES)))
                 if answer != Gtk.ResponseType.YES:
                     return False
+            if self.document.path == destination and self.document.saved != self.current:
+                LocalVersions(destination).record(self.document.saved, "save")
             self.document.save(destination, self.current)
+            self.checked_stamp = None
             self.refresh()
             return True
         except (OSError, UnicodeError) as error:
@@ -577,7 +666,7 @@ class EditorPage(Gtk.Box):
 
 
 class DocumentWindow(Gtk.ApplicationWindow):
-    def __init__(self, app):
+    def __init__(self, app, monitor=None):
         super().__init__(application=app)
         self.set_default_size(1120, 780)
         self.set_icon_name("inkleaf")
@@ -589,7 +678,11 @@ class DocumentWindow(Gtk.ApplicationWindow):
         self.notebook.set_group_name("InkLeaf.Documents")
         self.notebook.connect("switch-page", self.switched)
         self.notebook.connect("create-window", self.create_drag_window)
+        self.rebuilding = False
+        self.drop_targets = []
         self.notebook.connect("page-added", self.page_added)
+        self.notebook.connect("button-press-event", self.tab_press)
+        self.notebook.connect("page-reordered", self.reordered)
         self.notebook.connect("page-removed", self.page_removed)
         self.notebook.connect("drag-motion", self.tab_drag_motion)
         self.notebook.connect("drag-drop", self.tab_drag_drop)
@@ -617,6 +710,7 @@ class DocumentWindow(Gtk.ApplicationWindow):
         files = menu("文件")
         command(files, "新建标签", "<Primary>n", lambda: app.new_document(self))
         command(files, "打开…", "<Primary>o", self.open_files)
+        command(files, "重新加载原文件", "<Primary>r", lambda: self.active_page.reload_document())
         command(files, "保存", "<Primary>s", lambda: self.active_page.flush("save"))
         command(files, "另存为…", "<Primary><Shift>s", lambda: self.active_page.flush("saveAs"))
         command(files, "导出为 HTML…", "<Primary><Shift>e", lambda: self.active_page.open_export("html"))
@@ -642,8 +736,21 @@ class DocumentWindow(Gtk.ApplicationWindow):
         add.set_tooltip_text("新建标签")
         add.get_accessible().set_name("新建标签")
         add.connect("clicked", lambda _: app.new_document(self))
-        self.notebook.set_action_widget(add, Gtk.PackType.END)
-        add.show()
+        tools = Gtk.Box(spacing=4)
+        tools.pack_start(add, False, False, 0)
+        open_button = Gtk.Button.new_with_label("打开")
+        open_button.set_image(Gtk.Image.new_from_icon_name("document-open-symbolic", Gtk.IconSize.MENU))
+        open_button.set_always_show_image(True)
+        open_button.set_relief(Gtk.ReliefStyle.NONE)
+        open_button.connect("clicked", lambda _: self.open_files())
+        tools.pack_start(open_button, False, False, 0)
+        self.notebook.set_action_widget(tools, Gtk.PackType.END)
+        tools.show_all()
+        if monitor:
+            area = monitor.get_workarea()
+            width, height = min(1120, area.width), min(780, area.height)
+            self.set_default_size(width, height)
+            self.move(area.x + (area.width - width) // 2, area.y + (area.height - height) // 2)
         self.show_all()
 
     @property
@@ -694,12 +801,27 @@ class DocumentWindow(Gtk.ApplicationWindow):
         GLib.idle_add(focus)
 
     def select(self, page):
+        if page.group and page.group.get("folded"):
+            page.group["folded"] = False
+            self.draw_groups()
         self.notebook.set_current_page(self.notebook.page_num(page))
 
     def append(self, page):
         # Reuse the live editor on tab switches and when moving it to a window.
         tab = Gtk.Box(spacing=5)
+        page.chip = Gtk.Button()
+        page.chip.set_relief(Gtk.ReliefStyle.NONE)
+        page.chip.set_focus_on_click(False)
+        page.chip.set_no_show_all(True)
+        page.chip.set_tooltip_text("单击展开或收起，右键编辑分组")
+        page.chip.connect("clicked", lambda _: page.get_toplevel().toggle_group(page))
+        page.chip.connect("button-press-event", lambda _, e:
+                          page.get_toplevel().edit_group(page, e.x_root) if e.button == 3 else False)
+        tab.pack_start(page.chip, False, False, 0)
         tab.pack_start(page.caption, True, True, 0)
+        page.group_style = Gtk.CssProvider()
+        for widget in (tab, page.chip):
+            widget.get_style_context().add_provider(page.group_style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         close = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
         close.set_relief(Gtk.ReliefStyle.NONE)
         close.set_focus_on_click(False)
@@ -711,9 +833,106 @@ class DocumentWindow(Gtk.ApplicationWindow):
         self.notebook.append_page(page, tab)
         self.select(page)
 
+    def edit_group(self, page, root_x):
+        current = self.active_page
+        if not current or not current.ready:
+            return False
+        tabs = [dict(key=p.tab_key, group=p.group, title=p.title) for p in self.notebook.get_children()]
+        x = (root_x - self.get_position()[0]) * 100 / current.zoom - 30
+        data = dict(key=page.tab_key, tabs=tabs, x=x)
+        current.script(f"ink.workspace.showGroups({json.dumps(data)})")
+        return True
+
+    def assign_group(self, message):
+        key, name, color, keys = (message.get(k) for k in ("id", "name", "color", "keys"))
+        if not (isinstance(key, str) and isinstance(name, str) and isinstance(keys, list)
+                and isinstance(color, int) and 0 <= color < 7 and (name or not keys)):
+            return
+        pages = self.notebook.get_children()
+        if key and not any(p.group and p.group["id"] == key for p in pages):
+            return
+        group = dict(id=key or uuid.uuid4().hex, name=name[:24], color=color, folded=False)
+        for page in pages:
+            if page.tab_key in keys:
+                page.group = group
+            elif page.group and page.group["id"] == key:
+                page.group = None
+        self.draw_groups()
+
+    def toggle_group(self, page):
+        if page.group:
+            page.group["folded"] = not page.group["folded"]
+            self.draw_groups()
+
+    def draw_groups(self):
+        if self.rebuilding:
+            return
+        self.rebuilding = True
+        try:
+            pages = self.notebook.get_children()
+            order = []
+            for p in pages:
+                if p not in order:
+                    order.extend([q for q in pages if q.group is p.group] if p.group else [p])
+            for i, page in enumerate(order):
+                if self.notebook.page_num(page) != i:
+                    self.notebook.reorder_child(page, i)
+                group = page.group
+                peers = [p for p in pages if p.group is group]
+                folded = group and group["folded"]
+                first = self.active_page if folded and self.active_page in peers else peers[0]
+                page.set_no_show_all(bool(folded and page is not first))
+                page.set_visible(not (folded and page is not first))
+                page.chip.set_visible(bool(group and page is first))
+                page.caption.set_visible(not folded)
+                if not group:
+                    page.group_style.load_from_data(b"")
+                    continue
+                tint, fill = [("#ff9946","#ffe5cc"),("#679bf1","#dceaff"),("#5ab884","#daf4e4"),
+                              ("#9975e6","#eee4ff"),("#e978a2","#ffddea"),("#e5b839","#fff2c3"),
+                              ("#3eb5c0","#d7f5f6")][group["color"]]
+                page.chip.set_label(group["name"] + (f"  {len(peers)}" if folded else ""))
+                css = (f"box {{border-bottom: 2px solid {tint};}}"
+                       f"button {{background: {fill}; color: #393c42; font-weight: 400; "
+                       "border-radius: 7px; padding: 2px 8px; min-height: 20px; box-shadow: none;}")
+                page.group_style.load_from_data(css.encode())
+        finally:
+            self.rebuilding = False
+
+    def tab_press(self, notebook, event):
+        self.drop_targets = []
+        for page in notebook.get_children():
+            tab = notebook.get_tab_label(page)
+            origin = tab.translate_coordinates(notebook, 0, 0)
+            if not origin or not tab.get_mapped():
+                continue
+            x, y = origin
+            end = x + tab.get_allocated_width()
+            self.drop_targets.append((x, end, page))
+            if event.button == 3 and x <= event.x <= end and y <= event.y <= y + tab.get_allocated_height():
+                return self.edit_group(page, event.x_root)
+        return False
+
+    def reordered(self, notebook, page, index):
+        if self.rebuilding:
+            return
+        # GTK moves tabs during the grab. Hit-test their pre-drag positions.
+        pointer = self.get_display().get_default_seat().get_pointer()
+        x = notebook.get_window().get_device_position(pointer)[1] - notebook.get_allocation().x
+        for start, end, target in self.drop_targets:
+            if start <= x <= end and target is not page and target in notebook.get_children():
+                if not target.group:
+                    target.group = dict(id=uuid.uuid4().hex, name="新分组", color=0, folded=False)
+                target.group["folded"] = False
+                page.group = target.group
+                break
+        self.drop_targets = []
+        GLib.idle_add(self.draw_groups)
+
     def page_added(self, notebook, page, index):
         notebook.set_tab_reorderable(page, True)
         notebook.set_tab_detachable(page, True)
+        GLib.idle_add(self.draw_groups)
 
     def create_drag_window(self, notebook, page, x, y):
         if notebook.get_n_pages() < 2 or page.app.reviewing:
@@ -724,7 +943,9 @@ class DocumentWindow(Gtk.ApplicationWindow):
         return host.notebook
 
     def page_removed(self, notebook, page, index):
+        page.group = None
         if notebook.get_n_pages():
+            GLib.idle_add(self.draw_groups)
             return
         # GTK still owns the source notebook until the native drop finishes.
         def finish():
@@ -975,10 +1196,31 @@ class InkLeaf(Gtk.Application):
     def do_activate(self):
         self.new_document()
 
+    def workspace_at_pointer(self):
+        display = Gdk.Display.get_default()
+        seat = display.get_default_seat()
+        pointer = seat.get_pointer() if seat else None
+        if not pointer or display.get_n_monitors() <= 1:
+            return self.workspace()
+        _, x, y = pointer.get_position()
+        monitor = display.get_monitor_at_point(x, y)
+        if not monitor:
+            return self.workspace()
+        for host in self.workspaces():
+            window = host.get_window()
+            if window and host.get_visible() and display.get_monitor_at_window(window) == monitor:
+                return host
+        return DocumentWindow(self, monitor)
+
     def do_open(self, files, count, hint):
+        host = None
         for item in files:
-            if item.get_path():
-                self.open_document(item.get_path())
+            path = item.get_path()
+            if not path:
+                continue
+            if not self.reviewing and not host and not self.find_page(path):
+                host = self.workspace_at_pointer()
+            self.open_document(path, host)
 
 
 if __name__ == "__main__":

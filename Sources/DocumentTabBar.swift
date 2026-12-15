@@ -9,6 +9,23 @@ private func symbol(_ name: String, size: CGFloat) -> NSImage? {
         .withSymbolConfiguration(.init(pointSize: size, weight: .regular))
 }
 
+final class WorkspaceGroup {
+    let id: String
+    let name: String
+    let color: Int
+    var folded = false
+    init(id: String = UUID().uuidString, name: String = "新分组", color: Int = 0) {
+        self.id = id
+        self.name = name
+        self.color = color
+    }
+    var tint: NSColor {
+        let hex = [0xff9946,0x679bf1,0x5ab884,0x9975e6,0xe978a2,0xe5b839,0x3eb5c0][color]
+        return NSColor(srgbRed:CGFloat(hex >> 16)/255, green:CGFloat((hex >> 8) & 255)/255,
+                       blue:CGFloat(hex & 255)/255, alpha:1)
+    }
+}
+
 @MainActor
 final class DocumentTabs {
     private struct Entry { weak var editor: EditorWindow? }
@@ -21,6 +38,37 @@ final class DocumentTabs {
         selected = first
     }
 
+    func assign(id: String, name: String, color: Int, keys: Set<String>) {
+        if !id.isEmpty && !members.contains(where:{ $0.workspaceGroup?.id == id }) { return }
+        let group = WorkspaceGroup(id:id.isEmpty ? UUID().uuidString : id, name:name, color:color)
+        for tab in members {
+            if keys.contains(tab.tabID) { tab.workspaceGroup = group }
+            else if tab.workspaceGroup?.id == id { tab.workspaceGroup = nil }
+        }
+        arrange()
+    }
+
+    func join(_ source: EditorWindow, to target: EditorWindow) {
+        guard source !== target, source.tabGroup === self, target.tabGroup === self else { return }
+        let group = target.workspaceGroup ?? WorkspaceGroup()
+        group.folded = false
+        target.workspaceGroup = group
+        source.workspaceGroup = group
+        arrange()
+    }
+
+    private func arrange() {
+        let current = members
+        var seen = Set<String>(), ordered = [EditorWindow]()
+        for tab in current {
+            if let group = tab.workspaceGroup {
+                if seen.insert(group.id).inserted { ordered += current.filter { $0.workspaceGroup === group } }
+            } else { ordered.append(tab) }
+        }
+        entries = ordered.map(Entry.init)
+        selected?.refreshTabs()
+    }
+
     func add(_ editor: EditorWindow) {
         entries.removeAll { $0.editor == nil }
         entries.append(Entry(editor: editor))
@@ -30,6 +78,7 @@ final class DocumentTabs {
     func select(_ editor: EditorWindow) {
         guard let previous = selected, previous !== editor, members.contains(where: { $0 === editor }),
               let host = previous.window as? DocumentHostWindow, host.attachedSheet == nil else { return }
+        editor.workspaceGroup?.folded = false
         selected = editor
         CATransaction.begin()
         // WebKit focus handoff and the file proxy icon can both block AppKit.
@@ -59,6 +108,7 @@ final class DocumentTabs {
             if let neighbor = next(after: editor, by: 1) { select(neighbor) }
             else { selected = nil }
         }
+        editor.workspaceGroup = nil
         entries.removeAll { $0.editor == nil || $0.editor === editor }
         selected?.refreshTabs()
     }
@@ -255,7 +305,10 @@ private final class TabSelectButton: NSButton {
         let origin = press, dragged = escapeMonitor != nil
         finishDrag()
         guard dragged, let origin, let point = screenPoint(event), let editor else { return }
-        if let target = destination(at: point)?.windowController as? EditorWindow {
+        if let host = window as? DocumentHostWindow,
+           let target = host.tabBar.dropTarget(at: event.locationInWindow), target !== editor {
+            editor.tabGroup.join(editor, to:target)
+        } else if let target = destination(at: point)?.windowController as? EditorWindow {
             editor.mergeTab(into: target)
         } else if editor.tabGroup.members.count > 1 {
             let number = windowAt(point)
@@ -325,6 +378,7 @@ private final class DocumentTab: NSView {
         addSubview(icon); addSubview(pick); addSubview(closeButton)
         let menu = NSMenu()
         for (title, action) in [("在访达中显示", #selector(EditorWindow.revealDocument(_:))),
+                                ("加入或编辑分组…", #selector(EditorWindow.editGroup(_:))),
                                 ("移到独立窗口", #selector(EditorWindow.detachTab(_:))),
                                 ("关闭此文档", #selector(EditorWindow.closeTab(_:)))] {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
@@ -362,10 +416,15 @@ private final class DocumentTab: NSView {
         closeButton.frame = NSRect(x: bounds.width - 27, y: mid - 11, width: 22, height: 22)
     }
     override func draw(_ dirtyRect: NSRect) {
+        let tint = editor?.workspaceGroup?.tint
+        if let tint, !selected {
+            tint.setFill()
+            NSRect(x:0,y:bounds.height-2,width:bounds.width,height:2).fill()
+        }
         guard selected else { return }
         let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
         NSColor.white.setFill(); p.fill()
-        NSColor(srgbRed: 220/255, green: 223/255, blue: 228/255, alpha: 1).setStroke()
+        (tint ?? NSColor(srgbRed: 220/255, green: 223/255, blue: 228/255, alpha: 1)).setStroke()
         p.lineWidth = 1; p.stroke()
     }
 }
@@ -376,7 +435,7 @@ private final class TabScrollView: NSScrollView {
         let local = convert(point, from: superview)
         guard bounds.contains(local), let documentView else { return nil }
         let target = documentView.convert(local, from: self)
-        for case let tab as DocumentTab in documentView.subviews where tab.frame.contains(target) {
+        for case let tab as DocumentTab in documentView.subviews where !tab.isHidden && tab.frame.contains(target) {
             let inTab = tab.convert(target, from: documentView)
             if tab.closeButton.frame.contains(inTab) { return tab.closeButton }
             return tab.pick
@@ -409,6 +468,24 @@ final class DocumentTabBar: NSView {
     private var tabs: [DocumentTab] = []
     private let add = NSButton()
     private let search = NSButton()
+    private let openFile = NSButton()
+    private var chips: [String:NSButton] = [:]
+
+    func dropTarget(at point: NSPoint) -> EditorWindow? {
+        guard scroll.frame.contains(convert(point,from:nil)) else { return nil }
+        let p = strip.convert(point,from:nil)
+        if let chip = chips.first(where: { $0.value.frame.contains(p) }) {
+            return tabs.first { $0.editor?.workspaceGroup?.id == chip.key }?.editor
+        }
+        return tabs.first { !$0.isHidden && $0.frame.contains(p) }?.editor
+    }
+
+    @objc private func fold(_ sender: NSButton) {
+        guard let editor = sender.menu?.items.first?.target as? EditorWindow,
+              let group = editor.workspaceGroup else { return }
+        group.folded.toggle()
+        editor.tabGroup.selected?.refreshTabs()
+    }
     private let brandIcon = NSImageView()
     private let brandName = NSTextField(labelWithString: "轻页")
     private let outlineToggle = NSButton()
@@ -473,7 +550,15 @@ final class DocumentTabBar: NSView {
         search.setAccessibilityLabel("在文档中查找"); search.toolTip = "在文档中查找 ⌘F"
         search.isBordered = false; search.contentTintColor = chromeMuted
         search.target = self; search.action = #selector(findDocument)
-        addSubview(add); addSubview(search)
+        openFile.identifier = .init("openDocument")
+        openFile.title = "打开"; openFile.font = .systemFont(ofSize: 12)
+        openFile.image = symbol("folder", size:13)
+        openFile.imagePosition = .imageLeading
+        openFile.isBordered = false; openFile.contentTintColor = chromeMuted
+        openFile.toolTip = "打开文档 ⌘O"; openFile.setAccessibilityLabel("打开文档")
+        openFile.target = NSDocumentController.shared
+        openFile.action = #selector(NSDocumentController.openDocument(_:))
+        addSubview(add); addSubview(openFile); addSubview(search)
     }
     required init?(coder: NSCoder) { fatalError("Programmatic tab bar") }
 
@@ -490,7 +575,33 @@ final class DocumentTabBar: NSView {
             tabs = members.map(DocumentTab.init)
             tabs.forEach(strip.addSubview)
         }
-        for tab in tabs { tab.update(selected: tab.editor === selected) }
+        var used = Set<String>()
+        for tab in tabs {
+            tab.update(selected: tab.editor === selected)
+            tab.isHidden = tab.editor?.workspaceGroup?.folded == true
+            guard let editor = tab.editor, let group = editor.workspaceGroup,
+                  used.insert(group.id).inserted else { continue }
+            let chip = chips[group.id] ?? NSButton()
+            if chip.superview == nil {
+                strip.addSubview(chip)
+                chip.identifier = .init("workspaceGroup")
+                chip.isBordered = false; chip.wantsLayer = true; chip.layer?.cornerRadius = 7
+                chip.target = self; chip.action = #selector(fold(_:))
+                chip.cell?.lineBreakMode = .byTruncatingTail
+                chips[group.id] = chip
+            }
+            chip.layer?.backgroundColor = group.tint.withAlphaComponent(0.28).cgColor
+            let count = members.filter { $0.workspaceGroup === group }.count
+            let title = group.name + (group.folded ? "  \(count)" : "")
+            chip.attributedTitle = NSAttributedString(string:title, attributes:[
+                .font:NSFont.systemFont(ofSize:12,weight:.regular),
+                .foregroundColor:NSColor(srgbRed:57/255,green:60/255,blue:66/255,alpha:1)])
+            chip.toolTip = group.name + " · 单击展开或收起，右键编辑分组"
+            let menu = NSMenu()
+            menu.addItem(withTitle:"编辑分组…", action:#selector(EditorWindow.editGroup(_:)), keyEquivalent:"").target = editor
+            chip.menu = menu
+        }
+        for key in Set(chips.keys).subtracting(used) { chips.removeValue(forKey:key)?.removeFromSuperview() }
         needsLayout = true
     }
 
@@ -511,10 +622,25 @@ final class DocumentTabBar: NSView {
         outlineToggle.setAccessibilityLabel(outlineToggle.toolTip)
         outlineToggle.setAccessibilityExpanded(expanded)
         search.frame = NSRect(x: bounds.maxX - 70, y: yCenter - 14, width: 61, height: 28)
-        let available = max(48, search.frame.minX - leading - 44)
+        let compact = bounds.width - leading < 340
+        openFile.imagePosition = compact ? .imageOnly : .imageLeading
+        let openWidth: CGFloat = compact ? 30 : 62
+        openFile.frame = NSRect(x:search.frame.minX-openWidth-4, y:yCenter-14, width:openWidth, height:28)
+        let available = max(48, openFile.frame.minX - leading - 44)
         var x: CGFloat = 0
         var selected: DocumentTab?
+        var drawn = Set<String>()
+        var selectedChip: NSButton?
         for tab in tabs {
+            if let group = tab.editor?.workspaceGroup, let chip = chips[group.id] {
+                if drawn.insert(group.id).inserted {
+                    let w = min(160,ceil(chip.attributedTitle.size().width) + 18)
+                    chip.frame = NSRect(x:x+3,y:5,width:w,height:24)
+                    x += w + 9
+                }
+                if tab.isHidden && tab.selected { selectedChip = chip }
+            }
+            if tab.isHidden { continue }
             let width = min(tab.naturalWidth, max(110, floor(available / CGFloat(max(1,tabs.count))) - 2))
             tab.frame = NSRect(x:x, y:0, width:width, height:tabHeight)
             x += width + 2
@@ -523,6 +649,7 @@ final class DocumentTabBar: NSView {
         let visible = min(available, max(1,x))
         scroll.frame = NSRect(x:leading,y:yCenter - tabHeight/2,width:visible,height:tabHeight)
         strip.frame = NSRect(x:0,y:0,width:max(visible,x),height:tabHeight)
+        if let selectedChip, lastSelected != nil { strip.scrollToVisible(selectedChip.frame); lastSelected = nil }
         if let selected, selected !== lastSelected || selected.frame != lastSelectionFrame || visible != lastViewportWidth {
             strip.scrollToVisible(selected.frame)
             lastSelected = selected

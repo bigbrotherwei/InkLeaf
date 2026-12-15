@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -20,16 +21,49 @@ namespace InkLeaf.Windows {
             app.Run(restore ? args : args.Select(Path.GetFullPath).ToArray());
         }
         protected override void OnCreateMainForm() {
-            var host = new EditorWindow();
-            MainForm = host;
             var paths = CommandLineArgs.ToArray();
+            var host = IsFileOpen(paths) ? CreateOn(Screen.FromPoint(Cursor.Position)) : new EditorWindow();
+            MainForm = host;
             host.Shown += (_, __) => Open(host, paths);
+        }
+        private static bool IsFileOpen(IList<string> paths) =>
+            paths.Count > 0 && paths[0] != Install.RestoreOption;
+
+        private static EditorWindow CreateOn(Screen screen) {
+            var area = screen.WorkingArea;
+            var host = new EditorWindow { StartPosition = FormStartPosition.Manual };
+            host.Size = new Size(Math.Min(area.Width, host.Width), Math.Min(area.Height, host.Height));
+            host.Location = new Point(area.Left + (area.Width - host.Width) / 2, area.Top + (area.Height - host.Height) / 2);
+            return host;
         }
         protected override void OnStartupNextInstance(StartupNextInstanceEventArgs e) {
             base.OnStartupNextInstance(e);
-            var host = Form.ActiveForm as EditorWindow ?? Application.OpenForms.OfType<EditorWindow>().FirstOrDefault();
-            if (host == null) return;
             e.BringToForeground = false;
+            var windows = Application.OpenForms.OfType<EditorWindow>().Where(w => !w.IsDisposed).ToArray();
+            var host = Form.ActiveForm as EditorWindow ?? windows.FirstOrDefault();
+            if (host == null) return;
+            if (IsFileOpen(e.CommandLine)) {
+                var screen = Screen.FromPoint(Cursor.Position);
+                EditorWindow destination = null;
+                foreach (var path in e.CommandLine) {
+                    var existing = EditorWindow.Documents.FirstOrDefault(p =>
+                        String.Equals(path, p.PathName, StringComparison.OrdinalIgnoreCase));
+                    if (existing != null) { existing.Host.SelectDocument(existing); continue; }
+                    if (destination == null) {
+                        destination = windows.OrderByDescending(w => w == host).FirstOrDefault(w =>
+                            w.Visible && w.Enabled && Screen.FromControl(w).DeviceName == screen.DeviceName);
+                        if (destination == null) {
+                            destination = CreateOn(screen);
+                            destination.Show();
+                        }
+                        if (destination.WindowState == FormWindowState.Minimized) destination.WindowState = FormWindowState.Normal;
+                    }
+                    destination.Activate();
+                    destination.Open(path);
+                }
+                if (destination != null && destination.ActiveDocument == null) destination.Open(null);
+                return;
+            }
             if (host.WindowState == FormWindowState.Minimized) host.WindowState = FormWindowState.Normal;
             host.Activate();
             Open(host,e.CommandLine);

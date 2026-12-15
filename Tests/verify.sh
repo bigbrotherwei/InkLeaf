@@ -29,6 +29,9 @@ swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
     "${sources[@]}" Sources/AppUpdater.swift Tests/document-close.swift -o .build/verify-close
 run_suite .build/verify-close
 swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
+    "${sources[@]}" Tests/document-refresh.swift -o .build/verify-refresh
+run_suite .build/verify-refresh
+swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \
     Tests/finder-open.swift -o .build/verify-finder-open
 run_suite .build/verify-finder-open
 swiftc -swift-version 5 -parse-as-library -module-cache-path "$module_cache" \

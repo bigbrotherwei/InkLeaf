@@ -193,6 +193,24 @@ struct UpdateSession: Codable {
 final class UpdateDocumentController: NSDocumentController {
     private var updateDecision: CheckedContinuation<Bool, Never>?
     private var reviewing = false
+    private weak var opening: DocumentOpenBatch?
+
+    // AppKit can route Finder opens directly here, bypassing the app delegate.
+    // Capture the display before asynchronous reads and window activation.
+    override func openDocument(withContentsOf url: URL, display: Bool,
+                               completionHandler: @escaping (NSDocument?, Bool, Error?) -> Void) {
+        guard display else {
+            super.openDocument(withContentsOf: url, display: false, completionHandler: completionHandler)
+            return
+        }
+        let screen = DocumentOpenBatch.pointerScreen
+        let batch = opening.flatMap { $0.screen == screen ? $0 : nil } ?? DocumentOpenBatch(on: screen)
+        opening = batch
+        super.openDocument(withContentsOf: url, display: false) { document, alreadyOpen, error in
+            if let document { batch.display(document) }
+            completionHandler(document, alreadyOpen, error)
+        }
+    }
 
     override func closeAllDocuments(withDelegate delegate: Any?, didCloseAllSelector selector: Selector?,
                                     contextInfo: UnsafeMutableRawPointer?) {

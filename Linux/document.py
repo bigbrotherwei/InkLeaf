@@ -1,5 +1,7 @@
 import base64
 import codecs
+import hashlib
+import time
 import os
 import re
 import stat
@@ -27,6 +29,31 @@ def write_atomically(destination, data):
             os.replace(pending, destination)
         finally:
             pending.unlink(missing_ok=True)
+
+
+class LocalVersions:
+    def __init__(self, path):
+        base = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "inkleaf/history"
+        key = hashlib.sha256(str(path.resolve()).encode()).hexdigest()
+        self.folder = Path(os.getenv("INKLEAF_HISTORY_DIR", base)) / key
+
+    def ids(self):
+        return sorted((file.name for file in self.folder.glob("*.md")
+                       if file.name[:13].isdigit() and not file.is_symlink()), reverse=True)
+
+    def read(self, key):
+        if key in self.ids():
+            return (self.folder / key).read_text(encoding="utf-8")
+
+    def record(self, text, kind):
+        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        existing = self.ids()
+        if existing and self.read(existing[0]) == text:
+            return
+        now = max(time.time_ns() // 1000000, int(existing[0][:13]) + 1 if existing else 0)
+        write_atomically(self.folder / f"{now}-{kind}-{uuid.uuid4().hex}.md", text.encode())
+        for old in existing[29:]:
+            (self.folder / old).unlink(missing_ok=True)
 
 
 class Document:

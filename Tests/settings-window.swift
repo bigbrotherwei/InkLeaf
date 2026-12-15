@@ -68,6 +68,19 @@ import WebKit
             """)
         first.showEditorSettings(nil)
         try await expect(first, "document.activeElement.id === 'settings-tab-general'")
+        try await expect(first, """
+            (() => {
+              const panel = document.querySelector('#app-settings');
+              const tabs = [...panel.querySelectorAll('[data-settings-tab]')];
+              const sizes = tabs.map(tab => {
+                tab.click();
+                const {width,height,top,left} = panel.getBoundingClientRect();
+                return [width,height,top,left].join(',');
+              });
+              tabs[0].click();
+              return new Set(sizes).size === 1;
+            })()
+            """)
         _ = try await first.web.evaluateJavaScript("""
             (() => {
               let field = document.querySelector('#setting-font-size');
@@ -75,6 +88,8 @@ import WebKit
               document.querySelector('[data-settings-tab="shortcuts"]').click();
               document.querySelector('[data-shortcut="outlineKey"]').click();
               document.dispatchEvent(new KeyboardEvent('keydown',{key:'F9', bubbles:true}));
+              document.querySelector('[data-shortcut="findKey"]').click();
+              document.dispatchEvent(new KeyboardEvent('keydown',{key:'G', code:'KeyG', altKey:true, shiftKey:true, bubbles:true}));
               document.querySelector('#app-settings').close();
             })()
             """)
@@ -85,7 +100,45 @@ import WebKit
         try await expect(reopened, size)
         _ = try await reopened.web.evaluateJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'F9',bubbles:true}))")
         try await expect(reopened, "!document.querySelector('#editor').classList.contains('with-outline')")
+        _ = try await reopened.web.evaluateJavaScript("""
+            (() => {
+              const body = editor.vditor.wysiwyg.element;
+              body.focus();
+              for (const key of ['F6','F7']) body.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+              return true;
+            })()
+            """)
+        try await expect(reopened, "!document.querySelector('#editor').classList.contains('with-outline') && document.querySelector('#document-find').hidden")
+        // Web views can supply just the physical code for F-keys or just
+        // the character for an option/shift letter.
+        _ = try await reopened.web.evaluateJavaScript("""
+            editor.vditor.wysiwyg.element.dispatchEvent(new KeyboardEvent('keydown',{key:'Unidentified',code:'F9',bubbles:true}))
+            """)
+        try await expect(reopened, "document.querySelector('#editor').classList.contains('with-outline')")
+        _ = try await second.web.evaluateJavaScript("""
+            editor.vditor.wysiwyg.element.dispatchEvent(new KeyboardEvent('keydown',{key:'G',altKey:true,shiftKey:true,bubbles:true}))
+            """)
+        try await expect(second, "!document.querySelector('#document-find').hidden && document.activeElement.name === 'query'")
         try await expect(reopened, "getComputedStyle(document.querySelector('#open-settings')).display !== 'none'")
+        _ = try await first.web.evaluateJavaScript("""
+            ink.settings.open();
+            document.querySelector('[data-settings-tab="shortcuts"]').click();
+            document.querySelector('[data-shortcut="outlineKey"]').click();
+            document.dispatchEvent(new KeyboardEvent('keydown',{key:'‰',code:'KeyR',altKey:true,shiftKey:true,bubbles:true}));
+            document.querySelector('#app-settings').close();
+            """)
+        try await expect(reopened, "document.querySelector('[data-shortcut=outlineKey]').textContent.includes('R')")
+        let window = reopened.window!
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(reopened.web)
+        _ = try await reopened.web.evaluateJavaScript("editor.vditor.wysiwyg.element.focus()")
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(with:type, location:.zero, modifierFlags:[.option,.shift],
+                timestamp:ProcessInfo.processInfo.systemUptime, windowNumber:window.windowNumber,
+                context:nil, characters:"‰", charactersIgnoringModifiers:"R", isARepeat:false, keyCode:15)!
+            window.sendEvent(event)
+        }
+        try await expect(reopened, "!document.querySelector('#editor').classList.contains('with-outline')")
         for item in [doc, otherDoc, newDoc] { precondition(!item.isDocumentEdited); item.close() }
     }
 }

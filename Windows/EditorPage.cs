@@ -15,6 +15,10 @@ using Microsoft.Web.WebView2.WinForms;
 namespace InkLeaf.Windows {
     internal sealed class EditorPage : UserControl {
         private readonly MarkdownFile file;
+        internal readonly string TabKey = Guid.NewGuid().ToString("N");
+        internal EditorWindow.TabGroup Group;
+        private string checkedStamp;
+        internal Task ShowGroups(object data) => Script("ink.workspace.showGroups(" + json.Serialize(data) + ")");
         internal EditorWindow Host { get; set; }
         internal string PathName => file.PathName;
         private static int untitledCount;
@@ -166,6 +170,45 @@ namespace InkLeaf.Windows {
                 case "toggleFullscreen": if (Host.ActiveDocument == this) Host.ToggleFullscreen(); break;
                 case "exitFullscreen": if (Host.ActiveDocument == this) Host.ExitFullscreen(); break;
                 case "save": await SaveDocumentAsync(false); break;
+                case "reload": await ReloadDocumentAsync(); break;
+                case "tabGroups":
+                    if (Host.ActiveDocument == this && data.TryGetValue("color",out var tint) && tint is int color &&
+                        data.TryGetValue("keys",out var keys) && keys is System.Collections.IEnumerable values)
+                        Host.AssignGroup(get("id"),get("name"),color,values.OfType<string>().ToArray());
+                    break;
+                case "checkFile":
+                    if (PathName == null || saves.CurrentCount == 0 || Host.ActiveDocument != this) break;
+                    try {
+                        var info = new FileInfo(PathName);
+                        if (!info.Exists) break;
+                        string stamp = info.LastWriteTimeUtc.Ticks + "-" + info.Length;
+                        if (stamp != checkedStamp) {
+                            var external = file.HasExternalChanges(PathName);
+                            checkedStamp = stamp;
+                            await Script("ink.workspace.changed(" + json.Serialize(external ? stamp : null) + ")");
+                        }
+                    } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    break;
+                case "historyList": case "historyRead": case "historyBackup":
+                    if (PathName == null) break;
+                    var versions = new LocalVersions(PathName);
+                    string versionId = get("id");
+                    if ((string)kind == "historyList")
+                        await Script("ink.workspace.historyData(" + json.Serialize(versions.Ids()) + ")");
+                    else if ((string)kind == "historyRead")
+                        await Script("ink.workspace.showVersion(" + json.Serialize(versionId) + "," +
+                                     json.Serialize(versions.Read(versionId)) + ")");
+                    else {
+                        bool success = false;
+                        try {
+                            if (get("value") != null && versions.Ids().Contains(versionId)) {
+                                versions.Record(get("value"),"restore");
+                                success = true;
+                            }
+                        } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                        await Script("ink.workspace.backedUp(" + json.Serialize(versionId) + "," + json.Serialize(success) + ")");
+                    }
+                    break;
                 case "saveAs": await SaveDocumentAsync(true); break;
                 case "exportHTML": case "exportPDF": await OpenExport(Equals(kind,"exportPDF") ? "pdf" : "html"); break;
                 case "exportDocument":
@@ -241,6 +284,31 @@ namespace InkLeaf.Windows {
                 return await reply.Task;
             } finally { flushId=null; pendingFlush=null; }
         }
+        internal async Task ReloadDocumentAsync() {
+            if (!ready || !await saves.WaitAsync(0)) return;
+            try {
+                string path = file.PathName;
+                if (path == null) {
+                    MessageBox.Show(Host, "请先保存当前文档，保存后就可以从磁盘重新加载。", "轻页");
+                    return;
+                }
+                string expected = await Flush();
+                if (expected != file.Saved && MessageBox.Show(Host,
+                    "重新加载「" + Path.GetFileName(path) + "」？未保存的修改将丢失，此操作无法撤销。",
+                    "轻页", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
+                    != DialogResult.Yes) return;
+                var fresh = await Task.Run(() => new MarkdownFile(path));
+                if (fresh.Saved != expected) new LocalVersions(path).Record(expected,"reload");
+                var applied = await Script("window.ink.reloadFromDisk(" + json.Serialize(fresh.Saved)
+                                           + "," + json.Serialize(expected) + ")");
+                if (applied != "true") throw new IOException("文档有新的编辑或编辑器未就绪，已停止重新加载。");
+                checkedStamp = null;
+                file.Adopt(fresh);
+                current = file.Saved;
+                UpdateInfo();
+            } finally { saves.Release(); }
+        }
+
         internal async Task<bool> SaveDocumentAsync(bool saveAs) {
             await saves.WaitAsync();
             try {
@@ -255,7 +323,9 @@ namespace InkLeaf.Windows {
                 }
                 if (file.HasExternalChanges(name) && MessageBox.Show(Host,"磁盘上的文档已经改变。覆盖它吗？","轻页",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return false;
                 string content=failed || !wasReady ? current : await Flush();
+                if (file.PathName == name && file.Saved != content) new LocalVersions(name).Record(file.Saved,"save");
                 file.Save(name,content);
+                checkedStamp = null;
                 UpdateInfo();
                 if (ready) await Script("window.ink.showSavedNotice()");
                 return true;

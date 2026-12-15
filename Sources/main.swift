@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let file = menu("文件")
         add(file, "新建", #selector(NSDocumentController.newDocument(_:)), "n", target: NSDocumentController.shared)
         add(file, "打开…", #selector(NSDocumentController.openDocument(_:)), "o", target: NSDocumentController.shared)
+        add(file, "重新加载原文件", #selector(EditorWindow.reloadDocument(_:)), "r")
         file.addItem(.separator())
         add(file, "保存", #selector(NSDocument.save(_:)), "s")
         add(file, "另存为…", #selector(NSDocument.saveAs(_:)), "s", modifiers: [.command, .shift])
@@ -82,7 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         AppUpdater.shared.start()
-        NSApp.activate(ignoringOtherApps: true)
+        // Let Launch Services decide whether the open should activate the app.
+        // Forcing activation here can switch Spaces before the window is placed.
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -99,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        MarkdownDocument.openFiles(urls[...])
+        MarkdownDocument.openFiles(urls[...], on: DocumentOpenBatch.pointerScreen)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

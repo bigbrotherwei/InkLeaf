@@ -1,0 +1,200 @@
+import AppKit
+import WebKit
+
+@main
+enum VerifyDocumentRefresh {
+    struct Failure: Error { let reason: String }
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                try await run()
+                print("PASS · 重新加载原文件与显示器窗口归属")
+                exit(0)
+            } catch { print("FAIL ·", error); exit(1) }
+        }
+        app.run()
+    }
+
+    @MainActor static func run() async throws {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        setenv("INKLEAF_HISTORY_DIR", dir.appendingPathComponent("versions").path, 1)
+        let suite = dir.lastPathComponent
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = dir.appendingPathComponent("海岸记录.md")
+        let article = (0..<140).map { "第 \($0) 段 沙滩观测" }.joined(separator: "\n\n")
+        try Data(article.utf8).write(to: url)
+        let doc = MarkdownDocument()
+        doc.fileURL = url
+        try doc.read(from: url, ofType: "Markdown")
+        var docs = [MarkdownDocument]()
+        defer { for d in docs.reversed() { d.close() } }
+        func open(_ document: MarkdownDocument, on screen: NSScreen) -> EditorWindow {
+            docs.append(document)
+            let editor = EditorWindow(document: document, resources: root, readingDefaults: defaults,
+                                      joinOpenDocuments: true, initialScreen: screen)
+            document.addWindowController(editor)
+            editor.window?.setFrameAutosaveName("")
+            editor.showWindow(nil, on: screen)
+            return editor
+        }
+        let screens = NSScreen.screens
+        let first = open(MarkdownDocument(), on: screens[0])
+        let host = first.window!
+        let frame = host.frame
+        try await Task.sleep(nanoseconds: 180_000_000)
+        let originalSpaceVisible = host.isOnActiveSpace
+        let second = screens.last!
+        let page = open(MarkdownDocument(), on: second)
+        let destination = page.window!
+        host.makeKeyAndOrderFront(nil)
+        let editor = open(doc, on: second)
+        guard editor.window === destination, destination.screen == second,
+              page.tabGroup === editor.tabGroup, editor.tabGroup.selected === editor else {
+            throw Failure(reason: "再次打开没有加入同屏窗口")
+        }
+        if screens.count > 1 {
+            guard host !== destination, host.frame == frame, host.isVisible,
+                  first.tabGroup.selected === first, host.screen == screens[0] else {
+                throw Failure(reason: "打开文件影响了另一显示器的窗口")
+            }
+        }
+        let web = editor.web
+        func wait(_ message: String, _ matches: () async throws -> Bool) async throws {
+            for _ in 0..<140 {
+                if try await matches() { return }
+                try await Task.sleep(nanoseconds: 35_000_000)
+            }
+            throw Failure(reason: message)
+        }
+        try await wait("文档没有就绪") {
+            (try? await web.evaluateJavaScript("window.ink?.ready && window.ink.snapshot().length > 500")) as? Bool == true
+        }
+        if screens.count > 1 {
+            guard host.frame == frame, host.screen == screens[0], destination.screen == second,
+                  first.tabGroup.selected === first, !originalSpaceVisible || host.isOnActiveSpace else {
+                throw Failure(reason: "打开完成后另一显示器的窗口或空间发生了变化")
+            }
+            print("PASS · 不同屏幕独立、同一屏幕合并，原屏可见 \(originalSpaceVisible)")
+        }
+        func js(_ code: String) async throws -> Any? {
+            try await web.callAsyncJavaScript("const body = editor.vditor.wysiwyg.element;" + code,
+                                             arguments: [:], in: nil, contentWorld: .page)
+        }
+        func reload() { editor.reloadDocument(nil) }
+        func press(_ key: String, code: UInt16) throws {
+            destination.makeFirstResponder(web)
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .control,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: destination.windowNumber,
+                    context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)
+                    else { throw Failure(reason: "无法发送快捷键") }
+                if type == .keyDown { destination.firstResponder?.keyDown(with: event) }
+                else { destination.firstResponder?.keyUp(with: event) }
+            }
+        }
+        _ = try await js("body.scrollTop = 1200; return true")
+        let newer = "潮位变化\n\n" + article
+        let data = Data([0xff, 0xfe]) + newer.replacingOccurrences(of: "\n", with: "\r\n").data(using: .utf16LittleEndian)!
+        try data.write(to: url, options: .atomic)
+        _ = try await js("post('checkFile')")
+        try await wait("外部修改提示未出现") {
+            try await js("return !get('external-file').hidden") as? Bool == true
+        }
+        _ = try await js("get('external-file').querySelector('button').click()")
+        guard doc.text == article else { throw Failure(reason:"提示时改写了文档") }
+        try press("r", code: 15)
+        try await wait("外部修改未加载") { doc.text == newer && !editor.reloading }
+        guard try await js("return body.scrollTop > 1200 && window.ink.snapshot().startsWith('潮位变化')") as? Bool == true,
+              try doc.data(ofType: "Markdown") == data, !doc.isDocumentEdited else {
+            throw Failure(reason: "原文件编码、阅读位置或保存状态丢失")
+        }
+        _ = try await js("""
+        body.focus(); getSelection().collapse(body.querySelector('p').firstChild, 0);
+        document.execCommand('insertText', false, '草稿'); return true;
+        """)
+        try await wait("草稿没有同步") { doc.isDocumentEdited }
+        let draft = doc.text
+        guard try await js("return !window.ink.reloadFromDisk('过期版本', '旧内容')") as? Bool == true else {
+            throw Failure(reason: "加载时覆盖了新输入的内容")
+        }
+        try Data("新的观测结果".utf8).write(to: url)
+        for discard in [false, true] {
+            reload()
+            try await wait("没有未保存提示 · \(discard)") { destination.attachedSheet != nil }
+            destination.endSheet(destination.attachedSheet!, returnCode: discard ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+            try await wait("未关闭提示") { destination.attachedSheet == nil && !editor.reloading }
+            if !discard {
+                guard doc.text == draft, doc.isDocumentEdited else { throw Failure(reason: "取消后草稿丢失") }
+            }
+        }
+        try await wait("未放弃草稿") { doc.text == "新的观测结果" && !doc.isDocumentEdited }
+        guard try await js("window.ink.history('undo'); return window.ink.snapshot() === '新的观测结果'") as? Bool == true else {
+            throw Failure(reason: "撤销还原了刷新前的旧内容")
+        }
+        for bytes in [Data([0, 99]), nil] {
+            if let bytes { try bytes.write(to: url) }
+            else { try FileManager.default.removeItem(at: url) }
+            reload()
+            try await wait("读取失败时没有提示") { destination.attachedSheet != nil }
+            destination.endSheet(destination.attachedSheet!, returnCode: .alertFirstButtonReturn)
+            try await wait("读取失败后未恢复") { !editor.reloading && destination.attachedSheet == nil }
+            guard doc.text == "新的观测结果",
+                  try await js("return window.ink.snapshot() === '新的观测结果'") as? Bool == true else {
+                throw Failure(reason: "读取失败导致原文丢失")
+            }
+        }
+        try Data().write(to: url)
+        reload()
+        try await wait("外部清空后没有重新加载空文档") { doc.text.isEmpty && !editor.reloading }
+        guard try await js("return !window.ink.snapshot() && !body.textContent.trim()") as? Bool == true else {
+            throw Failure(reason: "空文档仍显示旧内容")
+        }
+        doc.fileType = "Markdown"
+        _ = try await js("body.focus(); document.execCommand('insertText', false, '新记录'); return true")
+        try await wait("刷新后无法编辑") { doc.isDocumentEdited }
+        try press("s", code: 1)
+        try await wait("刷新后无法正常保存") {
+            try !doc.isDocumentEdited && String(contentsOf: url, encoding: .utf8).contains("新记录")
+        }
+        guard try await js("return document.querySelector('#saved-notice').textContent === '已保存'") as? Bool == true else {
+            throw Failure(reason: "保存提示没有恢复")
+        }
+        _ = try await js("get('open-history').click()")
+        try await wait("未列出历史") {
+            try await js("return get('local-history').querySelectorAll('nav button').length > 2") as? Bool == true
+        }
+        _ = try await js("get('local-history').querySelectorAll('nav button')[1].click()")
+        try await wait("无法预览之前的空白版本") {
+            try await js("return !get('local-history').querySelector('.ws-confirm').disabled") as? Bool == true
+        }
+        _ = try await js("get('local-history').querySelector('.ws-confirm').click()")
+        try await wait("恢复没有标记为未保存") { doc.text.isEmpty && doc.isDocumentEdited }
+        let store = LocalVersions(url)
+        guard try String(contentsOf:url,encoding:.utf8).contains("新记录"),
+              store.read(store.ids[0])?.contains("新记录") == true, store.read("../outside") == nil
+        else { throw Failure(reason:"恢复意外覆盖或未备份当前版本") }
+        for n in 0..<32 { try store.record("测试记录 \(n)", "save") }
+        guard store.ids.count == 30 else { throw Failure(reason:"未限制历史数量") }
+        doc.updateChangeCount(.changeCleared)
+        let tabs = editor.tabGroup
+        guard tabs.members.contains(page) else { throw Failure(reason:"没有同窗口文档") }
+        tabs.join(editor,to:page)
+        guard let group = editor.workspaceGroup, page.workspaceGroup === group else { throw Failure(reason:"分组失败") }
+        editor.editGroup(nil)
+        try await wait("分组设置未打开") { try await js("return get('tab-groups').open") as? Bool == true }
+        _ = try await js("""
+            const d=get('tab-groups'); d.querySelector('input').value='航行笔记';
+            d.querySelectorAll('.ws-colors button')[1].click(); d.querySelector('.ws-confirm').click()
+            """)
+        try await wait("修改分组失败") { editor.workspaceGroup?.name == "航行笔记" && page.workspaceGroup?.color == 1 }
+        tabs.assign(id:group.id,name:"",color:0,keys:[])
+        guard page.workspaceGroup == nil && editor.workspaceGroup == nil else { throw Failure(reason:"取消分组失败") }
+        print("PASS · 外部变化提示、本地历史恢复与分组编辑")
+    }
+}

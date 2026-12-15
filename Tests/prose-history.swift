@@ -84,7 +84,37 @@ extension Verify {
             }
         }
         try await checkMultiPageDeleteHistory(in: web, key: key)
+        try await checkRepeatedUndoPosition(in: web, key: key)
         try await checkLongLineEditing(in: web, key: key)
+    }
+
+    @MainActor private static func checkRepeatedUndoPosition(in web: WKWebView,
+        key: (String, UInt16, NSEvent.ModifierFlags) throws -> Void) async throws {
+        func js(_ script: String) async throws -> Any? {
+            try await web.callAsyncJavaScript(proseSelection + "\n" + script, arguments: [:], in: nil, contentWorld: .page)
+        }
+        _ = try await js("""
+        window.ink.load(Array.from({length:100}, (_, i) => '海岸线观察记录第' + i + '段').join('\\n\\n'));
+        const p = body.querySelectorAll('p')[50];
+        body.focus(); sel.collapse(p.firstChild, 6); p.scrollIntoView({block:'center'});
+        return true;
+        """)
+        for _ in 0..<5 {
+            // Simulate a small caret reveal between beforeinput and the settled edit.
+            _ = try await js("body.addEventListener('input', () => body.scrollTop += 5, {once:true}); return true")
+            try key("\u{7f}", 51, [])
+            _ = try await js("checkpointPendingEdits(editor); return true")
+        }
+        guard let top = try await js("return body.scrollTop") as? Double, top > 0 else {
+            throw CheckError(message: "没有滚动到文档中间")
+        }
+        for step in 1...5 {
+            try key("z", 6, .control)
+            try await Task.sleep(nanoseconds: 70_000_000)
+            guard try await js("return paragraphs[50].textContent.length === \(step + 6) && Math.abs(body.scrollTop - \(top)) <= 1") as? Bool == true else {
+                throw CheckError(message: "连续撤销第 \(step) 次时正文或阅读位置改变")
+            }
+        }
     }
 
     @MainActor private static func checkLongLineEditing(in web: WKWebView,

@@ -1,6 +1,38 @@
 import AppKit
 import UniformTypeIdentifiers
 import ImageIO
+import CryptoKit
+
+// Only a per-file digest lives in the index. Never accept a path from WebKit.
+struct LocalVersions {
+    private let folder: URL
+    private let fm = FileManager.default
+    init(_ url: URL) {
+        let path = url.standardizedFileURL.path
+        let key = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+        let base = ProcessInfo.processInfo.environment["INKLEAF_HISTORY_DIR"].map { URL(fileURLWithPath:$0) }
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("InkLeaf/History")
+        folder = base.appendingPathComponent(key, isDirectory:true)
+    }
+    var ids: [String] {
+        let files = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+        return files.filter { $0.hasSuffix(".md") && Int64($0.prefix(13)) != nil }.sorted(by: >)
+    }
+    func read(_ id: String) -> String? {
+        guard ids.contains(id) else { return nil }
+        return try? String(contentsOf:folder.appendingPathComponent(id), encoding:.utf8)
+    }
+    func record(_ value: String, _ kind: String) throws {
+        let existing = ids
+        if let last = existing.first, read(last) == value { return }
+        try fm.createDirectory(at:folder, withIntermediateDirectories:true, attributes:[.posixPermissions:0o700])
+        let time = max(Int64(Date().timeIntervalSince1970 * 1000), (Int64(existing.first?.prefix(13) ?? "") ?? 0) + 1)
+        let url = folder.appendingPathComponent("\(time)-\(kind)-\(UUID().uuidString).md")
+        try Data(value.utf8).write(to:url, options:.atomic)
+        for old in existing.dropFirst(29) { try? fm.removeItem(at:folder.appendingPathComponent(old)) }
+    }
+}
 
 enum LeafError: LocalizedError {
     case invalidEncoding, editorUnavailable
@@ -12,15 +44,39 @@ enum LeafError: LocalizedError {
     }
 }
 
+// A Finder multi-open can finish before AppKit marks its first window as
+// belonging to the active Space. Only siblings of that open may reuse it.
+@MainActor
+final class DocumentOpenBatch {
+    let screen: NSScreen?
+    weak var group: DocumentTabs?
+
+    static var pointerScreen: NSScreen? {
+        let point = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(point) }
+    }
+
+    init(on screen: NSScreen?) { self.screen = screen }
+
+    func display(_ document: NSDocument) {
+        guard let markdown = document as? MarkdownDocument else {
+            if document.windowControllers.isEmpty { document.makeWindowControllers() }
+            document.showWindows()
+            return
+        }
+        if markdown.windowControllers.isEmpty { markdown.makeWindowControllers(on: screen) }
+        guard let editor = markdown.editorWindow else { return }
+        editor.showWindow(document, on: screen, joining: group)
+        if editor.tabGroup.selected?.window?.screen == screen { group = editor.tabGroup }
+    }
+}
+
 @objc(MarkdownDocument)
 final class MarkdownDocument: NSDocument {
     private(set) var text = ""
-    private var originalText = ""
-    private var savedText = ""
-    private var originalData = Data()
-    private var encoding = String.Encoding.utf8
-    private var signature = Data()
-    private var newline = "\n"
+    private(set) var savedText = ""
+    private var original = FileContents()
+    private(set) var savesInProgress = 0
     weak var editorWindow: EditorWindow?
 
     override init() {
@@ -31,7 +87,12 @@ final class MarkdownDocument: NSDocument {
     override class var autosavesInPlace: Bool { false }
 
     override func makeWindowControllers() {
-        let controller = EditorWindow(document: self, resources: Bundle.main.resourceURL!, joinOpenDocuments: true)
+        makeWindowControllers(on: nil)
+    }
+
+    func makeWindowControllers(on screen: NSScreen?) {
+        let controller = EditorWindow(document: self, resources: Bundle.main.resourceURL!,
+                                      joinOpenDocuments: true, initialScreen: screen)
         addWindowController(controller)
     }
 
@@ -43,15 +104,17 @@ final class MarkdownDocument: NSDocument {
     }
 
     @MainActor
-    static func openFiles(_ urls: ArraySlice<URL>) {
+    static func openFiles(_ urls: ArraySlice<URL>, on screen: NSScreen? = nil) {
+        openFiles(urls, batch: DocumentOpenBatch(on: screen))
+    }
+
+    @MainActor
+    private static func openFiles(_ urls: ArraySlice<URL>, batch: DocumentOpenBatch) {
         guard let url = urls.first else { return }
         NSDocumentController.shared.openDocument(withContentsOf: url, display: false) { document, _, error in
             if let error { NSApp.presentError(error) }
-            if let document {
-                if document.windowControllers.isEmpty { document.makeWindowControllers() }
-                document.showWindows()
-            }
-            openFiles(urls.dropFirst())
+            if let document { batch.display(document) }
+            openFiles(urls.dropFirst(), batch: batch)
         }
     }
 
@@ -74,30 +137,63 @@ final class MarkdownDocument: NSDocument {
         guard window?.attachedSheet == nil,
               files.allSatisfy({ (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == false }) else { return false }
         window?.makeKeyAndOrderFront(nil)
-        openFiles(files[...])
+        openFiles(files[...], on: window?.screen)
         return true
     }
 
+    // Decode into a separate value so a failed or cancelled reload cannot
+    // change the encoding, line endings or save baseline of the open document.
+    struct FileContents {
+        let data: Data
+        let text: String
+        let encoding: String.Encoding
+        let signature: Data
+        let newline: String
+
+        init() {
+            data = Data()
+            text = ""
+            encoding = .utf8
+            signature = Data()
+            newline = "\n"
+        }
+
+        init(_ data: Data) throws {
+            let formats: [(Data, String.Encoding)] = [
+                (Data([0xff, 0xfe, 0x00, 0x00]), .utf32LittleEndian),
+                (Data([0x00, 0x00, 0xfe, 0xff]), .utf32BigEndian),
+                (Data([0xef, 0xbb, 0xbf]), .utf8),
+                (Data([0xff, 0xfe]), .utf16LittleEndian),
+                (Data([0xfe, 0xff]), .utf16BigEndian)
+            ]
+            let (prefix, format) = formats.first { data.starts(with: $0.0) } ?? (Data(), .utf8)
+            guard let raw = String(data: data.dropFirst(prefix.count), encoding: format),
+                  !raw.utf8.contains(0) else { throw LeafError.invalidEncoding }
+            let firstNewline = raw.first { $0 == "\r\n" || $0 == "\n" || $0 == "\r" }
+            self.data = data
+            newline = firstNewline.map(String.init) ?? "\n"
+            encoding = format
+            signature = prefix
+            text = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        }
+
+        func encoded(_ value: String) throws -> Data {
+            if value == text { return data }
+            let normalized = value.replacingOccurrences(of: "\n", with: newline)
+            guard let bytes = normalized.data(using: encoding) else { throw LeafError.invalidEncoding }
+            return signature + bytes
+        }
+    }
+
     override func read(from data: Data, ofType typeName: String) throws {
-        let formats: [(Data, String.Encoding)] = [
-            (Data([0xff, 0xfe, 0x00, 0x00]), .utf32LittleEndian),
-            (Data([0x00, 0x00, 0xfe, 0xff]), .utf32BigEndian),
-            (Data([0xef, 0xbb, 0xbf]), .utf8),
-            (Data([0xff, 0xfe]), .utf16LittleEndian),
-            (Data([0xfe, 0xff]), .utf16BigEndian)
-        ]
-        let (prefix, format) = formats.first { data.starts(with: $0.0) } ?? (Data(), .utf8)
-        guard let raw = String(data: data.dropFirst(prefix.count), encoding: format),
-              !raw.utf8.contains(0) else { throw LeafError.invalidEncoding }
-        let firstNewline = raw.first { $0 == "\r\n" || $0 == "\n" || $0 == "\r" }
-        newline = firstNewline.map(String.init) ?? "\n"
-        encoding = format
-        signature = prefix
-        text = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        savedText = text
-        originalText = text
-        originalData = data
+        adopt(try FileContents(data))
         editorWindow?.loadText()
+    }
+
+    func adopt(_ contents: FileContents) {
+        original = contents
+        text = contents.text
+        savedText = contents.text
     }
 
     override func data(ofType typeName: String) throws -> Data {
@@ -105,10 +201,7 @@ final class MarkdownDocument: NSDocument {
     }
 
     func encodedMarkdown(_ value: String) throws -> Data {
-        if value == originalText { return originalData }
-        let normalized = value.replacingOccurrences(of: "\n", with: newline)
-        guard let data = normalized.data(using: encoding) else { throw LeafError.invalidEncoding }
-        return signature + data
+        try original.encoded(value)
     }
 
     func accept(_ value: String) {
@@ -126,10 +219,19 @@ final class MarkdownDocument: NSDocument {
 
     override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                        completionHandler: @escaping (Error?) -> Void) {
+        guard editorWindow?.reloading != true else {
+            completionHandler(CocoaError(.userCancelled))
+            return
+        }
+        savesInProgress += 1
         Task { @MainActor in
             do {
                 try await editorWindow?.flush()
                 let snapshot = text
+                if fileURL == url, snapshot != savedText, saveOperation == .saveOperation {
+                    let before = savedText
+                    try await Task.detached { try LocalVersions(url).record(before, "save") }.value
+                }
                 super.save(to: url, ofType: typeName, for: saveOperation) { error in
                     if error == nil, [.saveOperation, .saveAsOperation, .autosaveInPlaceOperation].contains(saveOperation) {
                         self.savedText = snapshot
@@ -138,9 +240,13 @@ final class MarkdownDocument: NSDocument {
                             self.editorWindow?.showSavedNotice()
                         }
                     }
+                    self.savesInProgress -= 1
                     completionHandler(error)
                 }
-            } catch { completionHandler(error) }
+            } catch {
+                savesInProgress -= 1
+                completionHandler(error)
+            }
         }
     }
 

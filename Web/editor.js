@@ -49,11 +49,16 @@ function hideSavedNotice() {
 }
 
 function showSavedNotice() {
+  showDocumentNotice("已保存");
+}
+
+function showDocumentNotice(message) {
   const notice = get("saved-notice");
   clearTimeout(savedNoticeTimer);
   notice.style.top = (editor.vditor.toolbar.element.getBoundingClientRect().bottom + 8) + "px";
   notice.hidden = false;
-  notice.innerHTML = inkIcon("tick") + "已保存";
+  notice.innerHTML = inkIcon("tick");
+  notice.append(message);
   savedNoticeTimer = setTimeout(hideSavedNotice, 1500);
 }
 
@@ -471,6 +476,7 @@ const editor = new Vditor("editor", {
     window.ink.readingPosition = installReadingPosition(editor);
     window.ink.folds = installReadingTools(editor);
     window.ink.find = installDocumentFind(editor, publish);
+    window.ink.workspace = installWorkspace();
     window.ink.settings = installSettings(post, outlineController.toggle, () => window.ink.find.open(false));
     post("boot");
     post("settingsGet");
@@ -494,7 +500,21 @@ window.ink = {
     zoom.querySelector('[data-zoom="zoomOut"]').disabled = zoomPercent <= 50;
     zoom.querySelector('[data-zoom="zoomIn"]').disabled = zoomPercent >= 200;
   },
+  reloadFromDisk(value, expected, session = 0) {
+    // A native read or a discard prompt may finish after another keystroke.
+    if (!this.ready || composing || snapshot() !== expected) return false;
+    this.workspace.changed(null);
+    if (value === expected) {
+      showDocumentNotice("文件已是最新");
+    } else {
+      this.load(value, this.readingPosition.capture(), session);
+      showDocumentNotice("已重新加载");
+    }
+    return true;
+  },
   load(value, position = null, session = 0) {
+    this.session = session;
+    this.workspace.reset();
     this.ready = false;
     this.find.reset();
     this.folds.reset();
@@ -546,10 +566,11 @@ get("view-zoom").addEventListener("click", event => {
 });
 installCodeCopy(root);
 document.addEventListener("keydown", event => {
-  if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
+  const key = event.key.toLowerCase();
+  if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && (key === "s" || key === "r")) {
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (event.isTrusted && !event.repeat) post("save");
+    if (event.isTrusted && !event.repeat) post(key === "s" ? "save" : "reload");
   }
 }, true);
 root.addEventListener("input", () => queueMicrotask(publish));

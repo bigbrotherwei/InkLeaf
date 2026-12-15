@@ -26,17 +26,21 @@ enum VerifyFinderOpen {
     }
 
     // Layer, owner and bounds are available without screen-recording or Accessibility access.
-    static func documentWindows(of pid: pid_t) -> [CGWindowID] {
+    static func documentWindows(of pid: pid_t) -> [CGWindowID: CGRect] {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                  kCGNullWindowID) as? [[String: Any]] ?? []
-        return windows.compactMap { window in
+        var result = [CGWindowID: CGRect]()
+        for window in windows {
             guard window[kCGWindowOwnerPID as String] as? pid_t == pid,
                   window[kCGWindowLayer as String] as? Int == 0,
                   let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
                   let width = bounds["Width"], let height = bounds["Height"],
-                  width.doubleValue > 350, height.doubleValue > 200 else { return nil }
-            return window[kCGWindowNumber as String] as? CGWindowID
+                  width.doubleValue > 350, height.doubleValue > 200,
+                  let x = bounds["X"], let y = bounds["Y"],
+                  let id = window[kCGWindowNumber as String] as? CGWindowID else { continue }
+            result[id] = CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue)
         }
+        return result
     }
 
     @MainActor static func run() async throws {
@@ -57,6 +61,8 @@ enum VerifyFinderOpen {
         config.addsToRecentItems = false
         config.activates = false
         config.arguments = ["-ApplePersistenceIgnoreState", "YES"]
+        let screens = NSScreen.screens
+        let expected = screens.first { $0.frame.contains(NSEvent.mouseLocation) }
         let launched = try await NSWorkspace.shared.open(files, withApplicationAt: target, configuration: config)
         guard launched.bundleURL?.resolvingSymlinksInPath().path == target.path,
               !existing.contains(where: { $0.processIdentifier == launched.processIdentifier }) else {
@@ -64,12 +70,19 @@ enum VerifyFinderOpen {
         }
         defer { _ = launched.terminate() }
 
-        var prior: [CGWindowID] = [], stable = 0
+        var prior: [CGWindowID: CGRect] = [:], stable = 0
         for _ in 0..<100 {
             if launched.isTerminated { throw CheckError("发行应用提前退出") }
             let visible = documentWindows(of: launched.processIdentifier)
             stable = visible.count == 1 && visible == prior ? stable + 1 : 0
-            if stable >= 18 { return }
+            if stable >= 18, let frame = visible.values.first {
+                if screens.count > 1, let expected, expected.frame.contains(NSEvent.mouseLocation) {
+                    let center = NSPoint(x: frame.midX, y: screens[0].frame.maxY - frame.midY)
+                    guard expected.frame.contains(center) else { throw CheckError("文件没有在鼠标所在显示器打开") }
+                    print("PASS · 文档窗口位于打开文件的显示器")
+                }
+                return
+            }
             prior = visible
             try await Task.sleep(nanoseconds: 150_000_000)
         }

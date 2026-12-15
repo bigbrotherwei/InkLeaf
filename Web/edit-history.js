@@ -170,10 +170,11 @@ function installEditHistory(editor) {
       const undoing = action === "undo";
       const mark = bookmarks.get(history.wysiwyg[undoing ? "undoStack" : "redoStack"].at(-1));
       const source = undoing ? mark?.redo : mark?.undo, target = undoing ? mark?.undo : mark?.redo;
-      // A multi-paragraph deletion joins its ends. If the reader stayed at
-      // that join, keep the restored prose selection in its original position.
+      // Only a cross-page join needs to follow the old selection. Replaying
+      // small caret-reveal scrolls here makes each undo move the page again.
       if (source && target && !source.inTable && !target.inTable &&
-          Math.abs(view.top - source.top) <= 1 && target.top !== source.top) {
+          mark.undo.anchor.path[0] !== mark.undo.focus.path[0] &&
+          Math.abs(view.top - source.top) <= 1 && Math.abs(target.top - source.top) >= body.clientHeight) {
         view.top = target.top;
         view.anchor = null;
       }
