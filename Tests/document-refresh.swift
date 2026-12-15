@@ -98,7 +98,12 @@ enum VerifyDocumentRefresh {
                 else { destination.firstResponder?.keyUp(with: event) }
             }
         }
-        _ = try await js("body.scrollTop = 1200; return true")
+        _ = try await js("""
+            if (!get("editor").classList.contains("with-outline")) editor.vditor.toolbar.elements.outline.firstElementChild.click();
+            body.scrollTop = 1200;
+            window.outlineBeforeNotice = get("document-outline").getBoundingClientRect().toJSON();
+            return true
+            """)
         let newer = "潮位变化\n\n" + article
         let data = Data([0xff, 0xfe]) + newer.replacingOccurrences(of: "\n", with: "\r\n").data(using: .utf16LittleEndian)!
         try data.write(to: url, options: .atomic)
@@ -106,6 +111,15 @@ enum VerifyDocumentRefresh {
         try await wait("外部修改提示未出现") {
             try await js("return !get('external-file').hidden") as? Bool == true
         }
+        guard try await js("""
+            const panel = get("document-outline").getBoundingClientRect();
+            const notice = get("external-file").getBoundingClientRect();
+            const content = body.parentElement.getBoundingClientRect();
+            const handle = get("outline-divider").getBoundingClientRect();
+            return panel.width > 0 && panel.top === outlineBeforeNotice.top && panel.bottom === outlineBeforeNotice.bottom &&
+                handle.top === panel.top && notice.left >= panel.right && notice.bottom <= content.top &&
+                body.scrollTop === 1200;
+            """) as? Bool == true else { throw Failure(reason:"重新加载提示挤动了大纲或遮挡正文") }
         _ = try await js("get('external-file').querySelector('button').click()")
         guard doc.text == article else { throw Failure(reason:"提示时改写了文档") }
         try press("r", code: 15)

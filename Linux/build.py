@@ -76,7 +76,7 @@ Maintainer: InkLeaf contributors <bigbrotherwei@users.noreply.github.com>
 Section: editors
 Priority: optional
 Installed-Size: {(total_size + 1023) // 1024}
-Depends: pkexec | policykit-1, python3 (>= 3.8), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 (>= 2.40) | gir1.2-webkit2-4.0 (>= 2.38.6)
+Depends: pkexec | policykit-1, python3 (>= 3.8), python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 (>= 2.40) | gir1.2-webkit2-4.0 (>= 2.38.6)
 Homepage: https://github.com/bigbrotherwei/InkLeaf
 Description: InkLeaf desktop Markdown editor
  Edit Markdown visually with tables, images, diagrams and syntax highlighting.

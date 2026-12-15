@@ -55,7 +55,7 @@ function showSavedNotice() {
 function showDocumentNotice(message) {
   const notice = get("saved-notice");
   clearTimeout(savedNoticeTimer);
-  notice.style.top = (editor.vditor.toolbar.element.getBoundingClientRect().bottom + 8) + "px";
+  notice.style.top = (editor.vditor.wysiwyg.element.parentElement.getBoundingClientRect().top + 8) + "px";
   notice.hidden = false;
   notice.innerHTML = inkIcon("tick");
   notice.append(message);

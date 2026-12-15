@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -10,7 +11,21 @@ using System.Windows.Forms;
 
 namespace InkLeaf.Windows {
     internal sealed class EditorWindow : Form {
-        private readonly TabControl tabs = new TabControl {
+        // Windows paints individual tab items with separate clip regions.
+        // Paint each continuous group contour after the native strip has finished.
+        private sealed class DocumentStrip : TabControl {
+            internal Action<Graphics> DrawContours;
+            protected override void WndProc(ref Message message) {
+                const int WM_PAINT = 0x000F, WM_PRINTCLIENT = 0x0318;
+                base.WndProc(ref message);
+                if (DrawContours == null || !IsHandleCreated || IsDisposed) return;
+                if (message.Msg == WM_PAINT || (message.Msg == WM_PRINTCLIENT && message.WParam != IntPtr.Zero)) {
+                    using (var canvas = message.Msg == WM_PAINT ? CreateGraphics() : Graphics.FromHdc(message.WParam))
+                        DrawContours(canvas);
+                }
+            }
+        }
+        private readonly DocumentStrip tabs = new DocumentStrip {
             Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed,
             ItemSize = new Size(150, 29), ShowToolTips = true, AccessibleName = "文档标签"
         };
@@ -111,6 +126,7 @@ namespace InkLeaf.Windows {
             MainMenuStrip = menu;
             BuildMenu();
             tabs.DrawItem += DrawTab;
+            tabs.DrawContours = DrawContours;
             tabs.SelectedIndexChanged += (_, __) => PresentActive();
             tabs.MouseDown += TabMouseDown;
             tabs.MouseMove += TabMouseMove;
@@ -257,6 +273,43 @@ namespace InkLeaf.Windows {
             int size = Math.Min(tab.Height, 22 * DeviceDpi / 96);
             return new Rectangle(tab.Right-size-3, tab.Top+(tab.Height-size)/2, size, size);
         }
+        private void DrawContours(Graphics canvas) {
+            if (rebuilding || tabs.TabCount == 0) return;
+            float scale = DeviceDpi / 96f;
+            float bottom = Math.Min(tabs.ClientSize.Height-2*scale,tabs.ItemSize.Height);
+            float top = 2*scale;
+            if (bottom-top < 16*scale) return;
+            canvas.SmoothingMode = SmoothingMode.AntiAlias;
+            for (int start=0; start<tabs.TabCount; start++) {
+                var first=(EditorPage)tabs.TabPages[start].Tag;
+                var group=first.Group;
+                if (group == null || group.Folded) continue;
+                int end=start;
+                while (end+1 < tabs.TabCount && ((EditorPage)tabs.TabPages[end+1].Tag).Group == group) end++;
+                var head=tabs.GetTabRect(start);
+                var tail=tabs.GetTabRect(end);
+                float x=head.Left+3*scale, finish=tail.Right-2*scale;
+                var tint=Color.FromArgb(accents[group.color] | unchecked((int)0xff000000));
+                using (var pen=new Pen(tint,2*scale) { StartCap=LineCap.Round, EndCap=LineCap.Round })
+                using (var path=new GraphicsPath()) {
+                    if (tabs.SelectedIndex >= start && tabs.SelectedIndex <= end) {
+                        var active=tabs.GetTabRect(tabs.SelectedIndex);
+                        float left=tabs.SelectedIndex == start ? Chip(first,head).Right+4*scale : active.Left+scale;
+                        float right=active.Right-6*scale;
+                        float foot=4*scale, cap=9*scale;
+                        path.AddLine(x,bottom,left-foot,bottom);
+                        path.AddArc(left-2*foot,bottom-2*foot,2*foot,2*foot,90,-90);
+                        path.AddArc(left,top,2*cap,2*cap,180,90);
+                        path.AddArc(right-2*cap,top,2*cap,2*cap,270,90);
+                        path.AddArc(right,bottom-2*foot,2*foot,2*foot,180,-90);
+                        x=right+foot;
+                    }
+                    path.AddLine(x,bottom,finish,bottom);
+                    canvas.DrawPath(pen,path);
+                }
+                start=end;
+            }
+        }
         private void DrawTab(object sender, DrawItemEventArgs e) {
             if (rebuilding || e.Index < 0 || e.Index >= tabs.TabCount) return;
             var tab = tabs.TabPages[e.Index];
@@ -268,8 +321,6 @@ namespace InkLeaf.Windows {
             var group=owner.Group;
             if (group != null) {
                 var tint=Color.FromArgb(accents[group.color] | unchecked((int)0xff000000));
-                using (var line=new SolidBrush(tint))
-                    e.Graphics.FillRectangle(line,e.Bounds.Left,e.Bounds.Bottom-2,e.Bounds.Width,2);
                 var chip=Chip(owner,e.Bounds);
                 if (!chip.IsEmpty) {
                     using (var fill=new SolidBrush(Color.FromArgb(76,tint))) e.Graphics.FillRectangle(fill,chip);
@@ -277,9 +328,10 @@ namespace InkLeaf.Windows {
                     using (var normal = new Font(tabs.Font,FontStyle.Regular))
                         TextRenderer.DrawText(e.Graphics,label,normal,chip,Color.FromArgb(57,60,66),
                             TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
-                    text=Rectangle.FromLTRB(chip.Right+3,text.Top,text.Right,text.Bottom);
+                    text=Rectangle.FromLTRB(chip.Right+10*DeviceDpi/96,text.Top,text.Right,text.Bottom);
                 }
             }
+            if (group != null && !group.Folded) text.Width = Math.Max(1,text.Width-3*DeviceDpi/96);
             if (group?.Folded != true) TextRenderer.DrawText(e.Graphics,tab.Text,tabs.Font,text, SystemColors.ControlText,
                 TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(e.Graphics,"×",tabs.Font,close,SystemColors.GrayText,

@@ -1,5 +1,12 @@
+/* Keep the full-height rail and its resize handle independent of the notice. */
+#editor .vditor-content.has-file-notice {
+  display:grid; grid-template-columns:auto minmax(0,1fr); grid-template-rows:auto minmax(0,1fr);
+}
+#editor .has-file-notice > .vditor-outline {grid-column:1; grid-row:1 / -1}
+#editor .has-file-notice > .vditor-wysiwyg {grid-column:2; grid-row:2; min-height:0}
 #external-file:not([hidden]) {
-  display:flex; align-items:center; gap:8px; flex:none; margin-left:var(--visible-outline-width,0);
+  grid-column:2; grid-row:1; display:flex; align-items:center; gap:8px;
+  margin:10px clamp(8px,1.4vw,20px) 0; border-radius:8px;
   background:#f0f6ff; padding:6px 18px; color:#35537d; font:13px/1.5 var(--ui-font);
 }
 #external-file span, .ws-head span, .ws-pages span {

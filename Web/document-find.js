@@ -113,7 +113,7 @@ function installDocumentFind(editor, publish) {
     replaceRow.hidden = !show;
     expand.setAttribute("aria-expanded", String(show));
   }
-  function position() { bar.style.top = (state.toolbar.element.getBoundingClientRect().bottom + 5) + "px"; }
+  function position() { bar.style.top = (body.parentElement.getBoundingClientRect().top + 5) + "px"; }
   function paint(scroll) {
     const current = results[index];
     revealStyle.textContent = "";
@@ -261,7 +261,9 @@ function installDocumentFind(editor, publish) {
     expandReplace(withReplace); position(); query.focus({preventScroll:true}); query.select(); refresh(true);
   }
   const observer = new MutationObserver(() => { if (!bar.hidden) refresh(); });
-  new ResizeObserver(() => { if (!bar.hidden) position(); }).observe(state.toolbar.element);
+  const layoutObserver = new ResizeObserver(() => { if (!bar.hidden) position(); });
+  layoutObserver.observe(state.toolbar.element);
+  layoutObserver.observe(body.parentElement);
   query.addEventListener("input", () => { index = 0; refresh(true); });
   bar.addEventListener("click", event => {
     const action = event.target.closest("button")?.dataset.find;

@@ -77,7 +77,10 @@ def press(*args):
 def focus_document(window):
     window.present()
     window.web.grab_focus()
-    wid = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name", "Smoke 文档.md"], text=True).splitlines()[-1]
+    # An export dialog can disappear during xdotool's global X_QueryTree scan.
+    # Focus this editor's own X11 window directly instead.
+    from gi.repository import GdkX11
+    wid = str(GdkX11.X11Window.get_xid(window.get_toplevel().get_window()))
     press("windowfocus", "--sync", wid)
     return wid
 
@@ -222,6 +225,7 @@ def check_file_drop(window):
     })()""")
     wait_for(lambda: first.group and first.group is second.group, "tab group membership")
     assert first.group["color"] == 2 and first.group["name"] == "沿海路线"
+    assert host.group_overlay and first.group_tint == second.group_tint
     first.chip.clicked()
     wait_for(lambda: not second.get_visible(), "collapse grouped tabs")
     host.cycle(1)
@@ -541,6 +545,13 @@ saved += "\r\n\r\n潮汐记录已更新\r\n".encode()
 document.write_bytes(saved)
 wait_for(lambda: evaluate(window, "!document.getElementById('external-file').hidden"), "external change banner")
 assert "潮汐记录已更新" not in window.current
+assert evaluate(window, """(() => {
+  const panel = document.getElementById('document-outline').getBoundingClientRect();
+  const notice = document.getElementById('external-file').getBoundingClientRect();
+  const top = editor.vditor.toolbar.element.getBoundingClientRect().bottom;
+  return (!panel.width || (panel.top === top && notice.left >= panel.right)) &&
+    notice.bottom <= editor.vditor.wysiwyg.element.parentElement.getBoundingClientRect().top;
+})()""")
 press("key", "ctrl+r")
 wait_for(lambda: "潮汐记录已更新" in window.current and not window.saving, "Ctrl+R after external change")
 assert window.current == window.document.saved and document.read_bytes() == saved

@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 import json
+import math
 import sys
 import tempfile
 import uuid
@@ -679,6 +680,7 @@ class DocumentWindow(Gtk.ApplicationWindow):
         self.notebook.connect("switch-page", self.switched)
         self.notebook.connect("create-window", self.create_drag_window)
         self.rebuilding = False
+        self.group_overlay = None
         self.drop_targets = []
         self.drag_source = None
         self.notebook.connect("page-added", self.page_added)
@@ -797,6 +799,8 @@ class DocumentWindow(Gtk.ApplicationWindow):
 
     def switched(self, notebook, page, index):
         self.set_title(page.caption.get_text() + " — 轻页")
+        if self.group_overlay:
+            notebook.queue_draw()
         def focus():
             if page.get_toplevel() is self and self.active_page is page and page.ready:
                 page.web.grab_focus()
@@ -867,6 +871,53 @@ class DocumentWindow(Gtk.ApplicationWindow):
             page.group["folded"] = not page.group["folded"]
             self.draw_groups()
 
+    def paint_groups(self, notebook, cr):
+        # Use one coordinate system for the whole row, including the spaces
+        # GTK places between native tab labels. Leave offscreen tabs clipped.
+        selected = self.active_page
+        if not selected:
+            return False
+        origin = selected.translate_coordinates(notebook, 0, 0)
+        if not origin or origin[1] < 22 or cr.clip_extents()[1] >= origin[1]:
+            return False
+        bottom = origin[1] - 2
+        bands = {}
+        for page in notebook.get_children():
+            group = page.group
+            if not group or group["folded"]:
+                continue
+            tab = notebook.get_tab_label(page)
+            if not tab or not tab.get_mapped():
+                continue
+            at = tab.translate_coordinates(notebook, 0, 0)
+            if not at:
+                continue
+            x, y = at
+            end = x + tab.get_allocated_width()
+            band = bands.setdefault(group["id"], [page.group_tint, x - 5, end + 5, None])
+            band[2] = end + 5
+            if page is selected:
+                start = page.caption.translate_coordinates(notebook, 0, 0)
+                if start:
+                    band[3] = (start[0] - 4, end + 1, max(2, y - 3))
+        cr.save()
+        cr.set_line_width(2)
+        cr.set_line_cap(1)  # CAIRO_LINE_CAP_ROUND
+        for tint, start, end, active in bands.values():
+            cr.set_source_rgb(*tint)
+            cr.move_to(start, bottom)
+            if active:
+                left, right, top = active
+                r = min(10, (bottom-top)/2)
+                cr.arc_negative(left-4, bottom-4, 4, math.pi/2, 0)
+                cr.arc(left+r, top+r, r, math.pi, math.pi*1.5)
+                cr.arc(right-r, top+r, r, math.pi*1.5, math.pi*2)
+                cr.arc_negative(right+4, bottom-4, 4, math.pi, math.pi/2)
+            cr.line_to(end, bottom)
+            cr.stroke()
+        cr.restore()
+        return False
+
     def draw_groups(self):
         if self.rebuilding:
             return
@@ -895,10 +946,18 @@ class DocumentWindow(Gtk.ApplicationWindow):
                               ("#9975e6","#eee4ff"),("#e978a2","#ffddea"),("#e5b839","#fff2c3"),
                               ("#3eb5c0","#d7f5f6")][group["color"]]
                 page.chip.set_label(group["name"] + (f"  {len(peers)}" if folded else ""))
-                css = (f"box {{border-bottom: 2px solid {tint};}}"
-                       f"button {{background: {fill}; color: #393c42; font-weight: 400; "
+                page.group_tint = tuple(int(tint[i:i+2], 16)/255 for i in (1, 3, 5))
+                css = (f"button {{background: {fill}; color: #393c42; font-weight: 400; "
                        "border-radius: 7px; padding: 2px 8px; min-height: 20px; box-shadow: none;}")
                 page.group_style.load_from_data(css.encode())
+            if any(p.group for p in pages):
+                if not self.group_overlay:
+                    gi.require_foreign("cairo")
+                    self.group_overlay = self.notebook.connect_after("draw", self.paint_groups)
+            elif self.group_overlay:
+                self.notebook.disconnect(self.group_overlay)
+                self.group_overlay = None
+            self.notebook.queue_draw()
         finally:
             self.rebuilding = False
 

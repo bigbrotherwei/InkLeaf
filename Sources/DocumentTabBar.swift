@@ -416,16 +416,47 @@ private final class DocumentTab: NSView {
         closeButton.frame = NSRect(x: bounds.width - 27, y: mid - 11, width: 22, height: 22)
     }
     override func draw(_ dirtyRect: NSRect) {
-        let tint = editor?.workspaceGroup?.tint
-        if let tint, !selected {
-            tint.setFill()
-            NSRect(x:0,y:bounds.height-2,width:bounds.width,height:2).fill()
-        }
-        guard selected else { return }
+        guard selected, editor?.workspaceGroup == nil else { return }
         let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
         NSColor.white.setFill(); p.fill()
-        (tint ?? NSColor(srgbRed: 220/255, green: 223/255, blue: 228/255, alpha: 1)).setStroke()
+        NSColor(srgbRed: 220/255, green: 223/255, blue: 228/255, alpha: 1).setStroke()
         p.lineWidth = 1; p.stroke()
+    }
+}
+
+// One stroke per expanded group. The selected tab interrupts the baseline
+// with an open-bottom arch, so adjacent tabs never draw overlapping borders.
+private final class DocumentStrip: NSView {
+    struct Band: Equatable {
+        let start: CGFloat
+        var end: CGFloat
+        let tint: NSColor
+        var active: NSRect?
+    }
+    var bands: [Band] = [] { didSet { if bands != oldValue { needsDisplay = true } } }
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let floorY = bounds.maxY - 1
+        for band in bands where band.end >= dirtyRect.minX && band.start <= dirtyRect.maxX {
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x:band.start, y:floorY))
+            if let frame = band.active {
+                let left = frame.minX + 1, right = frame.maxX - 1
+                let top: CGFloat = 1
+                path.appendArc(from: .init(x:left, y:floorY), to: .init(x:left, y:top), radius:9)
+                path.appendArc(from: .init(x:left, y:top), to: .init(x:right, y:top), radius:12)
+                path.appendArc(from: .init(x:right, y:top), to: .init(x:right, y:floorY), radius:12)
+                path.appendArc(from: .init(x:right, y:floorY), to: .init(x:band.end, y:floorY), radius:9)
+                NSColor.white.setFill()
+                path.fill()
+            }
+            path.line(to: .init(x:band.end, y:floorY))
+            path.lineWidth = 2
+            path.lineCapStyle = .round
+            band.tint.setStroke()
+            path.stroke()
+        }
     }
 }
 
@@ -464,7 +495,7 @@ final class DocumentTabBar: NSView {
     private weak var lastSelected: DocumentTab?
     private var lastSelectionFrame = NSRect.zero
     private var lastViewportWidth: CGFloat = 0
-    private let strip = NSView()
+    private let strip = DocumentStrip()
     private var tabs: [DocumentTab] = []
     private let add = NSButton()
     private let search = NSButton()
@@ -529,6 +560,7 @@ final class DocumentTabBar: NSView {
         outlineToggle.target = self
         outlineToggle.action = #selector(toggleOutline)
         addSubview(brandIcon); addSubview(brandName); addSubview(outlineToggle)
+        scroll.automaticallyAdjustsContentInsets = false
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.hasHorizontalScroller = false
@@ -608,7 +640,7 @@ final class DocumentTabBar: NSView {
 
     override func layout() {
         super.layout()
-        let tabHeight: CGFloat = 34, yCenter = Self.trafficHeight + Self.rowHeight / 2
+        let tabHeight: CGFloat = 36, yCenter = Self.trafficHeight + Self.rowHeight / 2
         let width = brandWidth, leading = width + 8
         let iconSize: CGFloat = width < 90 ? 24 : 32
         brandIcon.frame = NSRect(x: width < 144 ? 9 : 17, y: yCenter - iconSize / 2, width: iconSize, height: iconSize)
@@ -631,17 +663,22 @@ final class DocumentTabBar: NSView {
         var x: CGFloat = 0
         var selected: DocumentTab?
         let chipWidths = chips.mapValues { min(160, ceil($0.attributedTitle.size().width) + 18) }
-        let chipSpace = chipWidths.values.reduce(CGFloat.zero) { $0 + $1 + 9 }
+        let expandedGroups = Set(tabs.compactMap { $0.isHidden ? nil : $0.editor?.workspaceGroup?.id })
+        let chipSpace = chipWidths.values.reduce(CGFloat.zero) { $0 + $1 + 12 } + CGFloat(expandedGroups.count) * 10
         let visibleCount = CGFloat(max(1, tabs.filter { !$0.isHidden }.count))
         let tabLimit = max(110, floor((available - chipSpace) / visibleCount) - 2)
         var drawn = Set<String>()
         var selectedChip: NSButton?
-        for tab in tabs {
+        var bands: [String:DocumentStrip.Band] = [:]
+        for (index, tab) in tabs.enumerated() {
             if let group = tab.editor?.workspaceGroup, let chip = chips[group.id] {
                 if drawn.insert(group.id).inserted {
                     let w = chipWidths[group.id] ?? 0
-                    chip.frame = NSRect(x:x+3,y:5,width:w,height:24)
-                    x += w + 9
+                    chip.frame = NSRect(x:x+3,y:(tabHeight-24)/2,width:w,height:24)
+                    if !group.folded {
+                        bands[group.id] = .init(start:chip.frame.minX+1, end:chip.frame.maxX, tint:group.tint)
+                    }
+                    x += w + 12
                 }
                 if tab.isHidden && tab.selected { selectedChip = chip }
             }
@@ -649,8 +686,16 @@ final class DocumentTabBar: NSView {
             let width = min(tab.naturalWidth, tabLimit)
             tab.frame = NSRect(x:x, y:0, width:width, height:tabHeight)
             x += width + 2
+            if let group = tab.editor?.workspaceGroup, !group.folded {
+                if tab.selected { bands[group.id]?.active = tab.frame }
+                if index + 1 == tabs.count || tabs[index + 1].editor?.workspaceGroup !== group {
+                    bands[group.id]?.end = tab.frame.maxX + 9
+                    x += 10
+                }
+            }
             if tab.selected { selected = tab }
         }
+        strip.bands = bands.values.sorted { $0.start < $1.start }
         let visible = min(available, max(1,x))
         scroll.frame = NSRect(x:leading,y:yCenter - tabHeight/2,width:visible,height:tabHeight)
         strip.frame = NSRect(x:0,y:0,width:max(visible,x),height:tabHeight)

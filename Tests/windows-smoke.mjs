@@ -469,6 +469,13 @@ async function checkDocumentEditing() {
     await writeFile(documentPath, external);
     await until('External modification not detected', () => evaluate(
       "!document.getElementById('external-file').hidden && !ink.snapshot().includes('潮汐记录已更新')"));
+    assert(await evaluate(`(() => {
+      const panel = document.getElementById('document-outline').getBoundingClientRect();
+      const notice = document.getElementById('external-file').getBoundingClientRect();
+      const top = editor.vditor.toolbar.element.getBoundingClientRect().bottom;
+      return (!panel.width || (panel.top === top && notice.left >= panel.right)) &&
+        notice.bottom <= editor.vditor.wysiwyg.element.parentElement.getBoundingClientRect().top;
+    })()`), 'External change notice displaced the outline or covered the document');
     for (const type of ['rawKeyDown', 'keyUp']) {
       await send('Input.dispatchKeyEvent', {type, key:'r', code:'KeyR', modifiers:2, windowsVirtualKeyCode:82});
     }

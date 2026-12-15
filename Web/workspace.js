@@ -90,14 +90,16 @@ function installWorkspace() {
   banner.hidden = true;
   banner.setAttribute("role", "status");
   banner.innerHTML = '<span>原文件已在其他程序中修改</span><button>稍后</button><button>重新加载</button>';
-  editor.vditor.toolbar.element.after(banner);
+  const pane = editor.vditor.wysiwyg.element.parentElement;
+  pane.before(banner);
   let stamp = null, ignored = null;
   function changed(next) {
     stamp = next;
     if (!next) ignored = null;
     banner.hidden = !next || next === ignored;
+    pane.parentElement.classList.toggle("has-file-notice", !banner.hidden);
   }
-  banner.querySelector("button").onclick = () => { ignored = stamp; banner.hidden = true; };
+  banner.querySelector("button").onclick = () => { ignored = stamp; changed(stamp); };
   banner.lastElementChild.onclick = () => post("reload");
   const check = () => {
     if (ink.ready && ink.hasFile && !document.hidden && document.hasFocus()) post("checkFile");
