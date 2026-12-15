@@ -138,7 +138,10 @@ enum VerifyClose {
                 throw CheckError(message: "标签数量、顺序或编辑器边界有误：\(labels), 栏 \(rect), 正文 \(frame(editor.web))")
             }
             let plus = try button(in: strip, id: "newTab"), search = try button(in: strip, id: "find")
-            guard !plus.visibleRect.isEmpty, !search.visibleRect.isEmpty, frame(plus).maxX <= frame(search).minX + 1,
+            let open = try button(in: strip, id: "openDocument")
+            guard !open.visibleRect.isEmpty, frame(plus).maxX <= frame(open).minX + 1,
+                  frame(open).maxX <= frame(search).minX + 1, abs(frame(open).midY - frame(search).midY) <= 1,
+                  !plus.visibleRect.isEmpty, !search.visibleRect.isEmpty,
                   abs(frame(plus).midY - frame(search).midY) <= 3 else { throw CheckError(message: "新建与查找按钮被遮挡或高度不齐") }
             let toggle = try button(in: strip, id: "outlineToggle")
             guard let brand = views(strip, "brandIcon").first as? NSImageView, brand.image?.isValid == true,
@@ -224,6 +227,9 @@ enum VerifyClose {
         }
 
         firstEditor.window?.makeKeyAndOrderFront(nil)
+        try await wait("独立窗口关闭后原窗口未回到当前桌面") {
+            firstEditor.window?.isOnActiveSpace == true || firstEditor.window?.isKeyWindow == true
+        }
         let tabMarkdown = ([tabName] + (1...75).map { "说明段落 " + String($0) }).joined(separator:"\n\n")
         let (tabDoc, tabEditor, tabFile) = try open(tabName, content:tabMarkdown)
         defer { if isOpen(tabDoc) { tabDoc.close() } }
@@ -264,6 +270,24 @@ enum VerifyClose {
             }
             return event
         }
+        let source = frame(try tabControl(thirdEditor, name: thirdName + ".md", id: "tabSelect"))
+        let peer = frame(try tabControl(thirdEditor, name: tabName + ".md", id: "tabSelect"))
+        let landing = NSPoint(x:peer.midX, y:peer.midY)
+        NSApp.postEvent(try mouseEvent(.leftMouseUp, landing, in:host), atStart:true)
+        NSApp.postEvent(try mouseEvent(.leftMouseDragged, landing, in:host), atStart:true)
+        host.sendEvent(try mouseEvent(.leftMouseDown, NSPoint(x:source.midX,y:source.midY), in:host))
+        try await wait("拖动到同窗口文档没有创建分组") {
+            thirdEditor.workspaceGroup != nil && thirdEditor.workspaceGroup === tabEditor.workspaceGroup
+        }
+        let chip = try button(in:bar(thirdEditor), id:"workspaceGroup")
+        try click(chip)
+        try await wait("没有收起分组") { thirdEditor.workspaceGroup?.folded == true }
+        guard thirdEditor.tabGroup.members.count == 4 else { throw CheckError(message:"折叠分组时丢失了文档") }
+        try click(chip)
+        try await wait("没有展开分组") { thirdEditor.workspaceGroup?.folded == false }
+        thirdEditor.tabGroup.assign(id:thirdEditor.workspaceGroup!.id,name:"",color:0,keys:[])
+        try checkStrip(thirdEditor, expected:names + [detachedEditor.documentName])
+        print("PASS · 同窗口拖动分组、收起、展开与取消分组")
         // Post the full sequence through AppKit: mousedown selects an initially
         // inactive tab, dragging it out must then move that same document.
         NSApp.activate(ignoringOtherApps: true)

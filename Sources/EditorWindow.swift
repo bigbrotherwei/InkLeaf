@@ -210,7 +210,11 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         func available(_ editor: EditorWindow) -> Bool {
             guard editor !== self, editor.participatesInWorkspace, !editor.closing,
                   let host = editor.window, host.isVisible, !host.isMiniaturized,
-                  host.attachedSheet == nil, host.isOnActiveSpace || editor.tabGroup === group else { return false }
+                  host.attachedSheet == nil else { return false }
+            // A just-revealed key window may not yet have its Space flag updated.
+            // Finder opens still require the requested screen and active Space.
+            guard host.isOnActiveSpace || editor.tabGroup === group ||
+                    (screen == nil && host.isKeyWindow) else { return false }
             return screen == nil || host.screen == screen
         }
         if !presented {

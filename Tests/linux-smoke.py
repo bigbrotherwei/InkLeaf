@@ -82,7 +82,7 @@ def focus_document(window):
     return wid
 
 
-def drag_tab(page, destination):
+def drag_tab(page, destination, within=False):
     def center(widget):
         host = widget.get_toplevel()
         _, wx, wy = host.get_window().get_origin()
@@ -100,7 +100,10 @@ def drag_tab(page, destination):
     try:
         # Leave the notebook header vertically before entering the other
         # window. Horizontal movement within a header just reorders tabs.
-        for x, y in [(sx, sy + 96), (sx, sy + 110), (dx, dy + 12), (dx, dy)]:
+        steps = [(sx, sy + 96), (sx, sy + 110), (dx, dy + 12), (dx, dy)]
+        if within:
+            steps = [(sx + (dx - sx) * i // 8, sy) for i in range(1, 9)]
+        for x, y in steps:
             settle()
             press("mousemove", str(x), str(y))
         settle()
@@ -225,6 +228,11 @@ def check_file_drop(window):
     wait_for(lambda: second.get_visible() and host.active_page is second, "open folded document")
     host.assign_group(dict(id=first.group["id"], name="", keys=[], color=0))
     assert not first.group and not second.group
+    first.present()
+    drag_tab(second, first, within=True)
+    wait_for(lambda: first.group and first.group is second.group, "native drag to group tabs", timeout=5)
+    host.assign_group(dict(id=first.group["id"], name="", keys=[], color=0))
+    print("PASS GTK drag to group, fold, open, ungroup", flush=True)
     first.present()
     check_tab_transfer(host, first, second)
     # This button was constructed by a previous owner of the tab.

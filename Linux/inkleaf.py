@@ -680,8 +680,10 @@ class DocumentWindow(Gtk.ApplicationWindow):
         self.notebook.connect("create-window", self.create_drag_window)
         self.rebuilding = False
         self.drop_targets = []
+        self.drag_source = None
         self.notebook.connect("page-added", self.page_added)
         self.notebook.connect("button-press-event", self.tab_press)
+        self.notebook.connect("button-release-event", self.tab_release)
         self.notebook.connect("page-reordered", self.reordered)
         self.notebook.connect("page-removed", self.page_removed)
         self.notebook.connect("drag-motion", self.tab_drag_motion)
@@ -901,6 +903,9 @@ class DocumentWindow(Gtk.ApplicationWindow):
 
     def tab_press(self, notebook, event):
         self.drop_targets = []
+        self.drag_source = None
+        sx, sy = self.get_window().get_origin()[1:]
+        ox, oy = self.translate_coordinates(notebook, int(event.x_root - sx), int(event.y_root - sy))
         for page in notebook.get_children():
             tab = notebook.get_tab_label(page)
             origin = tab.translate_coordinates(notebook, 0, 0)
@@ -909,8 +914,22 @@ class DocumentWindow(Gtk.ApplicationWindow):
             x, y = origin
             end = x + tab.get_allocated_width()
             self.drop_targets.append((x, end, page))
-            if event.button == 3 and x <= event.x <= end and y <= event.y <= y + tab.get_allocated_height():
-                return self.edit_group(page, event.x_root)
+            if x <= ox <= end and y <= oy <= y + tab.get_allocated_height():
+                if event.button == 3:
+                    return self.edit_group(page, event.x_root)
+                if event.button == 1:
+                    self.drag_source = page
+        return False
+
+    def tab_release(self, notebook, event):
+        # Dropping on the near half of a neighbour need not trigger a GTK reorder.
+        if event.button == 1 and self.drag_source in notebook.get_children():
+            sx, sy = self.get_window().get_origin()[1:]
+            x, y = self.translate_coordinates(notebook, int(event.x_root - sx), int(event.y_root - sy))
+            first = self.active_page
+            if first and 0 <= y < first.translate_coordinates(notebook, 0, 0)[1]:
+                self.join_at(notebook, self.drag_source, x)
+        self.drag_source = None
         return False
 
     def reordered(self, notebook, page, index):
@@ -919,6 +938,9 @@ class DocumentWindow(Gtk.ApplicationWindow):
         # GTK moves tabs during the grab. Hit-test their pre-drag positions.
         pointer = self.get_display().get_default_seat().get_pointer()
         x = notebook.get_window().get_device_position(pointer)[1] - notebook.get_allocation().x
+        self.join_at(notebook, page, x)
+
+    def join_at(self, notebook, page, x):
         for start, end, target in self.drop_targets:
             if start <= x <= end and target is not page and target in notebook.get_children():
                 if not target.group:
@@ -927,7 +949,9 @@ class DocumentWindow(Gtk.ApplicationWindow):
                 page.group = target.group
                 break
         self.drop_targets = []
-        GLib.idle_add(self.draw_groups)
+        self.drag_source = None
+        if page.group:
+            GLib.idle_add(self.draw_groups)
 
     def page_added(self, notebook, page, index):
         notebook.set_tab_reorderable(page, True)

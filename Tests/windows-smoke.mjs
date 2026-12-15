@@ -309,6 +309,8 @@ async function checkWorkspace(send, pid, port, originalId) {
     }
     assert(tabs.has(names[0]) && tabs.has(names[1]));
     await assertActive(names[1]);
+    workspace(pid,'group');
+    console.log('PASS native Windows drag to group, collapse, expand');
     selectFromExplorer(files[0]);
     await assertActive(names[0]);
     assert.equal((await listPages()).length,3,'Opening an existing file duplicated a tab');

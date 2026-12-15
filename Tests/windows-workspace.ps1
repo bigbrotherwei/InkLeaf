@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][int]$ProcessId,
-    [ValidateSet('state','tabs','close','placement','maximize','restore','arrange','tear','dropBody','dropForeign','dropOwnBody','merge')][string]$Action = 'state',
+    [ValidateSet('state','tabs','close','placement','maximize','restore','arrange','tear','dropBody','dropForeign','dropOwnBody','merge','group')][string]$Action = 'state',
     [string]$Decisions = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -61,6 +61,22 @@ public class WorkspaceProbe {
         GetGUIThreadInfo(GetWindowThreadProcessId(tab,out pid),ref info);
         Console.WriteLine("{0} at {1},{2}: hit={3}, root={4}, capture={5} (tab={6}), focus={7}",
             phase,p.X,p.Y,Class(hit),Class(GetAncestor(hit,2)),info.Capture,tab,Class(info.Focus));
+    }
+    public static void TestGroup(IntPtr host) {
+        IntPtr tab=TabStrip(host);
+        int dpi=(int)GetDpiForWindow(tab);
+        Point point=new Point {X=212*dpi/96,Y=12*dpi/96};
+        ClientToScreen(tab,ref point);
+        DragSelected(host,point.X,point.Y);
+        Thread.Sleep(200);
+        for (int i=0;i<2;i++) {
+            IntPtr xy=Coords(168*dpi/96,12*dpi/96);
+            SendMessage(tab,0x0201,new IntPtr(1),xy);
+            SendMessage(tab,0x0202,IntPtr.Zero,xy);
+            Thread.Sleep(200);
+            int count=TabCount(host);
+            if (count!=2+i) throw new InvalidOperationException("Expected tab group toggle, tab count="+count);
+        }
     }
     public static void DragSelected(IntPtr host, int screenX, int screenY) {
         IntPtr tab=TabStrip(host);
@@ -125,6 +141,11 @@ public class WorkspaceProbe {
 }
 '@
 $hosts = @([WorkspaceProbe]::Windows($ProcessId,$false))
+if ($Action -eq 'group') {
+    if ($hosts.Count -ne 1) {throw 'Expected one editor workspace'}
+    [WorkspaceProbe]::TestGroup($hosts[0])
+    exit
+}
 if ($Action -eq 'tabs') {
     $groups=@($hosts | ForEach-Object {
         @{title=[WorkspaceProbe]::Text($_);count=[WorkspaceProbe]::TabCount($_);selected=[WorkspaceProbe]::Selected($_);active=[WorkspaceProbe]::Active($_)}
