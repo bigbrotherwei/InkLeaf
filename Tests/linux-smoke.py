@@ -224,8 +224,8 @@ def check_file_drop(window):
     assert first.group["color"] == 2 and first.group["name"] == "沿海路线"
     first.chip.clicked()
     wait_for(lambda: not second.get_visible(), "collapse grouped tabs")
-    second.present()
-    wait_for(lambda: second.get_visible() and host.active_page is second, "open folded document")
+    host.cycle(1)
+    wait_for(lambda: second.get_visible() and host.active_page is second, "switch into folded group")
     host.assign_group(dict(id=first.group["id"], name="", keys=[], color=0))
     assert not first.group and not second.group
     first.present()

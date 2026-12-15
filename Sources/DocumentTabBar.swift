@@ -350,7 +350,7 @@ private final class DocumentTab: NSView {
     var selected = false { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    var naturalWidth: CGFloat { min(220, max(102, ceil(pick.intrinsicContentSize.width) + 63)) }
+    var naturalWidth: CGFloat { min(220, max(102, ceil(pick.intrinsicContentSize.width) + 68)) }
 
     init(editor: EditorWindow) {
         self.editor = editor
@@ -590,6 +590,7 @@ final class DocumentTabBar: NSView {
                 chip.cell?.lineBreakMode = .byTruncatingTail
                 chips[group.id] = chip
             }
+            chip.font = NSFont.systemFont(ofSize:12,weight:.regular)
             chip.layer?.backgroundColor = group.tint.withAlphaComponent(0.28).cgColor
             let count = members.filter { $0.workspaceGroup === group }.count
             let title = group.name + (group.folded ? "  \(count)" : "")
@@ -629,19 +630,23 @@ final class DocumentTabBar: NSView {
         let available = max(48, openFile.frame.minX - leading - 44)
         var x: CGFloat = 0
         var selected: DocumentTab?
+        let chipWidths = chips.mapValues { min(160, ceil($0.attributedTitle.size().width) + 18) }
+        let chipSpace = chipWidths.values.reduce(CGFloat.zero) { $0 + $1 + 9 }
+        let visibleCount = CGFloat(max(1, tabs.filter { !$0.isHidden }.count))
+        let tabLimit = max(110, floor((available - chipSpace) / visibleCount) - 2)
         var drawn = Set<String>()
         var selectedChip: NSButton?
         for tab in tabs {
             if let group = tab.editor?.workspaceGroup, let chip = chips[group.id] {
                 if drawn.insert(group.id).inserted {
-                    let w = min(160,ceil(chip.attributedTitle.size().width) + 18)
+                    let w = chipWidths[group.id] ?? 0
                     chip.frame = NSRect(x:x+3,y:5,width:w,height:24)
                     x += w + 9
                 }
                 if tab.isHidden && tab.selected { selectedChip = chip }
             }
             if tab.isHidden { continue }
-            let width = min(tab.naturalWidth, max(110, floor(available / CGFloat(max(1,tabs.count))) - 2))
+            let width = min(tab.naturalWidth, tabLimit)
             tab.frame = NSRect(x:x, y:0, width:width, height:tabHeight)
             x += width + 2
             if tab.selected { selected = tab }

@@ -792,7 +792,8 @@ class DocumentWindow(Gtk.ApplicationWindow):
     def cycle(self, delta):
         n = self.notebook.get_n_pages()
         if n:
-            self.notebook.set_current_page((self.notebook.get_current_page() + delta) % n)
+            index = (self.notebook.get_current_page() + delta) % n
+            self.select(self.notebook.get_nth_page(index))
 
     def switched(self, notebook, page, index):
         self.set_title(page.caption.get_text() + " — 轻页")

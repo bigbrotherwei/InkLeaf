@@ -171,7 +171,7 @@ namespace InkLeaf.Windows {
             Add(window,"上一个标签","Ctrl+Shift+Tab",() => Cycle(-1));
             Add(window,"下一个标签","Ctrl+Tab",() => Cycle(1));
             var detach = Add(window,"移到独立窗口","",() => Detach(ActiveDocument));
-            window.DropDownOpening += (_, __) => detach.Enabled = tabs.TabPages.Count > 1;
+            window.DropDownOpening += (_, __) => detach.Enabled = allTabs.Count > 1;
             Add(help,"打开使用指南","",() => Open(null, File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"assets","Windows","快速上手.md"))));
             Add(help,"检查更新","",() => Run(() => DesktopUpdater.CheckAsync(this)));
             Add(help,"历史版本与下载","",() => EditorPage.External(new Uri("https://github.com/bigbrotherwei/InkLeaf/releases")));
@@ -231,8 +231,10 @@ namespace InkLeaf.Windows {
             PresentActive();
         }
         internal void Cycle(int by) {
-            int count = tabs.TabPages.Count;
-            if (!reviewing && count > 1) tabs.SelectedIndex = (tabs.SelectedIndex + count + by) % count;
+            int count = allTabs.Count;
+            if (reviewing || count < 2) return;
+            int index = allTabs.IndexOf(tabs.SelectedTab);
+            SelectDocument((EditorPage)allTabs[(index + count + by) % count].Tag);
         }
         private void PresentActive() {
             if (rebuilding) return;
@@ -336,7 +338,7 @@ namespace InkLeaf.Windows {
                 tabs.Focus(); // Escape should cancel even when the WebView previously had the keyboard.
             }
             var target = TabDestination(tabs.PointToScreen(e.Location), out var desktop);
-            tabs.Cursor = target != null || (desktop && tabs.TabCount > 1) ? Cursors.SizeAll : Cursors.No;
+            tabs.Cursor = target != null || (desktop && allTabs.Count > 1) ? Cursors.SizeAll : Cursors.No;
         }
         private void CancelTabDrag() {
             pressedTab = null;
@@ -353,7 +355,7 @@ namespace InkLeaf.Windows {
             if (!move || TabOf(page) == null) return;
             var target = TabDestination(point, out var desktop);
             if (target == null) {
-                if (desktop && tabs.TabCount > 1) Detach(page, point);
+                if (desktop && allTabs.Count > 1) Detach(page, point);
                 else ActiveDocument?.FocusEditor();
                 return;
             }
@@ -418,15 +420,21 @@ namespace InkLeaf.Windows {
             if (tab == null) return;
             var selected = tabs.SelectedTab;
             int index = tabs.TabPages.IndexOf(tab);
-            var wasGrouped = page.Group != null;
-            page.Group = null;
+            int logicalIndex = allTabs.IndexOf(tab);
             allTabs.Remove(tab);
-            tabs.TabPages.Remove(tab);
-            tab.Dispose();
-            if (wasGrouped) {
-                DrawGroups(ActiveDocument ?? Members.FirstOrDefault());
+            if (page.Group != null) {
+                // TabControl selects index zero on removal. Resolve the neighbour
+                // against the full order before rebuilding any collapsed groups.
+                page.Group = null;
+                var next = selected != tab ? selected?.Tag as EditorPage : null;
+                if (next == null && allTabs.Count > 0)
+                    next = (EditorPage)allTabs[Math.Min(logicalIndex,allTabs.Count-1)].Tag;
+                DrawGroups(next);
+                tab.Dispose();
                 return;
             }
+            tabs.TabPages.Remove(tab);
+            tab.Dispose();
             if (selected != tab && selected != null) tabs.SelectedTab = selected;
             else if (tabs.TabPages.Count > 0) tabs.SelectedIndex = Math.Min(index,tabs.TabPages.Count-1);
         }
@@ -437,7 +445,7 @@ namespace InkLeaf.Windows {
             if (target != this && tabs.TabCount == 0) { allowClose = true; Close(); }
         }
         private void Detach(EditorPage page, Point? droppedAt=null) {
-            if (reviewing || page == null || tabs.TabPages.Count < 2) return;
+            if (reviewing || page == null || allTabs.Count < 2) return;
             var origin = new Point(Left+26, Top+26);
             var size = Size;
             if (droppedAt.HasValue) {
