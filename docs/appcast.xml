@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.2.1</title>
+      <sparkle:version>45</sparkle:version>
+      <sparkle:shortVersionString>1.2.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Fri, 18 Dec 2026 03:29:23 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.1/InkLeaf-1.2.1.dmg</link>
+      <description><![CDATA[<h3>功能更新</h3><ul><li>单击图片打开设置，双击放大查看。用滚轮或加减按钮缩放，拖动查看细节，按 Esc 回到正文。预览不会改变文档里的图片尺寸。</li><li>按住 Ctrl 点击链接即可跳转。Mac 也支持 ⌘ 点击。</li><li>在「本地历史 → 管理空间」查看当前文档和全部文档的历史占用。可按范围清理，删除前会再次确认，原文件和正在编辑的内容都会保留。</li><li>缩小了三个平台的安装包，保留离线公式、流程图和代码高亮。</li></ul><h3>问题修复</h3><ul><li>修复连续打开文件时容易出现多个窗口的问题。轻页会优先在已有窗口中打开新标签，仍可拖出标签并排阅读。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.1/InkLeaf-1.2.1.dmg" length="4925755" type="application/octet-stream" sparkle:edSignature="n5VuSqnpl5pvio0QdVZMVeW5GWUoVbvCr1XsN3JQRmXjYu1lMS7dDt52MnFDFHPTNx4qUq3YE06ASLG3gmeODQ=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.2.0</title>
       <sparkle:version>44</sparkle:version>
       <sparkle:shortVersionString>1.2.0</sparkle:shortVersionString>
