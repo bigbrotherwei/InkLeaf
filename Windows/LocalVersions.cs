@@ -24,13 +24,16 @@ namespace InkLeaf.Windows {
         internal string Read(string id) => Ids().Contains(id) ? File.ReadAllText(Path.Combine(folder,id)) : null;
         internal object Storage(string remove) {
             var root = new DirectoryInfo(Path.GetDirectoryName(folder));
+            // DirectoryInfo can expand an 8.3 alias in the parent path.
+            // Only the document hash identifies the bucket within this root.
+            string key = Path.GetFileName(folder);
             long currentBytes = 0, allBytes = 0;
             int current = 0, all = 0, removed = 0;
             if (root.Exists && !root.Attributes.HasFlag(FileAttributes.ReparsePoint)) {
                 foreach (var bucket in root.EnumerateDirectories()) {
                     if (!Regex.IsMatch(bucket.Name, @"\A[0-9a-fA-F]{64}\z") ||
                         bucket.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-                    bool here = String.Equals(bucket.FullName, folder, StringComparison.OrdinalIgnoreCase);
+                    bool here = String.Equals(bucket.Name, key, StringComparison.OrdinalIgnoreCase);
                     foreach (var item in bucket.EnumerateFiles("*.md")) {
                         if (!Regex.IsMatch(item.Name, @"\A[0-9]{13}-(save|reload|restore)-[a-f0-9]{32}\.md\z") ||
                             item.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;

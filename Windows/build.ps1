@@ -31,8 +31,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "dotnet build failed: $LASTEXITCODE" }
     $assets = Join-Path $stage 'assets'
     New-Item -ItemType Directory -Force (Join-Path $assets 'Windows') | Out-Null
-    Copy-Item -Recurse (Join-Path $repository 'Web') $assets
-    Copy-Item -Recurse (Join-Path $repository 'Vendor') $assets
+    & python -B (Join-Path $repository 'Scripts/runtime_assets.py') --copy $assets
+    if ($LASTEXITCODE -ne 0) { throw "Staging editor assets failed: $LASTEXITCODE" }
+    # Only the runtime assemblies and license are needed in the portable ZIP.
+    Get-ChildItem -LiteralPath $stage -Filter 'Microsoft.Web.WebView2.*.xml' -File | Remove-Item
     Copy-Item (Join-Path $PSScriptRoot 'bridge.js') (Join-Path $assets 'Windows')
     Copy-Item (Join-Path $PSScriptRoot '快速上手.md') (Join-Path $assets 'Windows')
     Copy-Item (Join-Path $PSScriptRoot '使用说明.txt') $stage

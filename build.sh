@@ -51,28 +51,23 @@ PY
     cp "$sparkle/LICENSE" "$app/Resources/Sparkle-LICENSE"
 fi
 for arch in arm64 x86_64; do
-    swiftc -swift-version 5 -O -target "$arch-apple-macos13.0" -module-cache-path "$stage/modules" \
+    swiftc -swift-version 5 -Osize -target "$arch-apple-macos13.0" -module-cache-path "$stage/modules" \
         "${link_args[@]}" Sources/*.swift -o "$stage/InkLeaf-$arch"
 done
 lipo -create "$stage/InkLeaf-arm64" "$stage/InkLeaf-x86_64" -output "$app/MacOS/InkLeaf"
-ditto Web "$app/Resources/Web"
 ditto Resources "$app/Resources"
-
-# The editor uses KaTeX, the light document theme, Chinese controls and GitHub highlighting.
-# Keep every configured diagram engine, language grammar, KaTeX WOFF2 face and license.
-for asset in Vendor/**/*(.); do
-    case "$asset" in
-        *LICENSE*|*/i18n/zh_CN.js|*/icons/ant.js|*/content-theme/light.css|*/styles/github.min.css) ;;
-        */js/mathjax/*|*/js/i18n/*|*/js/icons/*|*/css/content-theme/*|*/highlight.js/styles/*) continue ;;
-        */katex/fonts/*.woff|*/katex/fonts/*.ttf) continue ;;
-    esac
+python3 -B Scripts/runtime_assets.py > "$stage/asset-list"
+while IFS= read -r asset; do
     dest="$app/Resources/$asset"
     mkdir -p "${dest:h}"
+    # Keep the startup path fast. Only optional drawing engines use LZMA.
     case "$asset" in
-        *.js|*.css) compression_tool -encode -a lzfse -i "$asset" -o "$dest.lzfse" ;;
-        *) cp "$asset" "$dest" ;;
+        Vendor/*/js/(graphviz|mermaid|markmap|echarts)/*.js) codec=lzma ;;
+        *.js|*.css) codec=lzfse ;;
+        *) cp "$asset" "$dest"; continue ;;
     esac
-done
+    compression_tool -encode -a "$codec" -i "$asset" -o "$dest.$codec"
+done < "$stage/asset-list"
 identity=${INKLEAF_SIGN_IDENTITY:--}
 sign_args=(--force --sign "$identity")
 if [[ "$identity" != "-" ]]; then

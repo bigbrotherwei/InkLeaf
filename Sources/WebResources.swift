@@ -59,14 +59,17 @@ final class WebResources: NSObject, WKURLSchemeHandler {
                          "ttf":"font/ttf", "svg":"image/svg+xml", "png":"image/png", "gif":"image/gif"]
             guard let type = types[file.pathExtension.lowercased()] else { throw URLError(.unsupportedURL) }
             mime = type
-            // Source checkouts contain plain vendor files. Release builds keep their
-            // scripts and styles compressed and serve the original URL from memory.
-            if ["js", "css"].contains(file.pathExtension), file.path.hasPrefix(base.path + "/Vendor/"),
-               !FileManager.default.fileExists(atPath: file.path) {
-                let packed = file.appendingPathExtension("lzfse").resolvingSymlinksInPath()
-                guard packed.path.hasPrefix(base.path + "/Vendor/") else { throw URLError(.noPermissionsToReadFile) }
-                let data = try NSData(contentsOf: packed, options: .mappedIfSafe)
-                return (try data.decompressed(using: .lzfse) as Data, mime)
+            // Source checkouts use the original files. Decode packaged assets
+            // on the resource queue, without writing an unpacked copy to disk.
+            if ["js", "css"].contains(file.pathExtension), !FileManager.default.fileExists(atPath: file.path) {
+                for ext in ["lzfse", "lzma"] {
+                    let packed = file.appendingPathExtension(ext).resolvingSymlinksInPath()
+                    guard packed.path.hasPrefix(base.path + "/Web/") ||
+                          packed.path.hasPrefix(base.path + "/Vendor/") else { throw URLError(.noPermissionsToReadFile) }
+                    guard FileManager.default.fileExists(atPath:packed.path) else { continue }
+                    let data = try NSData(contentsOf:packed, options:.mappedIfSafe)
+                    return (try data.decompressed(using:ext == "lzma" ? .lzma : .lzfse) as Data, mime)
+                }
             }
         } else if url.scheme == "inkdoc", url.host == "local" {
             if url.lastPathComponent == pageName {

@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "Scripts"))
 from release_version import release_slug
+from runtime_assets import runtime_files
 
 
 def tar_entry(archive, name, data, mode=0o644):
@@ -52,13 +53,10 @@ def build(version, number, directory):
             for name in ("LICENSE", "NOTICE"):
                 tar_entry(archive, "usr/share/doc/inkleaf/" + ("copyright" if name == "LICENSE" else name),
                           (ROOT / name).read_bytes())
-            for folder in ("Web", "Vendor"):
-                for path in sorted((ROOT / folder).rglob("*")):
-                    if not path.is_file() or path.name.startswith("."):
-                        continue
-                    data = path.read_bytes()
-                    tar_entry(archive, "usr/share/inkleaf/" + path.relative_to(ROOT).as_posix(), data)
-                    total_size += len(data)
+            for relative in runtime_files():
+                data = (ROOT / relative).read_bytes()
+                tar_entry(archive, "usr/share/inkleaf/" + relative.as_posix(), data)
+                total_size += len(data)
             for name in ("document.py", "inkleaf.py", "clipboard.js", "updater.py"):
                 tar_entry(archive, "usr/lib/inkleaf/" + name, (ROOT / "Linux" / name).read_bytes())
             tar_entry(archive, "usr/share/applications/inkleaf.desktop", (ROOT / "Linux/inkleaf.desktop").read_bytes())

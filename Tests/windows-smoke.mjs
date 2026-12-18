@@ -489,7 +489,14 @@ async function checkDocumentEditing() {
     await until('Missing preview of the previous version', () =>
       evaluate("!document.querySelector('#local-history .ws-confirm').disabled"));
     await evaluate("document.getElementById('manage-history').click()");
-    await until('Missing current history size', () => evaluate("!document.querySelector('#history-storage [data-scope=current]').disabled"));
+    await until('Missing history usage', () => evaluate(`(() => {
+      const box = document.getElementById('history-storage');
+      return box.open && !box.textContent.includes('正在统计') && box.innerText;
+    })()`)).then(usage => {
+      assert.match(usage, /[1-9]\d* 份 · [0-9.,]+ (?:[KMG]i)?B/, usage);
+    });
+    assert(await evaluate("!document.querySelector('#history-storage [data-scope=current]').disabled"),
+      await evaluate("document.getElementById('history-storage').innerText"));
     const confirmPoint = await evaluate(`(() => {
       const box = document.getElementById('history-storage');
       box.querySelector('[data-scope=all]').click();
