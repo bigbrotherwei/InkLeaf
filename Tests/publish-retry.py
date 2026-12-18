@@ -49,8 +49,30 @@ class PublishedReleaseTest(unittest.TestCase):
             release["body"] = "another commit"
             self.assertNotEqual(retry(), 0)
             release["body"] = marker
+            digest = assets[0]["digest"]
             assets[0]["digest"] = "sha256:" + "0" * 64
             self.assertNotEqual(retry(), 0)
+
+            # A staged draft must have all three matching files before promotion.
+            release.update(id=123, draft=True)
+            (work / "gh").write_text("""#!/usr/bin/env bash
+if [[ " $* " == *" --paginate "* ]]; then cat release.json
+elif [[ " $* " == *" --method PATCH "* ]]; then echo "$*" > patch
+else jq '.[0][0]' release.json
+fi
+""")
+            env["STABLE_RELEASE"] = "true"
+            self.assertNotEqual(retry(), 0)
+            self.assertFalse((work / "patch").exists())
+            assets[0]["digest"] = digest
+            for stable, preview, latest in (("true", "false", "true"), ("false", "true", "false")):
+                env["STABLE_RELEASE"] = stable
+                self.assertEqual(retry(), 0)
+                patch = (work / "patch").read_text()
+                self.assertIn("-F draft=false", patch)
+                self.assertIn("-F prerelease=" + preview, patch)
+                self.assertIn("-f make_latest=" + latest, patch)
+                (work / "patch").unlink()
 
 
 if __name__ == "__main__":

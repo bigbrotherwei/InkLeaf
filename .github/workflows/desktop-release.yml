@@ -26,7 +26,11 @@ on:
         default: macos-15
         options: [macos-15, macos-15-intel]
       publish:
-        description: '将三个验证通过的下载包发布到同一个测试版 Release'
+        description: '将三个验证通过的下载包发布到同一个 Release'
+        type: boolean
+        default: false
+      stable:
+        description: '发布为正式版并设为 Latest（仅勾选发布时生效）'
         type: boolean
         default: false
 
@@ -354,6 +358,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
           BUILD_NUMBER: ${{ needs.version.outputs.build }}
+          STABLE_RELEASE: ${{ inputs.stable || false }}
         run: bash Scripts/publish-desktop.sh
 
   downloads:

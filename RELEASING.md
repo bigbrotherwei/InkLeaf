@@ -8,7 +8,7 @@
 
 在 `Info.plist` 里递增公开版本和内部构建号，在 `ReleaseNotes/v版本.md` 填写「功能更新」或「问题修复」，然后将发布提交合入 `main`。例如 `1.1.7` 对应构建号 `41` 和 `ReleaseNotes/v1.1.7.md`。三端安装包、GitHub Release 和 Mac 更新窗口沿用同一个版本号和这份更新说明。
 
-打开 **Actions → Build desktop releases → Run workflow**，选 `main`、验证范围，勾选发布。使用 GitHub CLI 可执行同样的操作。以 Ubuntu 20.04 滚轮修复为例：
+打开 **Actions → Build desktop releases → Run workflow**，选 `main`、验证范围，勾选发布。发布正式版时再勾选「发布为正式版并设为 Latest」，或在命令行加上 `-f stable=true`。使用 GitHub CLI 可执行同样的操作。以 Ubuntu 20.04 滚轮修复为例：
 
 ```sh
 gh workflow run desktop-release.yml --ref main -f validation=wheel -f publish=true
@@ -29,7 +29,7 @@ gh run list --workflow desktop-release.yml --branch main --limit 3
 
 ### 下载、官网与应用内更新
 
-- **下载包**。工作流把 macOS 通用 DMG、Windows x64 ZIP 和一个适用于 Ubuntu 20.04、22.04、24.04 的 amd64 DEB 上传到同一份草稿 Release。三个附件在 GitHub 上的 SHA-256 与通过验证的产物逐一匹配后，工作流公开该版本，并沿用仓库的 Pre-release 渠道。
+- **下载包**。工作流把 macOS 通用 DMG、Windows x64 ZIP 和一个适用于 Ubuntu 20.04、22.04、24.04 的 amd64 DEB 上传到同一份草稿 Release。三个附件在 GitHub 上的 SHA-256 与通过验证的产物逐一匹配后，工作流公开该版本。默认发布为 Pre-release，手动勾选正式版时会标为 Latest。
 - **官网和 README**。`downloads` 任务在安装包公开后核验附件并更新下载链接，随后确认 GitHub Pages 已提供新版页面。Pages 设置为 **Deploy from a branch → main → /docs**。[轻页官网](https://bigbrotherwei.github.io/InkLeaf/)
 - **Windows 和 Ubuntu 应用内更新**。1.1.3 起可从该 GitHub Release 找到新版本。客户端显示本次更新说明，下载并核验本平台安装包的大小与 SHA-256。1.1.2 及更早版本需要手动完成首次升级。
 - **Mac 应用内更新**。当仓库配置了 `INKLEAF_SPARKLE_PRIVATE_KEY` 这个 Actions secret，macOS runner 会签署通过验证的 DMG，`appcast` 任务负责生成并发布更新源。如果发行密钥保存在发布 Mac 的钥匙串，用下一节的一条命令收尾。

@@ -79,5 +79,12 @@ done
 release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id")
 jq -e '.draft' <<<"$release" >/dev/null
 verify_assets
+# Only an explicit stable dispatch promotes the verified draft to Latest.
+prerelease=true
+latest=false
+if [[ ${STABLE_RELEASE:-false} == true ]]; then
+  prerelease=false
+  latest=true
+fi
 gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
-  -F draft=false -F prerelease=true -f make_latest=false
+  -F draft=false -F "prerelease=$prerelease" -f "make_latest=$latest"
