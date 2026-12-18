@@ -70,7 +70,7 @@ async function launchAndCheck(round, verify) {
   const port = await availablePort();
   const app = spawn(exe, [documentPath], {
     cwd: path.dirname(exe),
-    env: {...process.env, WEBVIEW2_USER_DATA_FOLDER: path.join(work, 'profile-' + round),
+    env: {...process.env, INKLEAF_HISTORY_DIR: path.join(work, 'snapshots'), WEBVIEW2_USER_DATA_FOLDER: path.join(work, 'profile-' + round),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port},
     stdio: 'inherit'
   });
@@ -488,7 +488,21 @@ async function checkDocumentEditing() {
     await evaluate("document.querySelectorAll('#local-history nav button')[1].click()");
     await until('Missing preview of the previous version', () =>
       evaluate("!document.querySelector('#local-history .ws-confirm').disabled"));
-    await evaluate("document.getElementById('local-history').close()");
+    await evaluate("document.getElementById('manage-history').click()");
+    await until('Missing current history size', () => evaluate("!document.querySelector('#history-storage [data-scope=current]').disabled"));
+    const confirmPoint = await evaluate(`(() => {
+      const box = document.getElementById('history-storage');
+      box.querySelector('[data-scope=all]').click();
+      box.querySelector('.ws-foot button').click();
+      box.querySelector('[data-scope=current]').click();
+      const r = box.querySelector('.ws-foot button:last-child').getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2};
+    })()`);
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...confirmPoint});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,...confirmPoint});
+    await until('Current history not cleared', () => evaluate("document.querySelectorAll('#local-history nav button').length===1 && document.querySelector('#history-storage [role=status]').textContent.includes('已清理')"));
+    await evaluate("document.getElementById('history-storage').close(); document.getElementById('local-history').close()");
+    console.log('PASS image viewer, Ctrl-click and current-file history cleanup');
   });
   await launchAndCheck(2, async (send, evaluate) => {
     await evaluate("document.querySelector('#open-settings').click()");

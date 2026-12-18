@@ -608,11 +608,16 @@ function documentAnchor(body, id) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-document.addEventListener("click", event => {
+// WebKit on macOS may turn Control-click into a context menu. Handle both
+// delivery paths, but never follow the same physical press twice.
+let followedContextLink = null;
+document.addEventListener("pointerdown", () => { followedContextLink = null; }, true);
+function activateDocumentLink(event) {
   const body = editor.vditor.wysiwyg.element;
   if (!body.contains(event.target)) return;
   const anchor = event.target.closest?.("a[href]");
-  const followLink = /Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
+  const followLink = event.ctrlKey || (event.metaKey && /Mac/.test(navigator.platform));
+  if (event.type === "contextmenu" && (!event.ctrlKey || !anchor)) return;
   if (!anchor) {
     const ref = event.target.closest?.('sup[data-type="footnotes-ref"]');
     if (ref && followLink) {
@@ -629,7 +634,12 @@ document.addEventListener("click", event => {
   }
   event.preventDefault();
   if (!followLink) return;
-  event.stopPropagation();
+  event.stopImmediatePropagation();
+  if (event.type === "click" && followedContextLink === anchor) {
+    followedContextLink = null;
+    return;
+  }
+  if (event.type === "contextmenu") followedContextLink = anchor;
   const href = anchor.getAttribute("href");
   if (!href.trim()) return;
   if (href.startsWith("#")) {
@@ -643,4 +653,6 @@ document.addEventListener("click", event => {
   } else if (event.isTrusted) {
     try { post("link", {url: new URL(href, document.URL).href}); } catch {}
   }
-}, true);
+}
+document.addEventListener("click", activateDocumentLink, true);
+if (/Mac/.test(navigator.platform)) document.addEventListener("contextmenu", activateDocumentLink, true);

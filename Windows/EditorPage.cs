@@ -189,6 +189,17 @@ namespace InkLeaf.Windows {
                         }
                     } catch (IOException) { } catch (UnauthorizedAccessException) { }
                     break;
+                case "historyStorage": {
+                    var storedPath = PathName;
+                    if (storedPath == null) break;
+                    var remove = get("remove");
+                    object usage = null;
+                    try { usage = await Task.Run(() => new LocalVersions(storedPath).Storage(remove)); }
+                    catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    if (!IsDisposed && PathName == storedPath)
+                        await Script("ink.workspace.historyStorage(" + json.Serialize(usage) + ")");
+                    break;
+                }
                 case "historyList": case "historyRead": case "historyBackup":
                     if (PathName == null) break;
                     var versions = new LocalVersions(PathName);

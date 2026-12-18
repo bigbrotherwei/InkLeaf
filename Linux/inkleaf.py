@@ -3,6 +3,7 @@ import json
 import math
 import sys
 import tempfile
+import threading
 import uuid
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -446,6 +447,22 @@ class EditorPage(Gtk.Box):
                     self.script(f"ink.workspace.changed({json.dumps(stamp if changed else None)})")
             except OSError:
                 pass
+        elif kind == "historyStorage" and self.document.path:
+            path = self.document.path
+
+            def report(usage):
+                if self.get_toplevel() and self.document.path == path:
+                    self.script(f"ink.workspace.historyStorage({json.dumps(usage)})")
+                return False
+
+            def measure():
+                try:
+                    usage = LocalVersions(path).storage(message.get("remove"))
+                except OSError:
+                    usage = None
+                GLib.idle_add(report, usage)
+
+            threading.Thread(target=measure, daemon=True).start()
         elif kind in ("historyList", "historyRead", "historyBackup") and self.document.path:
             store = LocalVersions(self.document.path)
             key = message.get("id")
@@ -522,7 +539,15 @@ class EditorPage(Gtk.Box):
             self.refresh_settings()
         elif kind == "link":
             url = message.get("url", "")
-            if urlsplit(url).scheme in ("https", "http", "mailto"):
+            target = urlsplit(url)
+            if target.scheme == "inkdoc" and target.netloc == "local" and self.document.path:
+                try:
+                    path = child_file(self.document.path.parent, unquote(target.path))
+                    if path.suffix.lower() in MARKDOWN_TYPES:
+                        self.app.open_document(path, self.get_toplevel())
+                except (ValueError, OSError, RuntimeError):
+                    self.alert("无法打开文档，请检查链接路径。")
+            elif target.scheme in ("https", "http", "mailto"):
                 try:
                     Gtk.show_uri_on_window(self.get_toplevel(), url, Gdk.CURRENT_TIME)
                 except GLib.Error as error:
@@ -1294,7 +1319,8 @@ class InkLeaf(Gtk.Application):
             window = host.get_window()
             if window and host.get_visible() and display.get_monitor_at_window(window) == monitor:
                 return host
-        return DocumentWindow(self, monitor)
+        # Reuse a visible editor on another monitor before opening a new one.
+        return self.workspace() if self.workspaces() else DocumentWindow(self, monitor)
 
     def do_open(self, files, count, hint):
         host = None

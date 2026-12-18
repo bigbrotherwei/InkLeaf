@@ -181,14 +181,14 @@ enum Verify {
                 img.dispatchEvent(new MouseEvent("click",{...coords,detail:2}));
                 const opened=panel.open;
                 img.dispatchEvent(new MouseEvent("dblclick",{...coords,detail:2}));
-                if(document.querySelector(".vditor-img__img")) throw Error("The second press also opened the image lightbox");
+                if(document.querySelector(".vditor-img__img, #diagram-viewer[open]")) throw Error("The second press also opened the image lightbox");
                 if(opened) panel.close();
                 if(document.elementFromPoint(x,y)!==img) throw Error("Image settings left the document covered");
-                // Independent image double-clicks still use the editor's usual preview.
+                // An independent double-click opens the zoomable image viewer.
                 img.dispatchEvent(new MouseEvent("dblclick",{...coords,detail:2}));
-                const preview=document.querySelector(".vditor-img__img");
-                if(!preview) throw Error("The standard image preview was disabled");
-                preview.click(); return opened;
+                const preview=document.querySelector("#diagram-viewer[open]");
+                if(!preview || !preview.querySelector('[data-view="edit"]').hidden) throw Error("Missing image viewer");
+                preview.querySelector('[data-view="close"]').click(); return opened;
                 """) as? Bool
             guard opened == true else { throw Failure("A delayed first press swallowed the next click on the same image") }
         }
@@ -331,7 +331,7 @@ enum Verify {
                     _ = try await js("""
                         const panel=document.querySelector("#image-settings");
                         await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-                        if(document.querySelector(".vditor-img__img")) throw Error("Image settings and lightbox opened together");
+                        if(document.querySelector(".vditor-img__img, #diagram-viewer[open]")) throw Error("Image settings and lightbox opened together");
                         const closed=new Promise(r=>panel.addEventListener("close",r,{once:true}));
                         panel.close(); await closed; return true;
                         """)

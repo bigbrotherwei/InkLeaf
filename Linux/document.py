@@ -45,6 +45,30 @@ class LocalVersions:
         if key in self.ids():
             return (self.folder / key).read_text(encoding="utf-8")
 
+    def storage(self, remove=None):
+        usage = dict(current=0, currentBytes=0, all=0, allBytes=0, removed=0)
+        root = self.folder.parent
+        if root.is_symlink() or not root.exists():
+            return usage
+        for bucket in root.iterdir():
+            if not re.fullmatch(r"[0-9a-f]{64}", bucket.name) or bucket.is_symlink() or not bucket.is_dir():
+                continue
+            current = bucket == self.folder
+            for item in bucket.iterdir():
+                if not re.fullmatch(r"[0-9]{13}-(save|reload|restore)-[a-f0-9]{32}\.md", item.name):
+                    continue
+                info = item.lstat()
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                if remove == "all" or (remove == "current" and current):
+                    item.unlink()
+                    usage["removed"] += 1
+                else:
+                    for key in (("all", "current") if current else ("all",)):
+                        usage[key] += 1
+                        usage[key + "Bytes"] += info.st_size
+        return usage
+
     def record(self, text, kind):
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         existing = self.ids()

@@ -120,6 +120,67 @@ function installWorkspace() {
   const title = history.querySelector(".ws-head span"), hint = history.querySelector(".ws-foot span");
   const [close, copy, restore] = history.querySelectorAll("button");
   let current, selected, version, pending = false;
+  const manage = make("button", "管理空间");
+  manage.id = "manage-history";
+  close.before(manage);
+  const storage = make("dialog");
+  storage.id = "history-storage";
+  storage.setAttribute("aria-label", "管理历史记录");
+  storage.innerHTML = `
+    <div class="ws-head"><strong>管理历史记录</strong><button aria-label="关闭">×</button></div>
+    <p>每个文件最多保留 30 份历史。清理只移除本机的历史副本，原文件和当前编辑内容会保留。</p>
+    <div class="history-usage"><div>当前文档<small></small></div><button data-scope="current">清理当前文档历史</button></div>
+    <div class="history-usage"><div>所有文档<small></small></div><button data-scope="all">清理全部历史</button></div>
+    <div class="ws-foot"><div role="status"></div><button hidden>取消</button><button hidden>确认清理</button></div>`;
+  document.body.append(storage);
+  const [done, here, all, cancel, confirm] = storage.querySelectorAll("button");
+  const status = storage.querySelector('[role="status"]');
+  let removing, usage;
+  function formatBytes(bytes) {
+    const n = Math.min(3, Math.floor(Math.log2(Math.max(1,bytes)) / 10));
+    return (bytes / 1024 ** n).toLocaleString("zh-CN", {maximumFractionDigits:1}) + " " + ["B","KiB","MiB","GiB"][n];
+  }
+  function showUsage(message) {
+    removing = null;
+    cancel.hidden = confirm.hidden = true;
+    status.textContent = message;
+    for (const button of [here, all]) {
+      const key = button.dataset.scope;
+      button.disabled = !usage?.[key];
+      button.parentElement.querySelector("small").textContent = usage
+        ? usage[key] + " 份 · " + formatBytes(usage[key + "Bytes"]) : "—";
+    }
+  }
+  function historyStorage(data) {
+    if (!history.open) return;
+    const refresh = removing != null;
+    usage = data;
+    showUsage(!data ? "操作未完成，请检查访问权限后重试。" :
+      data.removed ? "已清理 " + data.removed + " 份历史记录。" : "保存新的修改后，会继续记录历史。");
+    if (refresh) post("historyList");
+  }
+  manage.onclick = () => {
+    if (pending || storage.open) return;
+    usage = null;
+    showUsage("正在统计…");
+    storage.showModal();
+    post("historyStorage");
+  };
+  done.onclick = () => storage.close();
+  for (const button of [here,all]) button.onclick = () => {
+    removing = button.dataset.scope;
+    here.disabled = all.disabled = true;
+    status.textContent = "清理" + (removing === "all" ? "所有文档" : "当前文档") + "的 " + usage[removing] + " 份历史？清理后无法恢复。";
+    cancel.hidden = confirm.hidden = false;
+    cancel.focus();
+  };
+  cancel.onclick = () => showUsage("已取消清理。");
+  confirm.onclick = event => {
+    if (!event.isTrusted || !removing || !storage.open || confirm.hidden) return;
+    confirm.hidden = cancel.hidden = true;
+    status.textContent = "正在清理…";
+    post("historyStorage", {remove:removing});
+  };
   function showVersion(id, value) {
     if (!history.open || selected !== id) return;
     version = value;
@@ -177,6 +238,7 @@ function installWorkspace() {
   };
   close.onclick = () => history.close();
   history.onclose = () => {
+    storage.close();
     pending = false;
     version = current = selected = null;
     preview.replaceChildren();
@@ -203,7 +265,7 @@ function installWorkspace() {
     post("edit", {value:text});
     showDocumentNotice("已恢复，保存后写入原文件");
   }
-  return {changed, showGroups, historyData, showVersion, backedUp,
+  return {changed, showGroups, historyData, historyStorage, showVersion, backedUp,
     exportVersion: () => history.open ? version : null,
     reset() { changed(null); history.close(); groups.close(); }
   };

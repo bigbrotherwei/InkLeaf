@@ -31,7 +31,6 @@ function installReadingTools(editor) {
   document.body.append(layer);
   document.head.append(sheet);
   const controls = new Map(), visible = new Set(), folded = new Map();
-  const viewer = installDiagramViewer(editor);
   let scheduled = false, ordered = [], firstVisible = 0;
 
   function sectionEnd(title) {
@@ -168,7 +167,6 @@ function installReadingTools(editor) {
   return {
     hasFolds: () => folded.size > 0,
     reset() {
-      viewer.close(false);
       folded.clear();
       applyFolds();
     },
@@ -180,7 +178,7 @@ function installReadingTools(editor) {
   };
 }
 
-function installDiagramViewer(editor) {
+function installMediaViewer(editor) {
   const body = editor.vditor.wysiwyg.element;
   const dialog = document.createElement("dialog");
   dialog.id = "diagram-viewer";
@@ -229,21 +227,33 @@ function installDiagramViewer(editor) {
     x = cx - (cx-x) * next / scale; y = cy - (cy-y) * next / scale;
     scale = next; draw();
   }
-  function open(svg) {
-    if (dialog.open) return;
-    origin = svg;
-    dialog.querySelector(".diagram-view-source strong").textContent =
-      svg.closest("pre").querySelector(".code-language-toggle")?.dataset.label || "图表";
+  function open(source) {
+    if (dialog.open || !body.contains(source)) return;
+    const image = source.localName === "img";
+    origin = source;
+    const kind = image ? "图片" : "图表";
+    dialog.setAttribute("aria-label", kind + "放大查看");
+    stage.setAttribute("aria-label", kind + "，可拖动平移");
+    dialog.querySelector('[data-view="close"]').setAttribute("aria-label", "关闭" + kind);
+    dialog.querySelector('[data-view="edit"]').hidden = image;
+    dialog.querySelector(".diagram-view-source strong").textContent = image
+      ? source.alt || "图片" : source.closest("pre").querySelector(".code-language-toggle")?.dataset.label || "图表";
     previousFocus = document.activeElement;
     previousScroll = [body.scrollLeft, body.scrollTop];
-    const rect = svg.getBoundingClientRect(), box = svg.viewBox.baseVal;
-    width = box.width || rect.width || 1; height = box.height || rect.height || 1;
-    const clone = svg.cloneNode(true);
-    const originalLabels = svg.querySelectorAll(".edgeLabels .label[data-id]");
-    clone.querySelectorAll(".edgeLabels .label[data-id]").forEach((label, i) => {
-      const translate = getComputedStyle(originalLabels[i]).translate;
-      if (translate !== "none") label.style.translate = translate;
-    });
+    const rect = source.getBoundingClientRect(), box = source.viewBox?.baseVal;
+    width = source.naturalWidth || box?.width || rect.width || 1;
+    height = source.naturalHeight || box?.height || rect.height || 1;
+    const clone = image ? new Image() : source.cloneNode(true);
+    if (image) {
+      clone.alt = source.alt;
+      clone.src = source.currentSrc || source.src;
+    } else {
+      const originalLabels = source.querySelectorAll(".edgeLabels .label[data-id]");
+      clone.querySelectorAll(".edgeLabels .label[data-id]").forEach((label, i) => {
+        const translate = getComputedStyle(originalLabels[i]).translate;
+        if (translate !== "none") label.style.translate = translate;
+      });
+    }
     clone.style.cssText += ";max-width:none;width:100%;height:100%;display:block";
     holder.replaceChildren(clone);
     canvas.style.width = width + "px"; canvas.style.height = height + "px";
@@ -280,7 +290,7 @@ function installDiagramViewer(editor) {
     else if (action === "out") zoom(scale / 1.25);
     else if (action === "fit") fit();
     else if (action === "close") close();
-    else if (action === "edit") {
+    else if (action === "edit" && origin?.localName === "svg") {
       const preview = origin?.closest("pre");
       close();
       setDiagramEditing(editor, preview, true);
@@ -308,7 +318,7 @@ function installDiagramViewer(editor) {
   stage.addEventListener("wheel", event => {
     event.preventDefault();
     if (gestureScale != null) return;
-    if (event.ctrlKey || event.metaKey) {
+    if (origin?.localName === "img" || event.ctrlKey || event.metaKey) {
       const r = stage.getBoundingClientRect();
       zoom(scale * Math.exp(-event.deltaY * .012), event.clientX - r.left, event.clientY - r.top);
     } else {
@@ -325,5 +335,5 @@ function installDiagramViewer(editor) {
   });
   stage.addEventListener("gestureend", event => { event.preventDefault(); gestureScale = null; });
   new ResizeObserver(() => { if (dialog.open && fitted) fit(); }).observe(stage);
-  return {close};
+  return {open, close};
 }

@@ -2,6 +2,7 @@
 import base64
 import codecs
 import json
+import os
 import re
 import subprocess
 import sys
@@ -350,6 +351,7 @@ def check_table_edge_resize(window):
 
 
 scratch = Path(sys.argv[1])
+os.environ["INKLEAF_HISTORY_DIR"] = str(scratch / "snapshots")
 document = scratch / "Smoke 文档.md"
 marker = "linux-installed-editor-change"
 image = scratch / "pixel.png"
@@ -560,7 +562,23 @@ evaluate(window, "document.getElementById('open-history').click(); true")
 wait_for(lambda: evaluate(window, "document.querySelectorAll('#local-history nav button').length >= 3"), "local versions")
 evaluate(window, "document.querySelectorAll('#local-history nav button')[1].click(); true")
 wait_for(lambda: evaluate(window, "!document.querySelector('#local-history .ws-confirm').disabled"), "previous version available")
-evaluate(window, "document.getElementById('local-history').close(); true")
+evaluate(window, "document.getElementById('manage-history').click(); true")
+wait_for(lambda: evaluate(window, "!document.querySelector('#history-storage [data-scope=current]').disabled"), "history size")
+wid = focus_document(window)
+x, y = evaluate(window, """(() => {
+    const box = document.getElementById('history-storage');
+    box.querySelector('[data-scope=all]').click();
+    box.querySelector('.ws-foot button').click();
+    box.querySelector('[data-scope=current]').click();
+    const r = box.querySelector('.ws-foot button:last-child').getBoundingClientRect();
+    return [r.x+r.width/2,r.y+r.height/2];
+})()""")
+ox, oy = window.web.translate_coordinates(window.get_toplevel(), 0, 0)
+press("mousemove", "--window", wid, str(round(ox+x)), str(round(oy+y)), "click", "1")
+wait_for(lambda: evaluate(window, "document.querySelectorAll('#local-history nav button').length===1 && document.querySelector('#history-storage [role=status]').textContent.includes('已清理')"), "history cleanup")
+evaluate(window, "document.getElementById('history-storage').close(); document.getElementById('local-history').close(); true")
+assert document.read_bytes() == saved
+print("PASS image viewer, Ctrl-click and current-file history cleanup", flush=True)
 focus_document(window)
 press("key", "ctrl+w")
 wait_for(lambda: not app.get_windows(), "Ctrl+W closed the saved document")

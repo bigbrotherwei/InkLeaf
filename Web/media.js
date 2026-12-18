@@ -84,6 +84,7 @@ function handleTableBackspace(event) {
 }
 
 function installMediaTools(editor, publish, pickImage) {
+  const viewer = installMediaViewer(editor);
   const internal = editor.vditor;
   const body = internal.wysiwyg.element;
   body.addEventListener("keydown", handleTableBackspace, true);
@@ -249,12 +250,47 @@ function installMediaTools(editor, publish, pickImage) {
     imageDialog.showModal();
     handle.hidden = true;
   }
+  // A modal opened on the first click would intercept the second press.
+  // Keep keyboard activation and the first real click after deselection immediate.
+  let waitingImage, settingsTimer;
+  function cancelSettings() {
+    clearTimeout(settingsTimer);
+    waitingImage = null;
+  }
+  function enlarge(image) {
+    cancelSettings();
+    handle.hidden = true;
+    hovered = null;
+    viewer.open(image);
+  }
+  document.addEventListener("pointerdown", e => {
+    if (!waitingImage) return;
+    if (e.target === waitingImage && e.button === 0) clearTimeout(settingsTimer);
+    else cancelSettings();
+  }, true);
+  document.addEventListener("keydown", cancelSettings, true);
+  document.addEventListener("visibilitychange", cancelSettings);
+  body.addEventListener("scroll", cancelSettings, {passive:true});
   body.addEventListener("click", e => {
     const image = editableImage(e.target);
-    if (!image || e.metaKey) return;
+    if (!image || e.button !== 0 || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    showImage(image);
+    if (waitingImage === image && e.detail === 2) { enlarge(image); return; }
+    cancelSettings();
+    if (e.detail !== 1) { showImage(image); return; }
+    waitingImage = image;
+    settingsTimer = setTimeout(() => {
+      cancelSettings();
+      if (body.contains(image) && !document.querySelector("dialog[open]")) showImage(image);
+    }, 320);
+  }, true);
+  body.addEventListener("dblclick", e => {
+    const image = editableImage(e.target);
+    if (!image || e.button !== 0) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!imageDialog.open && !e.ctrlKey && !e.metaKey) enlarge(image);
   }, true);
   url.oninput = () => { url.setCustomValidity(""); preview(); };
   width.oninput = preview;
@@ -449,6 +485,8 @@ function installMediaTools(editor, publish, pickImage) {
       this.dismiss();
     },
     dismiss() {
+      cancelSettings();
+      viewer.close(false);
       finishResize(false);
       hovered = null;
       handle.hidden = true;

@@ -22,7 +22,9 @@
   border-bottom: 1px solid var(--line); background: var(--bar); font: 13px var(--ui-font);
 }
 .diagram-view-source, .diagram-view-actions { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.diagram-view-source strong { color: var(--heading); }
+.diagram-view-source { min-width: 0; max-width: 45%; }
+.diagram-view-source strong { color: var(--heading); overflow: hidden; text-overflow: ellipsis; }
+.diagram-view-source button[hidden] { display:none; }
 .diagram-view-actions { margin-inline-start: auto; }
 .diagram-view-tools button {
   min-width: 28px; height: 29px; padding: 0 7px; border: 0; border-radius: 5px;

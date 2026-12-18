@@ -207,23 +207,30 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
 
     func showWindow(_ sender: Any?, on requestedScreen: NSScreen?, joining group: DocumentTabs? = nil) {
         let screen = requestedScreen.flatMap { NSScreen.screens.contains($0) ? $0 : nil }
-        func available(_ editor: EditorWindow) -> Bool {
-            guard editor !== self, editor.participatesInWorkspace, !editor.closing,
-                  let host = editor.window, host.isVisible, !host.isMiniaturized,
-                  host.attachedSheet == nil else { return false }
-            // A just-revealed key window may not yet have its Space flag updated.
-            // Finder opens still require the requested screen and active Space.
-            guard host.isOnActiveSpace || editor.tabGroup === group ||
-                    (screen == nil && host.isKeyWindow) else { return false }
-            return screen == nil || host.screen == screen
-        }
         if !presented {
             presented = true
             if participatesInWorkspace {
-                let visible = NSApp.orderedWindows.compactMap { $0.windowController as? EditorWindow }.first(where: available)
-                // Finder can open files before Launch Services has activated
-                // the application. Its first window isn't always in orderedWindows yet.
-                if let target = [group?.selected, visible, Self.recentGroup?.selected].compactMap({ $0 }).first(where: available) {
+                // Finder can send several independent opens before AppKit updates
+                // orderedWindows. Only a selected tab owns a usable host window.
+                let ordered = NSApp.orderedWindows.compactMap { $0.windowController as? EditorWindow }
+                let candidates = ([group?.selected].compactMap { $0 } + ordered +
+                    [Self.recentGroup?.selected].compactMap { $0 } +
+                    NSApp.windows.compactMap { $0.windowController as? EditorWindow }).filter { editor in
+                    guard editor !== self, editor.presented, editor.participatesInWorkspace,
+                          !editor.closing, editor.tabGroup.selected === editor,
+                          let host = editor.window, host.attachedSheet == nil,
+                          host.isVisible || host.isMiniaturized else { return false }
+                    // Never pull another display out of its current Space.
+                    return host.isOnActiveSpace || host.isKeyWindow || editor.tabGroup === group ||
+                        host.isMiniaturized || NSScreen.screens.count == 1
+                }
+                let visible = candidates.filter { $0.window?.isMiniaturized == false }
+                let preferred = visible.first { $0.tabGroup === group }
+                let sameScreen = visible.first { screen == nil || $0.window?.screen == screen }
+                let minimized = candidates.first { $0.window?.screen == screen }
+                let target = preferred ?? sameScreen ?? visible.first ?? minimized ?? candidates.first
+                if let target {
+                    if target.window?.isMiniaturized == true { target.window?.deminiaturize(nil) }
                     let destination = target.tabGroup
                     tabGroup = destination
                     destination.add(self)
@@ -478,6 +485,17 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
                   let color = message["color"] as? Int, let keys = message["keys"] as? [String],
                   (0..<7).contains(color), (!name.isEmpty || keys.isEmpty) else { return }
             tabGroup.assign(id:id, name:String(name.prefix(24)), color:color, keys:Set(keys))
+        case "historyStorage":
+            guard let url = model?.fileURL, hydrated else { return }
+            let scope = message["remove"] as? String
+            Task { @MainActor [weak self] in
+                let usage = await Task.detached(priority:.utility) {
+                    try? LocalVersions(url).storage(removing:scope)
+                }.value
+                guard let self, self.model?.fileURL == url else { return }
+                self.web.callAsyncJavaScript("ink.workspace.historyStorage(usage)",
+                    arguments:["usage":(usage as Any?) ?? NSNull()], in:nil, in:.page, completionHandler:nil)
+            }
         case "historyList", "historyRead", "historyBackup":
             guard let url = model?.fileURL, hydrated else { return }
             let store = LocalVersions(url)
@@ -791,7 +809,7 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
             let file = URL(fileURLWithPath: url.path)
             let ext = file.pathExtension.lowercased()
             if ["md","markdown","mdown","mkd","mkdn","mdwn"].contains(ext) {
-                MarkdownDocument.openFiles([file][...])
+                MarkdownDocument.openFiles([file][...], on: window?.screen, joining: tabGroup)
             } else if ext == "pdf" || UTType(filenameExtension: ext)?.conforms(to: .image) == true {
                 NSWorkspace.shared.open(file)
             }

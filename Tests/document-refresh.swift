@@ -51,6 +51,17 @@ enum VerifyDocumentRefresh {
         let originalSpaceVisible = host.isOnActiveSpace
         let second = screens.last!
         let page = open(MarkdownDocument(), on: second)
+        if originalSpaceVisible || screens.count == 1 {
+            guard page.window === host, page.tabGroup === first.tabGroup else {
+                throw Failure(reason: "多次打开未复用已有窗口")
+            }
+        }
+        // A deliberately detached document remains an independent target.
+        if screens.count > 1, page.window === host {
+            page.detachTab(nil)
+            let area = second.visibleFrame
+            page.window!.setFrame(NSRect(x:area.midX - 380, y:area.midY - 260, width:760, height:520), display:true)
+        }
         let destination = page.window!
         host.makeKeyAndOrderFront(nil)
         let editor = open(doc, on: second)
@@ -195,6 +206,55 @@ enum VerifyDocumentRefresh {
         else { throw Failure(reason:"恢复意外覆盖或未备份当前版本") }
         for n in 0..<32 { try store.record("测试记录 \(n)", "save") }
         guard store.ids.count == 30 else { throw Failure(reason:"未限制历史数量") }
+        let neighbor = LocalVersions(dir.appendingPathComponent("邻近文档.md"))
+        try neighbor.record("另一份", "save")
+        let untouched = try Data(contentsOf:url)
+        let before = try await js("return window.ink.snapshot()") as? String
+        let unrelated = dir.appendingPathComponent("versions/说明.md")
+        try Data("保留".utf8).write(to:unrelated)
+        let usage = try store.storage()
+        guard usage["current"] == 30, usage["all"] == 31, usage["allBytes"]! > usage["currentBytes"]! else {
+            throw Failure(reason:"本地历史统计不符 \(usage)")
+        }
+        _ = try await js("get('open-history').click()")
+        try await wait("打开历史") { try await js("return get('local-history').open") as? Bool == true }
+        _ = try await js("get('manage-history').click()")
+        try await wait("历史管理未显示占用") {
+            try await js("return get('history-storage').open && get('history-storage').textContent.includes('30 份')") as? Bool == true
+        }
+        _ = try await js("get('history-storage').querySelector('[data-scope=current]').click()")
+        guard store.ids.count == 30, try await js("return get('history-storage').textContent.includes('无法恢复')") as? Bool == true
+        else { throw Failure(reason:"未等待确认就清理") }
+        _ = try await js("get('history-storage').querySelector('.ws-foot button').click()")
+        guard store.ids.count == 30 else { throw Failure(reason:"取消清理移除了历史") }
+        func clear(_ scope: String, remaining: Int) async throws {
+            _ = try await js("get('history-storage').querySelector('[data-scope=\(scope)]').click()")
+            guard let point = try await js("""
+                const r = get("history-storage").querySelector(".ws-foot button:last-child").getBoundingClientRect();
+                return [r.left+r.width/2,r.top+r.height/2]
+                """) as? [Double], let host=editor.window else { throw Failure(reason:"找不到确认按钮") }
+            let target=web.convert(NSPoint(x:point[0],y:web.isFlipped ? point[1] : web.bounds.height-point[1]),to:nil)
+            for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
+                if let e=NSEvent.mouseEvent(with:type,location:target,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                        windowNumber:host.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1) {
+                    host.sendEvent(e)
+                }
+            }
+            try await wait("未清理 \(scope)") {
+                let result = try store.storage()
+                return result["all"] == remaining
+            }
+            try await wait("未更新历史占用") {
+                try await js("return get('history-storage').querySelector('[data-scope=all]').parentNode.textContent.includes('\(remaining) 份')") as? Bool == true
+            }
+        }
+        try await clear("current",remaining:1)
+        guard store.ids.isEmpty, neighbor.ids.count == 1 else { throw Failure(reason:"误清其他文档") }
+        try await clear("all",remaining:0)
+        guard neighbor.ids.isEmpty, try Data(contentsOf:url)==untouched, try String(contentsOf:unrelated,encoding:.utf8)=="保留",
+              try await js("return window.ink.snapshot()") as? String == before else {throw Failure(reason:"清理影响了原文、草稿或无关文件")}
+        _ = try await js("get('history-storage').close();get('local-history').close()")
+        print("PASS · 历史占用、确认和取消、仅清当前与清全部、保留原件和编辑内容")
         doc.updateChangeCount(.changeCleared)
         let tabs = editor.tabGroup
         guard tabs.members.contains(page) else { throw Failure(reason:"没有同窗口文档") }
