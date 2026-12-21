@@ -67,7 +67,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.addItem(.separator())
         add(windows, "上一个标签页", #selector(EditorWindow.cycleTab(_:)), "[", modifiers: [.command, .shift], tag: -1)
         add(windows, "下一个标签页", #selector(EditorWindow.cycleTab(_:)), "]", modifiers: [.command, .shift], tag: 1)
-        add(windows, "将当前标签移到独立窗口", #selector(EditorWindow.detachTab(_:)))
         NSApp.windowsMenu = windows
         let help = menu("帮助")
         add(help, "打开 Markdown 示例", #selector(showExample(_:)), target: self)

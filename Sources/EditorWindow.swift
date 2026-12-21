@@ -205,35 +205,42 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         showWindow(sender, on: nil)
     }
 
+    private func openDestination(on screen: NSScreen?, joining group: DocumentTabs?) -> DocumentTabs? {
+        // orderedWindows omits other Spaces. A live group's selected controller
+        // still owns its host even when it is hidden, full screen or minimized.
+        func isHost(_ editor: EditorWindow) -> Bool {
+            editor !== self && editor.presented && editor.participatesInWorkspace &&
+                editor.tabGroup.selected === editor && editor.hostWindow != nil
+        }
+        if let selected = group?.selected, isHost(selected) { return group }
+        let ordered = NSApp.orderedWindows.compactMap { $0.windowController as? EditorWindow }
+        let remaining = NSApp.windows.compactMap { $0.windowController as? EditorWindow }
+        var seen = Set<ObjectIdentifier>()
+        let candidates = (ordered + [Self.recentGroup?.selected].compactMap { $0 } + remaining)
+            .filter { isHost($0) && seen.insert(ObjectIdentifier($0)).inserted }
+        let ready = candidates.filter { !$0.closing && $0.window?.attachedSheet == nil }
+        let hosts = ready.isEmpty ? candidates : ready
+        let local = hosts.filter { screen != nil && $0.hostWindow?.displayForOpen == screen }
+        let pool = local.isEmpty ? hosts : local
+        let active = pool.first { editor in
+            guard let host = editor.hostWindow else { return false }
+            return host.isVisible && !host.isMiniaturized && host.isOnActiveSpace
+        }
+        return (active ?? pool.first)?.tabGroup
+    }
+
     func showWindow(_ sender: Any?, on requestedScreen: NSScreen?, joining group: DocumentTabs? = nil) {
         let screen = requestedScreen.flatMap { NSScreen.screens.contains($0) ? $0 : nil }
+        if presented && participatesInWorkspace {
+            tabGroup.open(self, from: screen)
+            return
+        }
         if !presented {
             presented = true
             if participatesInWorkspace {
-                // Finder can send several independent opens before AppKit updates
-                // orderedWindows. Only a selected tab owns a usable host window.
-                let ordered = NSApp.orderedWindows.compactMap { $0.windowController as? EditorWindow }
-                let candidates = ([group?.selected].compactMap { $0 } + ordered +
-                    [Self.recentGroup?.selected].compactMap { $0 } +
-                    NSApp.windows.compactMap { $0.windowController as? EditorWindow }).filter { editor in
-                    guard editor !== self, editor.presented, editor.participatesInWorkspace,
-                          !editor.closing, editor.tabGroup.selected === editor,
-                          let host = editor.window, host.attachedSheet == nil,
-                          host.isVisible || host.isMiniaturized else { return false }
-                    // Never pull another display out of its current Space.
-                    return host.isOnActiveSpace || host.isKeyWindow || editor.tabGroup === group ||
-                        host.isMiniaturized || NSScreen.screens.count == 1
-                }
-                let visible = candidates.filter { $0.window?.isMiniaturized == false }
-                let preferred = visible.first { $0.tabGroup === group }
-                let sameScreen = visible.first { screen == nil || $0.window?.screen == screen }
-                let minimized = candidates.first { $0.window?.screen == screen }
-                let target = preferred ?? sameScreen ?? visible.first ?? minimized ?? candidates.first
-                if let target {
-                    if target.window?.isMiniaturized == true { target.window?.deminiaturize(nil) }
-                    let destination = target.tabGroup
+                if let destination = openDestination(on: screen, joining: group) {
                     tabGroup = destination
-                    destination.add(self)
+                    destination.open(self, from: screen)
                     Self.recentGroup = destination
                     return
                 }

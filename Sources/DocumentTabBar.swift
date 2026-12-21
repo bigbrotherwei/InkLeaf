@@ -69,13 +69,41 @@ final class DocumentTabs {
         selected?.refreshTabs()
     }
 
-    func add(_ editor: EditorWindow) {
+    private func append(_ editor: EditorWindow) {
         entries.removeAll { $0.editor == nil }
         entries.append(Entry(editor: editor))
+    }
+
+    func add(_ editor: EditorWindow) {
+        append(editor)
         select(editor)
     }
 
-    func select(_ editor: EditorWindow) {
+    // Opening a document and bringing a Space to the front are independent.
+    // Never order a parked tab's private backing window onto the desktop.
+    func open(_ editor: EditorWindow, from source: NSScreen?) {
+        guard let host = selected?.window as? DocumentHostWindow else { return }
+        if !members.contains(where: { $0 === editor }) { append(editor) }
+        if host.attachedSheet != nil {
+            selected?.refreshTabs()
+            host.afterSheet = { [weak self, weak editor] in
+                guard let self, let editor, editor.tabGroup === self,
+                      self.members.contains(where: { $0 === editor }) else { return }
+                self.open(editor, from: source)
+            }
+            return
+        }
+        host.afterSheet = nil
+        let raise = host.canRaiseForOpen(from: source)
+        if raise && host.isMiniaturized { host.deminiaturize(nil) }
+        if selected === editor {
+            if raise { host.makeKeyAndOrderFront(nil) }
+        } else {
+            select(editor, bringForward: raise)
+        }
+    }
+
+    func select(_ editor: EditorWindow, bringForward: Bool = true) {
         guard let previous = selected, previous !== editor, members.contains(where: { $0 === editor }),
               let host = previous.window as? DocumentHostWindow, host.attachedSheet == nil else { return }
         editor.workspaceGroup?.folded = false
@@ -86,13 +114,13 @@ final class DocumentTabs {
         CATransaction.setCompletionBlock { [weak editor, weak host] in
             Task { @MainActor in
                 guard let editor, let host, host.windowController === editor else { return }
-                host.focusPendingPage()
+                if bringForward || host.isKeyWindow { host.focusPendingPage() }
                 editor.updateRepresentedURL(in: host)
             }
         }
         previous.exchangeWindows(with: editor)
         editor.refreshTabs()
-        if !host.isKeyWindow { host.makeKeyAndOrderFront(nil) }
+        if bringForward && !host.isKeyWindow { host.makeKeyAndOrderFront(nil) }
         host.pendingFocus = editor.web
         CATransaction.commit()
     }
@@ -129,6 +157,30 @@ final class DocumentHostWindow: NSWindow, NSDraggingDestination {
     let tabBar = DocumentTabBar()
     private let pages = DocumentPages()
     fileprivate weak var pendingFocus: NSView?
+    fileprivate var afterSheet: (() -> Void)?
+
+    var displayForOpen: NSScreen? {
+        screen ?? NSScreen.screens.first { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) }
+    }
+
+    fileprivate func canRaiseForOpen(from source: NSScreen?) -> Bool {
+        if NSScreen.screens.count == 1 || ((isVisible || isMiniaturized) && isOnActiveSpace) { return true }
+        // macOS switches both displays together when they share Spaces.
+        guard NSScreen.screensHaveSeparateSpaces, let source = source ?? DocumentOpenBatch.pointerScreen else { return false }
+        return displayForOpen == source
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        focusPendingPage()
+    }
+
+    @objc private func sheetEnded(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.attachedSheet == nil else { return }
+            self.afterSheet?()
+        }
+    }
 
     fileprivate func focusPendingPage() {
         guard let view = pendingFocus else { return }
@@ -149,6 +201,8 @@ final class DocumentHostWindow: NSWindow, NSDraggingDestination {
     }
 
     func installEditorArea(resources: URL) {
+        NotificationCenter.default.addObserver(self, selector: #selector(sheetEnded(_:)),
+                                               name: NSWindow.didEndSheetNotification, object: self)
         // Keep the red traffic light distinct from the per-document ⌘W action.
         if let closeButton = standardWindowButton(.closeButton) {
             closeButton.target = NSApp
@@ -379,7 +433,6 @@ private final class DocumentTab: NSView {
         let menu = NSMenu()
         for (title, action) in [("在访达中显示", #selector(EditorWindow.revealDocument(_:))),
                                 ("加入或编辑分组…", #selector(EditorWindow.editGroup(_:))),
-                                ("移到独立窗口", #selector(EditorWindow.detachTab(_:))),
                                 ("关闭此文档", #selector(EditorWindow.closeTab(_:)))] {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             item.target = editor

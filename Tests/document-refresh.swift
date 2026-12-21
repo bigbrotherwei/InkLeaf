@@ -40,7 +40,8 @@ enum VerifyDocumentRefresh {
                                       joinOpenDocuments: true, initialScreen: screen)
             document.addWindowController(editor)
             editor.window?.setFrameAutosaveName("")
-            editor.showWindow(nil, on: screen)
+            // Separate Finder requests must work without a shared batch.
+            DocumentOpenBatch(on: screen).display(document)
             return editor
         }
         let screens = NSScreen.screens
@@ -50,14 +51,45 @@ enum VerifyDocumentRefresh {
         try await Task.sleep(nanoseconds: 180_000_000)
         let originalSpaceVisible = host.isOnActiveSpace
         let second = screens.last!
-        let page = open(MarkdownDocument(), on: second)
-        if originalSpaceVisible || screens.count == 1 {
-            guard page.window === host, page.tabGroup === first.tabGroup else {
-                throw Failure(reason: "多次打开未复用已有窗口")
-            }
+        // A hidden host drops out of orderedWindows, just like an editor in
+        // a different Space. Its selected tab still owns the workspace.
+        host.orderOut(nil)
+        let pageDoc = MarkdownDocument()
+        let page = open(pageDoc, on: second)
+        guard page.window === host, page.tabGroup === first.tabGroup else {
+            throw Failure(reason: "多次打开未复用已有窗口")
         }
+        if screens.count > 1 {
+            guard !host.isVisible, host.frame == frame else {
+                throw Failure(reason: "跨屏打开不应唤起另一屏的隐藏窗口")
+            }
+            DocumentOpenBatch(on: screens[0]).display(pageDoc)
+        }
+        guard host.isVisible, page.tabGroup.members.count == 2 else {
+            throw Failure(reason: "同屏重开没有显示原窗口或重复创建标签")
+        }
+        print("PASS · 隐藏窗口复用、跨屏后台打开与同屏重开")
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 220, height: 90),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        host.beginSheet(sheet, completionHandler: nil)
+        let deferredDoc = MarkdownDocument()
+        let deferred = open(deferredDoc, on: screens[0])
+        guard host.attachedSheet === sheet, page.tabGroup.selected === page, deferred.tabGroup === page.tabGroup,
+              deferred.window?.isVisible == false else { throw Failure(reason: "弹窗期间另开了文档窗口") }
+        host.endSheet(sheet)
+        for _ in 0..<100 where host.attachedSheet != nil || deferred.window !== host {
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        guard deferred.window === host else { throw Failure(reason: "弹窗结束后没有显示新文档") }
+        DocumentOpenBatch(on: screens[0]).display(pageDoc)
+        guard page.window === host && page.tabGroup.members.count == 3 else {
+            throw Failure(reason: "重开已有的后台标签没有复用窗口")
+        }
+        print("PASS · 弹窗期间打开文档和重新选择已有标签")
+        deferredDoc.close()
+        docs.removeLast()
         // A deliberately detached document remains an independent target.
-        if screens.count > 1, page.window === host {
+        if screens.count > 1 {
             page.detachTab(nil)
             let area = second.visibleFrame
             page.window!.setFrame(NSRect(x:area.midX - 380, y:area.midY - 260, width:760, height:520), display:true)
@@ -220,7 +252,10 @@ enum VerifyDocumentRefresh {
         try await wait("打开历史") { try await js("return get('local-history').open") as? Bool == true }
         _ = try await js("get('manage-history').click()")
         try await wait("历史管理未显示占用") {
-            try await js("return get('history-storage').open && get('history-storage').textContent.includes('30 份')") as? Bool == true
+            try await js("""
+                const storage = get('history-storage');
+                return storage.open && storage.querySelector('[data-scope=current]:enabled')?.parentNode.textContent.includes('30 份')
+                """) as? Bool == true
         }
         _ = try await js("get('history-storage').querySelector('[data-scope=current]').click()")
         guard store.ids.count == 30, try await js("return get('history-storage').textContent.includes('无法恢复')") as? Bool == true
@@ -237,7 +272,11 @@ enum VerifyDocumentRefresh {
             for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
                 if let e=NSEvent.mouseEvent(with:type,location:target,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
                         windowNumber:host.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1) {
-                    host.sendEvent(e)
+                    // Deliver native input directly when the test window is in
+                    // the background. Ordering it front could switch Spaces.
+                    if host.isKeyWindow { host.sendEvent(e) }
+                    else if type == .leftMouseDown { web.mouseDown(with:e) }
+                    else { web.mouseUp(with:e) }
                 }
             }
             try await wait("未清理 \(scope)") {
