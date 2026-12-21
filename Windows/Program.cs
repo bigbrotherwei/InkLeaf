@@ -50,14 +50,10 @@ namespace InkLeaf.Windows {
                         String.Equals(path, p.PathName, StringComparison.OrdinalIgnoreCase));
                     if (existing != null) { existing.Host.SelectDocument(existing); continue; }
                     if (destination == null) {
-                        destination = windows.Where(w => w.Visible && w.Enabled)
-                            .OrderBy(w => w.WindowState == FormWindowState.Minimized)
+                        destination = windows.OrderByDescending(w => w.Visible && w.Enabled)
                             .ThenByDescending(w => Screen.FromControl(w).DeviceName == screen.DeviceName)
-                            .ThenByDescending(w => w == host).FirstOrDefault();
-                        if (destination == null) {
-                            destination = CreateOn(screen);
-                            destination.Show();
-                        }
+                            .ThenBy(w => w.WindowState == FormWindowState.Minimized)
+                            .ThenByDescending(w => w == host).FirstOrDefault() ?? host;
                         if (destination.WindowState == FormWindowState.Minimized) destination.WindowState = FormWindowState.Normal;
                     }
                     destination.Activate();

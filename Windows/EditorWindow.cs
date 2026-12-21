@@ -186,8 +186,6 @@ namespace InkLeaf.Windows {
             window.DropDownItems.Add(new ToolStripSeparator());
             Add(window,"上一个标签","Ctrl+Shift+Tab",() => Cycle(-1));
             Add(window,"下一个标签","Ctrl+Tab",() => Cycle(1));
-            var detach = Add(window,"移到独立窗口","",() => Detach(ActiveDocument));
-            window.DropDownOpening += (_, __) => detach.Enabled = allTabs.Count > 1;
             Add(help,"打开使用指南","",() => Open(null, File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"assets","Windows","快速上手.md"))));
             Add(help,"检查更新","",() => Run(() => DesktopUpdater.CheckAsync(this)));
             Add(help,"历史版本与下载","",() => EditorPage.External(new Uri("https://github.com/bigbrotherwei/InkLeaf/releases")));
@@ -358,7 +356,6 @@ namespace InkLeaf.Windows {
                 else if (e.Button == MouseButtons.Right) {
                     var actions = new ContextMenuStrip();
                     actions.Items.Add("加入或编辑分组…", null, (_, __) => EditGroup(page,e.X));
-                    actions.Items.Add("移到独立窗口",null,(_, __) => Detach(page)).Enabled = tabs.TabPages.Count > 1;
                     actions.Items.Add("关闭文档",null,(_, __) => CloseDocument(page));
                     actions.Closed += (_, __) => actions.Dispose();
                     actions.Show(tabs,e.Location);
@@ -496,17 +493,12 @@ namespace InkLeaf.Windows {
             target.Activate();
             if (target != this && tabs.TabCount == 0) { allowClose = true; Close(); }
         }
-        private void Detach(EditorPage page, Point? droppedAt=null) {
+        private void Detach(EditorPage page, Point p) {
             if (reviewing || page == null || allTabs.Count < 2) return;
-            var origin = new Point(Left+26, Top+26);
-            var size = Size;
-            if (droppedAt.HasValue) {
-                var p = droppedAt.Value;
-                var area = Screen.FromPoint(p).WorkingArea;
-                size = new Size(Math.Min(Width,area.Width), Math.Min(Height,area.Height));
-                origin = new Point(Math.Max(area.Left, Math.Min(p.X-64, area.Right-size.Width)),
-                    Math.Max(area.Top, Math.Min(p.Y-menu.Height, area.Bottom-size.Height)));
-            }
+            var area = Screen.FromPoint(p).WorkingArea;
+            var size = new Size(Math.Min(Width,area.Width), Math.Min(Height,area.Height));
+            var origin = new Point(Math.Max(area.Left, Math.Min(p.X-64, area.Right-size.Width)),
+                Math.Max(area.Top, Math.Min(p.Y-menu.Height, area.Bottom-size.Height)));
             var target = new EditorWindow { StartPosition = FormStartPosition.Manual, Location = origin, Size = size };
             target.Show();
             MoveTab(page, target);

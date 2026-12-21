@@ -147,17 +147,14 @@ def check_tab_transfer(host, page, sibling):
     top = evaluate(page, "window.tabTransferBody.scrollTop = 720; window.tabTransferBody.scrollTop")
     assert top == 720, top
 
-    for by_menu in [True, False]:
-        if by_menu:
-            host.detach_current()
-        else:
-            drag_tab(page, desktop)
+    for attempt in range(2):
+        drag_tab(page, desktop)
         child = wait_for(lambda: page.get_toplevel() if page.get_toplevel() in app.workspaces() and
                          page.get_toplevel() is not host else None, "detached document window")
         place(child, width + 38)
         assert child.active_page is page and len(app.workspaces()) == 2
         # Dropping a single remaining tab on the desktop keeps that same window.
-        if by_menu:
+        if attempt == 0:
             drag_tab(page, desktop)
             assert page.get_toplevel() is child and len(app.workspaces()) == 2
         drag_tab(page, sibling)
@@ -598,7 +595,10 @@ second = app.open_document(other)
 wait_for(lambda: second.ready, "second tab ready")
 host = reopened.get_toplevel()
 assert host is second.get_toplevel()
-host.detach_current()
+label = host.notebook.get_tab_label(second)
+target = host.create_drag_window(host.notebook, second, 64, 64)
+host.notebook.detach_tab(second)
+target.append_page(second, label)
 assert second.get_toplevel() is not host
 for page, value in [(reopened, "latest editor revision"), (second, "second editor revision")]:
     evaluate(page, "window.ink.load(" + json.dumps("# " + value) + "); true")

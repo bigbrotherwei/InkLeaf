@@ -756,7 +756,6 @@ class DocumentWindow(Gtk.ApplicationWindow):
         windows.connect("show", lambda _: fullscreen_item.set_label("退出全屏" if self.is_fullscreen() else "进入全屏"))
         command(windows, "上一个标签", "<Primary>Page_Up", lambda: self.cycle(-1))
         command(windows, "下一个标签", "<Primary>Page_Down", lambda: self.cycle(1))
-        command(windows, "将当前标签移到独立窗口", None, self.detach_current)
         command(menu("帮助"), "检查更新", None, lambda: app.updater.check(self))
         layout.pack_start(bar, False, False, 0)
         layout.pack_start(self.notebook, True, True, 0)
@@ -1081,16 +1080,6 @@ class DocumentWindow(Gtk.ApplicationWindow):
             return False
         Gtk.drag_finish(context, False, False, timestamp)
         return True
-
-    def detach_current(self):
-        page = self.active_page
-        if self.notebook.get_n_pages() < 2 or self.get_application().reviewing:
-            return
-        dest = DocumentWindow(self.get_application())
-        tab = self.notebook.get_tab_label(page)
-        self.notebook.detach_tab(page)
-        dest.notebook.append_page(page, tab)
-        dest.present()
 
     def open_files(self):
         dialog = Gtk.FileChooserDialog(title="打开 Markdown 文档", transient_for=self,
