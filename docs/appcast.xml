@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.2.2</title>
+      <sparkle:version>46</sparkle:version>
+      <sparkle:shortVersionString>1.2.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Mon, 21 Dec 2026 04:07:26 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.2/InkLeaf-1.2.2.dmg</link>
+      <description><![CDATA[<h3>功能更新</h3><ul><li>macOS、Windows 和 Ubuntu 统一使用拖拽分窗。把标签拖到桌面即可并排阅读，拖回另一个窗口的标签栏即可合并。标签菜单里移除了「移到独立窗口」。</li></ul><h3>问题修复</h3><ul><li>修复 Mac 上原窗口全屏或位于其他桌面时，双击文件会另开窗口的问题。若原窗口在另一块屏幕未显示的桌面，轻页会在后台打开标签，避免打断那块屏幕上的工作。</li><li>修复 Mac 上保存对话框打开时，新文件可能被分到其他窗口的问题。关闭对话框后，新标签会在原窗口显示。</li><li>修复 Windows 上连续打开文件时，已有窗口仍可能被跳过的问题。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.2/InkLeaf-1.2.2.dmg" length="4937411" type="application/octet-stream" sparkle:edSignature="YdyHumcuUsY9I+1BbA/6xYSPPd7rlBqXCpfaA1Mrnh8xSUb1pHtrEolLYzrdwAnQqdO6mS9ig/71Tg61X1g7BA=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.2.1</title>
       <sparkle:version>45</sparkle:version>
       <sparkle:shortVersionString>1.2.1</sparkle:shortVersionString>
