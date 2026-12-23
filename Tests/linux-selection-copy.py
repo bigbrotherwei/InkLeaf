@@ -178,8 +178,10 @@ def check_image_clicks(page, wid, dx, dy, scale, clipboard, markdown):
       return true;
     })()""")
     xdo("click", "--repeat", "2", "--delay", "75", "1")
-    print("GTK picture clicks", evaluate(page, "window.pictureClicks"), flush=True)
-    wait(lambda: evaluate(page, "!!document.querySelector('#diagram-viewer[open]')"), "double click opens preview", 5)
+    try:
+        wait(lambda: evaluate(page, "!!document.querySelector('#diagram-viewer[open]')"), "double click opens preview", 5)
+    finally:
+        print("GTK picture clicks", evaluate(page, "window.pictureClicks"), flush=True)
     evaluate(page, """document.querySelector('#diagram-viewer [data-view=settings]').click(); true""")
     wait(lambda: evaluate(page, """document.getElementById('image-settings').open &&
       document.getElementById('image-alt').value==='SampleI0000'"""), "preview opens settings for this image", 5)

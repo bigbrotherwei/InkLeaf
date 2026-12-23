@@ -17,6 +17,7 @@ gh run list --workflow desktop-release.yml --branch main --limit 3
 
 | 验证范围 | 用途 |
 | --- | --- |
+| `editor` | 用打包后的 Windows 和 Ubuntu 应用验证刷新、全选后点大纲、复制图片、双击预览和图片设置。独立分支预检跳过 Mac 构建，正式发布时一并构建和校验 Mac 安装包。 |
 | `wheel` | 验证三个可交付安装包。Ubuntu 20.04 在 5.4 内核中安装待发布 DEB，用相同文档和滚轮输入对照 1.1.6，检查正文、边距和表格位移。 |
 | `update-restore` | 验证三端更新后恢复文档窗口，以及图文混排文档全选复制后单击继续编辑。在 Ubuntu 20.04 的正式 DEB 上同时覆盖代码块字号与滚动。 |
 | `export-preflight` | 开发时通过 `preflight_os` 选择 Windows、Ubuntu 或两者，验证原生保存对话框和 PDF 打印。仅运行预检。 |
