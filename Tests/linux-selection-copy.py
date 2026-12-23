@@ -144,7 +144,7 @@ def check_image_clicks(page, wid, dx, dy, scale, clipboard, markdown):
     else:
         raise AssertionError(("image did not enter viewport through native scrolling",state))
     # Observe release and two paint frames so the first check cannot pass before
-    # the click reaches WebKit. A second point on the image avoids a double click.
+    # the click reaches WebKit.
     evaluate(page, """(() => {
       window.imageReleasePainted=false;
       const released=() => requestAnimationFrame(() => requestAnimationFrame(() => {window.imageReleasePainted=true}));
@@ -158,11 +158,17 @@ def check_image_clicks(page, wid, dx, dy, scale, clipboard, markdown):
         "first image click must clear the selection and leave image settings closed"
     state = evaluate(page, image_state)
     assert state["point"], "first click scrolled the picture away"
+    xdo("key", "ctrl+c")
+    wait(clipboard.wait_is_image_available, "copy clicked picture to GTK clipboard", 5)
+    picture = clipboard.wait_for_image()
+    assert picture and (picture.get_width(), picture.get_height()) == (640, 360)
     move(state["point"], 9)
-    xdo("mousedown","1","mouseup","1")
+    xdo("click", "--repeat", "2", "--delay", "75", "1")
+    wait(lambda: evaluate(page, "!!document.querySelector('#diagram-viewer[open]')"), "double click opens preview", 5)
+    evaluate(page, """document.querySelector('#diagram-viewer [data-view=settings]').click(); true""")
     wait(lambda: evaluate(page, """document.getElementById('image-settings').open &&
-      document.getElementById('image-alt').value==='SampleI0000'"""), "second click opens the clicked image's settings", 5)
-    print("PASS native scroll to picture, first click clears selection, second opens picture settings", flush=True)
+      document.getElementById('image-alt').value==='SampleI0000'"""), "preview opens settings for this image", 5)
+    print("PASS native scroll to picture, clear selection, copy PNG, zoom and open settings", flush=True)
 
 
 def check_heading_whitespace():
@@ -176,12 +182,36 @@ def check_heading_whitespace():
     wait(lambda: page.ready and evaluate(page, "!!editor.vditor.wysiwyg.element.querySelector('table')"),
          "headings above table in the short document")
     host = page.get_toplevel()
+    tools = host.notebook.get_action_widget(Gtk.PackType.END)
+    refresh = next(b for b in tools.get_children() if isinstance(b, Gtk.Button) and b.get_label() == "刷新")
+    assert refresh.get_mapped(), "Refresh must be visible"
+    source += "\nLanterns lit.\n"
+    path.write_text(source, encoding="utf-8")
+    refresh.clicked()
+    wait(lambda: "Lanterns lit." in page.current and not page.saving, "GTK refresh of current file")
+    assert evaluate(page, "window.ink.snapshot().includes('Lanterns lit.')")
+    assert path.read_text(encoding="utf-8") == source
+    print("PASS GTK header button reloads the current file", flush=True)
     page.present()
     page.web.grab_focus()
     wid = subprocess.check_output(["xdotool","search","--onlyvisible","--name",path.name],text=True).splitlines()[-1]
     xdo("windowfocus","--sync",wid)
     dx,dy = page.web.translate_coordinates(host,0,0)
     clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    point = wait(lambda: evaluate(page, """(() => {
+      const link=document.querySelectorAll('#document-outline [role=link]')[1];
+      if (!link?.getClientRects().length) return null;
+      const b=editor.vditor.wysiwyg.element, box=link.getBoundingClientRect();
+      b.focus(); getSelection().collapse(b.querySelector('h1').firstChild,0);
+      return [box.left+62, box.top+box.height/2, innerWidth];
+    })()"""), "visible outline link")
+    scale = page.web.get_allocated_width()/point[2]
+    xdo("key", "ctrl+a")
+    wait(lambda: evaluate(page, "!getSelection().isCollapsed"), "full selection before outline")
+    xdo("mousemove","--window",wid,str(round(dx+point[0]*scale)),str(round(dy+point[1]*scale)),"click","1")
+    wait(lambda: evaluate(page, """getSelection().isCollapsed && editor.vditor.wysiwyg.element.scrollTop>150 &&
+        document.querySelector('#document-outline [aria-current]')?.textContent.includes('Orchard')"""),
+        "first click navigates to selected section", 3)
     for area, marker in (("h2-right","orchid"),("gap","fern"),("h3-right","poppy")):
         evaluate(page, """(() => { const b=editor.vditor.wysiwyg.element; b.focus();
           getSelection().collapse(b.querySelector('h1').firstChild,0); b.scrollTop=0; return true; })()""")

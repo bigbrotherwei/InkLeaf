@@ -11,15 +11,17 @@
     clearTimeout(entry.timer);
     entry.resolve(copied);
   };
+  function write(type, value) {
+    const id = ++serial;
+    return new Promise(resolve => {
+      writes.set(id, {resolve, timer: setTimeout(() => finish(id, false), 5000)});
+      try { window.webkit.messageHandlers.leaf.postMessage({type, id, ...value}); }
+      catch { finish(id, false); }
+    });
+  }
   window.inkLeafClipboard = Object.freeze({
-    writeText(text) {
-      const id = ++serial;
-      return new Promise(resolve => {
-        writes.set(id, {resolve, timer: setTimeout(() => finish(id, false), 5000)});
-        try { window.webkit.messageHandlers.leaf.postMessage({type: "copyCode", id, text}); }
-        catch { finish(id, false); }
-      });
-    },
+    writeText: text => write("copyCode", {text}),
+    writeImage: data => write("copyImage", {data}),
     finish
   });
 })();

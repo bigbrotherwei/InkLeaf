@@ -80,8 +80,19 @@ async function checkClickAfterScroll(send,evaluate,shortcut,until,click) {
   await click(image);
   assert(await evaluate("getSelection().isCollapsed && !document.querySelector('#image-settings').open"),
     'First click on image after scrolling and copying must release the selection without opening image settings');
-  await click(image);
-  await until('Second image click did not open its settings',()=>evaluate(
+  await shortcut(send,'c','KeyC',67);
+  await until('Image copy did not complete',()=>evaluate(
+    "document.querySelector('#saved-notice').textContent.includes('图片已复制')"));
+  const dimensions=execFileSync('powershell.exe',['-NoProfile','-STA','-NonInteractive','-Command',
+    'Add-Type -AssemblyName System.Windows.Forms; $pic=[Windows.Forms.Clipboard]::GetImage(); if($pic){[Console]::Write("$($pic.Width)x$($pic.Height)")}'],
+    {encoding:'utf8',timeout:10000});
+  assert.equal(dimensions.trim(),'600x240');
+  for(const type of ['mousePressed','mouseReleased']) {
+    await send('Input.dispatchMouseEvent',{type,x:image.x,y:image.y,button:'left',clickCount:2});
+  }
+  await until('Double click did not open viewer',()=>evaluate("!!document.querySelector('#diagram-viewer[open]')"));
+  await evaluate("document.querySelector('#diagram-viewer [data-view=settings]').click()");
+  await until('Viewer did not open image settings',()=>evaluate(
     "document.querySelector('#image-settings').open && document.querySelector('#image-alt').value==='GardenImage10'"));
   await shortcut(send,'Escape','Escape',27,0);
   await until('Image settings did not close',()=>evaluate("!document.querySelector('#image-settings').open"));
@@ -112,7 +123,7 @@ async function checkClickAfterScroll(send,evaluate,shortcut,until,click) {
   assert.equal(await evaluate('getSelection().toString()'),drag.expected,'The first mouse drag after full copy must select just the fragment');
   await shortcut(send,'c','KeyC',67);
   assert.equal(readSystemClipboard().trimEnd(),drag.expected,'Partial copy included text outside the mouse selection');
-  console.log('PASS trusted wheel then two image clicks, and partial mouse drag and native clipboard after full copy');
+  console.log('PASS wheel, image copy, viewer, settings, mouse drag and native clipboard after full copy');
 }
 
 async function checkHeadingWhitespace(send,evaluate,shortcut,until,click,documentPath) {
@@ -122,6 +133,18 @@ async function checkHeadingWhitespace(send,evaluate,shortcut,until,click,documen
   await evaluate('window.ink.load('+JSON.stringify(fixture)+')');
   const root='editor.vditor.wysiwyg.element';
   const tests=[['h2','Overcast'],['h3','Footpath'],['gap','Brook']];
+  const link=await until('No visible outline link',()=>evaluate(`(() => {
+    const section=document.querySelectorAll('#document-outline [role=link]')[1];
+    if(!section?.getClientRects().length || !section.textContent.includes("雨后观察"))return false;
+    const body=${root},box=section.getBoundingClientRect();
+    body.focus();getSelection().collapse(body.querySelector('h1').firstChild,0);
+    return {x:box.left+62,y:box.top+box.height/2};
+  })()`));
+  await shortcut(send,'a','KeyA',65);
+  assert(await evaluate("!getSelection().isCollapsed"),"Not selected before outline click");
+  await click(link);
+  await until('First outline click did not navigate after select all',()=>evaluate(
+    "getSelection().isCollapsed && editor.vditor.wysiwyg.element.scrollTop>150 && document.querySelector('#document-outline [aria-current]')?.textContent.includes('雨后观察')"),3000);
   for (const [target,marker] of tests) {
     const start=await evaluate(`(() => {
       const body=${root};body.scrollTop=0;

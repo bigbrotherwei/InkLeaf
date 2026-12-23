@@ -178,22 +178,30 @@ function installReadingTools(editor) {
   };
 }
 
-function installMediaViewer(editor) {
+function installMediaViewer(editor, editImage) {
   const body = editor.vditor.wysiwyg.element;
   const dialog = document.createElement("dialog");
   dialog.id = "diagram-viewer";
   dialog.setAttribute("aria-label", "图表放大查看");
   dialog.innerHTML = `
     <div class="diagram-view-tools">
-      <div class="diagram-view-source"><strong></strong><button type="button" data-view="edit">编辑代码</button></div>
+      <div class="diagram-view-source">${inkIcon("local-image")}<strong></strong><button type="button" data-view="edit">编辑代码</button></div>
+      <button type="button" data-view="close" aria-label="关闭图表">×</button>
+    </div>
+    <div class="diagram-viewport" tabindex="0" aria-label="图表，可拖动平移"></div>
+    <div class="image-view-footer" hidden>
+      <span class="image-dimensions"></span>
       <div class="diagram-view-actions">
         <button type="button" data-view="out" aria-label="缩小">−</button><output></output>
         <button type="button" data-view="in" aria-label="放大">+</button>
-        <button type="button" data-view="fit">适应窗口</button><button type="button" data-view="close" aria-label="关闭图表">×</button>
+        <button type="button" data-view="fit">${inkIcon("fit")}适应窗口</button>
       </div>
-    </div>
-    <div class="diagram-viewport" tabindex="0" aria-label="图表，可拖动平移"></div>`;
+      <button type="button" data-view="settings">${inkIcon("sliders")}图片设置</button>
+    </div>`;
   document.body.append(dialog);
+  const actions = dialog.querySelector(".diagram-view-actions");
+  const footer = dialog.querySelector(".image-view-footer");
+  const closeButton = dialog.querySelector('[data-view="close"]');
   const stage = dialog.querySelector(".diagram-viewport"), output = dialog.querySelector("output");
   const canvas = document.createElement("div");
   canvas.className = "diagram-surface";
@@ -213,7 +221,8 @@ function installMediaViewer(editor) {
     dialog.querySelector('[data-view="in"]').disabled = scale >= Math.max(8, fitScale());
   }
   function fitScale() {
-    return Math.min(3, (stage.clientWidth - 30) / width, (stage.clientHeight - 30) / height);
+    const inset = origin?.localName === "img" ? 0 : 30;
+    return Math.min(3, (stage.clientWidth - inset) / width, (stage.clientHeight - inset) / height);
   }
   function fit() {
     fitted = true; scale = fitScale();
@@ -234,7 +243,11 @@ function installMediaViewer(editor) {
     const kind = image ? "图片" : "图表";
     dialog.setAttribute("aria-label", kind + "放大查看");
     stage.setAttribute("aria-label", kind + "，可拖动平移");
-    dialog.querySelector('[data-view="close"]').setAttribute("aria-label", "关闭" + kind);
+    closeButton.setAttribute("aria-label", "关闭" + kind);
+    dialog.classList.toggle("image-view", image);
+    footer.hidden = !image;
+    if (image) footer.querySelector("button[data-view=settings]").before(actions);
+    else closeButton.before(actions);
     dialog.querySelector('[data-view="edit"]').hidden = image;
     dialog.querySelector(".diagram-view-source strong").textContent = image
       ? source.alt || "图片" : source.closest("pre").querySelector(".code-language-toggle")?.dataset.label || "图表";
@@ -243,6 +256,10 @@ function installMediaViewer(editor) {
     const rect = source.getBoundingClientRect(), box = source.viewBox?.baseVal;
     width = source.naturalWidth || box?.width || rect.width || 1;
     height = source.naturalHeight || box?.height || rect.height || 1;
+    if (image) {
+      footer.querySelector(".image-dimensions").textContent = width + " × " + height + " 像素";
+      dialog.style.setProperty("--image-ratio", width / height);
+    }
     const clone = image ? new Image() : source.cloneNode(true);
     if (image) {
       clone.alt = source.alt;
@@ -290,6 +307,11 @@ function installMediaViewer(editor) {
     else if (action === "out") zoom(scale / 1.25);
     else if (action === "fit") fit();
     else if (action === "close") close();
+    else if (action === "settings" && origin?.localName === "img") {
+      const image = origin;
+      close();
+      if (body.contains(image)) editImage(image);
+    }
     else if (action === "edit" && origin?.localName === "svg") {
       const preview = origin?.closest("pre");
       close();

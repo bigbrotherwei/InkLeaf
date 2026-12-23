@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import WebKit
 import UniformTypeIdentifiers
 import CryptoKit
@@ -12,7 +13,7 @@ private final class MessageRelay: NSObject, WKScriptMessageHandler {
     }
 }
 
-private final class CodeClipboard: NSObject, WKScriptMessageHandlerWithReply {
+private final class EditorClipboard: NSObject, WKScriptMessageHandlerWithReply {
     let pasteboard: NSPasteboard
 
     init(_ pasteboard: NSPasteboard) { self.pasteboard = pasteboard }
@@ -20,9 +21,19 @@ private final class CodeClipboard: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "inkdoc",
-              let code = message.body as? String else { replyHandler(false, nil); return }
+              let value = message.body as? String else { replyHandler(false, nil); return }
+        if message.name == "copyImage" {
+            let prefix = "data:image/png;base64,"
+            guard value.hasPrefix(prefix),
+                  let bytes = Data(base64Encoded: String(value.dropFirst(prefix.count))),
+                  bytes.starts(with: [137,80,78,71,13,10,26,10]),
+                  let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                  CGImageSourceGetCount(source) > 0 else { return replyHandler(false, nil) }
+            pasteboard.clearContents()
+            return replyHandler(pasteboard.setData(bytes, forType: .png), nil)
+        }
         pasteboard.clearContents()
-        replyHandler(pasteboard.setString(code, forType: .string), nil)
+        replyHandler(pasteboard.setString(value, forType: .string), nil)
     }
 }
 
@@ -163,7 +174,10 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         config.userContentController.addUserScript(WKUserScript(source: "window.inkNativeTabHeader = true;",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(relay, name: "leaf")
-        config.userContentController.addScriptMessageHandler(CodeClipboard(codePasteboard), contentWorld: .page, name: "copyCode")
+        let clipboard = EditorClipboard(codePasteboard)
+        for channel in ["copyCode", "copyImage"] {
+            config.userContentController.addScriptMessageHandler(clipboard, contentWorld: .page, name: channel)
+        }
         web = EditorWebView(frame: .zero, configuration: config)
         web.registerForDraggedTypes(web.registeredDraggedTypes + [.fileURL])
         // Give AppKit the intended display before the backing window exists.

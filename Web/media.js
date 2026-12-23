@@ -83,8 +83,43 @@ function handleTableBackspace(event) {
   }
 }
 
+// Encode the intrinsic pixels only for Copy, never on click, scroll or zoom.
+async function imageClipboardPNG(image) {
+  const width = image.naturalWidth, height = image.naturalHeight;
+  if (!width || !height) throw new Error("Image not loaded");
+  // A 32-megapixel RGBA canvas alone takes 128 MiB, before encoding and IPC.
+  if (width * height > 32 * 1024 * 1024) throw new RangeError("Image too large");
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const encode = source => new Promise((resolve, reject) => {
+    canvas.getContext("2d").drawImage(source, 0, 0, width, height);
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG encoding failed")), "image/png");
+  });
+  try {
+    return await encode(image);
+  } catch (error) {
+    // Some WebKit versions give the document's custom scheme an opaque
+    // origin. Read local images through the existing scoped export path.
+    if (error.name !== "SecurityError") throw error;
+    canvas.width = width;
+    const copy = new Image();
+    const src = image.getAttribute("src");
+    if (/^https?:/i.test(image.src) && new URL(image.src).origin !== location.origin) {
+      copy.crossOrigin = "anonymous";
+      copy.src = image.src;
+    } else {
+      copy.src = await readLocalExportImage(src);
+    }
+    await copy.decode();
+    return await encode(copy);
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 function installMediaTools(editor, publish, pickImage) {
-  const viewer = installMediaViewer(editor);
+  const viewer = installMediaViewer(editor, showImage);
   const internal = editor.vditor;
   const body = internal.wysiwyg.element;
   body.addEventListener("keydown", handleTableBackspace, true);
@@ -236,6 +271,7 @@ function installMediaTools(editor, publish, pickImage) {
     return image && body.contains(image) && !image.closest(".vditor-wysiwyg__preview, [data-type=html-block]") ? image : null;
   }
   function showImage(image) {
+    clearImageSelection();
     activeImage = image;
     alt.value = image.getAttribute("alt") || "";
     title.value = image.getAttribute("title") || "";
@@ -250,40 +286,80 @@ function installMediaTools(editor, publish, pickImage) {
     imageDialog.showModal();
     handle.hidden = true;
   }
-  // A modal opened on the first click would intercept the second press.
-  // Keep keyboard activation and the first real click after deselection immediate.
-  let waitingImage, settingsTimer;
-  function cancelSettings() {
-    clearTimeout(settingsTimer);
-    waitingImage = null;
+  // Remember the target independently of the editable selection. Selecting
+  // the node itself would tint the photo and let typing replace it.
+  let selectedImage = null, copySerial = 0;
+  function selectImage(image) {
+    selectedImage = editableImage(image);
   }
+  function clearImageSelection() { selectedImage = null; }
+  async function copyImage(image) {
+    const serial = ++copySerial, session = epoch;
+    try {
+      const png = await imageClipboardPNG(image);
+      if (session !== epoch || serial !== copySerial) return;
+      const mac = window.webkit?.messageHandlers?.copyImage;
+      if (mac || window.inkLeafClipboard?.writeImage) {
+        const data = await readImage(png);
+        if (session !== epoch || serial !== copySerial) return;
+        const ok = mac ? await mac.postMessage(data) : await window.inkLeafClipboard.writeImage(data);
+        if (!ok) throw new Error("Clipboard write failed");
+      } else {
+        await navigator.clipboard.write([new ClipboardItem({"image/png": png})]);
+      }
+      if (session === epoch && serial === copySerial) showDocumentNotice("图片已复制");
+    } catch (error) {
+      if (session === epoch && serial === copySerial) {
+        editor.tip(error instanceof RangeError ? "图片过大，请降低原图分辨率后再复制。" : "无法复制图片，请检查图片是否已加载或允许访问。");
+      }
+    }
+  }
+  function copySelection(event) {
+    if (!event.isTrusted || event.defaultPrevented || event.isComposing || composing ||
+        !selectedImage || !body.contains(selectedImage) || !getSelection().isCollapsed ||
+        document.querySelector("dialog[open]") || document.activeElement !== body) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) copyImage(selectedImage);
+  }
+  // A subsequent ordinary Copy or Cut must win over a PNG still being encoded.
+  window.addEventListener("copy", event => {
+    if (event.isTrusted) copySerial++;
+    copySelection(event);
+  }, true);
+  window.addEventListener("cut", event => { if (event.isTrusted) copySerial++; }, true);
+  window.addEventListener("keydown", e => {
+    if (!selectedImage) return;
+    if (e.key.toLowerCase() === "c" && e.ctrlKey !== e.metaKey && !e.shiftKey && !e.altKey) copySelection(e);
+    else if (!["Control","Meta","Shift","Alt"].includes(e.key)) clearImageSelection();
+  }, true);
+  for (const type of ["pointerdown", "mousedown"]) {
+    window.addEventListener(type, e => {
+      if (selectedImage && e.target !== selectedImage) clearImageSelection();
+    }, true);
+  }
+  document.addEventListener("selectionchange", () => {
+    if (selectedImage && !getSelection().isCollapsed) clearImageSelection();
+  });
+  body.addEventListener("blur", clearImageSelection);
+  body.addEventListener("beforeinput", clearImageSelection);
   function enlarge(image) {
-    cancelSettings();
+    clearImageSelection();
     handle.hidden = true;
     hovered = null;
     viewer.open(image);
   }
-  document.addEventListener("pointerdown", e => {
-    if (!waitingImage) return;
-    if (e.target === waitingImage && e.button === 0) clearTimeout(settingsTimer);
-    else cancelSettings();
-  }, true);
-  document.addEventListener("keydown", cancelSettings, true);
-  document.addEventListener("visibilitychange", cancelSettings);
-  body.addEventListener("scroll", cancelSettings, {passive:true});
   body.addEventListener("click", e => {
     const image = editableImage(e.target);
     if (!image || e.button !== 0 || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (waitingImage === image && e.detail === 2) { enlarge(image); return; }
-    cancelSettings();
-    if (e.detail !== 1) { showImage(image); return; }
-    waitingImage = image;
-    settingsTimer = setTimeout(() => {
-      cancelSettings();
-      if (body.contains(image) && !document.querySelector("dialog[open]")) showImage(image);
-    }, 320);
+    if (e.detail === 2) { enlarge(image); return; }
+    body.focus({preventScroll:true});
+    const caret = document.createRange();
+    caret.setStartAfter(image);
+    getSelection().collapse(caret.startContainer, caret.startOffset);
+    selectImage(image);
   }, true);
   body.addEventListener("dblclick", e => {
     const image = editableImage(e.target);
@@ -391,7 +467,7 @@ function installMediaTools(editor, publish, pickImage) {
   }
   handle.onpointerup = () => finishResize(true);
   handle.onlostpointercapture = handle.onpointercancel = () => finishResize(false);
-  handle.onclick = e => { if (hovered && (!moved || !e.detail)) showImage(hovered); };
+  handle.onclick = e => { if (hovered && (!moved || !e.detail)) enlarge(hovered); };
 
   const imageRequests = new Map();
   let requestID = 0;
@@ -476,6 +552,7 @@ function installMediaTools(editor, publish, pickImage) {
   }, true);
 
   return {
+    selectImage, clearImageSelection,
     flush: () => pending,
     imageStored: finishRequest,
     imageDocumentReady: finishRequest,
@@ -485,7 +562,8 @@ function installMediaTools(editor, publish, pickImage) {
       this.dismiss();
     },
     dismiss() {
-      cancelSettings();
+      clearImageSelection();
+      copySerial++;
       viewer.close(false);
       finishResize(false);
       hovered = null;

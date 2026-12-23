@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][int]$ProcessId,
-    [ValidateSet('state','tabs','close','placement','maximize','restore','arrange','tear','dropBody','dropForeign','dropOwnBody','merge','group')][string]$Action = 'state',
+    [ValidateSet('state','tabs','close','placement','maximize','restore','arrange','tear','dropBody','dropForeign','dropOwnBody','merge','group','refresh')][string]$Action = 'state',
     [string]$Decisions = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -141,6 +141,17 @@ public class WorkspaceProbe {
 }
 '@
 $hosts = @([WorkspaceProbe]::Windows($ProcessId,$false))
+if ($Action -eq 'refresh') {
+    if ($hosts.Count -ne 1) { throw 'Expected one editor workspace' }
+    Add-Type -AssemblyName UIAutomationClient
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($hosts[0])
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'reloadDocument')
+    $button = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    if (!$button -or $button.Current.IsOffscreen) { throw 'Missing visible refresh button' }
+    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    exit
+}
 if ($Action -eq 'group') {
     if ($hosts.Count -ne 1) {throw 'Expected one editor workspace'}
     [WorkspaceProbe]::TestGroup($hosts[0])

@@ -23,6 +23,9 @@ else
   elif [[ $scope == update-restore ]]; then
     dependencies+=(x11-utils)
     test_command=(/usr/bin/python3 -B /mnt/Tests/linux-update-restore.py)
+  elif [[ $scope == editor ]]; then
+    dependencies+=(x11-utils)
+    test_command=(/usr/bin/python3 -B /mnt/Tests/linux-selection-copy.py reported)
   elif [[ $scope == code-edit ]]; then
     test_command=(bash /mnt/Tests/linux-smoke.sh --code-edit-only)
   elif [[ $scope == export ]]; then

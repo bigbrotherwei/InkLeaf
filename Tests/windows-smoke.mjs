@@ -66,6 +66,16 @@ function cdpConnection(socket) {
   });
 }
 
+async function checkRefreshButton(pid, evaluate, external) {
+    const refreshed = external + '\r\n灯塔亮灯\r\n';
+    await writeFile(documentPath, refreshed);
+    workspace(pid, 'refresh');
+    await until('Header button did not reload the current file', () =>
+      evaluate("window.ink.snapshot().includes('灯塔亮灯') && document.querySelector('#status').textContent === '已保存'"));
+    assert.equal(await readFile(documentPath,'utf8'), refreshed);
+    console.log('PASS Windows header button reloads the current file');
+}
+
 async function launchAndCheck(round, verify) {
   const port = await availablePort();
   const app = spawn(exe, [documentPath], {
@@ -482,6 +492,7 @@ async function checkDocumentEditing() {
     await until('Ctrl+R did not reload the original file', () =>
       evaluate("window.ink.snapshot().includes('潮汐记录已更新') && document.querySelector('#status').textContent === '已保存'"));
     assert.equal(await readFile(documentPath,'utf8'), external);
+    await checkRefreshButton(pid, evaluate, external);
     await evaluate("document.getElementById('open-history').click()");
     await until('No versions after saving and refreshing', () =>
       evaluate("document.querySelectorAll('#local-history nav button').length >= 3"));
@@ -534,6 +545,7 @@ try {
     'iVBORw0KGgoAAAANSUhEUgAAAFMAAAApCAIAAADGaYLwAAAAdUlEQVR4nO3PwQnAMAwEQRfid7pLSW4n/aQDNyD8iogEA/c92Bnvug6b93NY6+/4vYCcnJycnPwzefG+vC95z3pycnJy8lBevC/vS96znpycnJw8lBfvy/uS96wnJycnJw/lxfvyvuQ968nJycnJQ3nxvrzvBsqvCcIlY3rZAAAAAElFTkSuQmCC', 'base64'));
   if (process.argv.includes('--selection-only')) {
     const {selectionDocument,writeSelectionImages,checkWindowsSelection}=await import('./windows-selection.mjs');
+    await launchAndCheck('refresh', (send, evaluate, pid) => checkRefreshButton(pid, evaluate, source.toString()));
     await writeSelectionImages(work);
     for (const mixed of [false,true]) {
       await writeFile(documentPath,selectionDocument(mixed));

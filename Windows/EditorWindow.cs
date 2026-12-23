@@ -52,6 +52,8 @@ namespace InkLeaf.Windows {
         // Keep collapsed pages in the document lifecycle even when absent from the native strip.
         private readonly List<TabPage> allTabs = new List<TabPage>();
         private readonly Button openFile = new Button { Text="打开", Dock=DockStyle.Right, Width=62, FlatStyle=FlatStyle.Flat };
+        private readonly Button reloadFile = new Button { Name="reloadDocument", Text="↻ 刷新", AccessibleName="刷新，重新加载原文件", Dock=DockStyle.Right, Width=74, FlatStyle=FlatStyle.Flat };
+        private readonly ToolTip fileTips = new ToolTip();
         private IEnumerable<EditorPage> Members => allTabs.Select(tab => (EditorPage)tab.Tag);
         private bool rebuilding;
         private static readonly int[] accents = {0xff9946,0x679bf1,0x5ab884,0x9975e6,0xe978a2,0xe5b839,0x3eb5c0};
@@ -121,7 +123,11 @@ namespace InkLeaf.Windows {
             var header = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = SystemColors.Window };
             openFile.FlatAppearance.BorderSize=0;
             openFile.Click += (_, __) => ActiveDocument?.OpenDialog();
-            header.Controls.Add(tabs); header.Controls.Add(addTab); header.Controls.Add(openFile);
+            reloadFile.FlatAppearance.BorderSize=0;
+            reloadFile.Click += (_, __) => OnPage(page => page.ReloadDocumentAsync());
+            fileTips.SetToolTip(reloadFile, "重新加载原文件 Ctrl+R");
+            Disposed += (_, __) => fileTips.Dispose();
+            header.Controls.Add(tabs); header.Controls.Add(addTab); header.Controls.Add(openFile); header.Controls.Add(reloadFile);
             Controls.Add(pages); Controls.Add(header); Controls.Add(menu);
             MainMenuStrip = menu;
             BuildMenu();
@@ -507,7 +513,8 @@ namespace InkLeaf.Windows {
         private static void SetReviewing(bool value) {
             reviewing = value;
             foreach (var window in Windows) {
-                window.pages.Enabled = window.menu.Enabled = window.tabs.Enabled = window.addTab.Enabled = window.openFile.Enabled = !value;
+                window.pages.Enabled = window.menu.Enabled = window.tabs.Enabled = window.addTab.Enabled =
+                    window.openFile.Enabled = window.reloadFile.Enabled = !value;
             }
         }
         internal void CloseDocument(EditorPage page) {

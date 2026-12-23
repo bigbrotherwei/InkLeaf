@@ -553,6 +553,7 @@ final class DocumentTabBar: NSView {
     private let add = NSButton()
     private let search = NSButton()
     private let openFile = NSButton()
+    private let reloadFile = NSButton()
     private var chips: [String:NSButton] = [:]
 
     func dropTarget(at point: NSPoint) -> EditorWindow? {
@@ -643,7 +644,14 @@ final class DocumentTabBar: NSView {
         openFile.toolTip = "打开文档 ⌘O"; openFile.setAccessibilityLabel("打开文档")
         openFile.target = NSDocumentController.shared
         openFile.action = #selector(NSDocumentController.openDocument(_:))
-        addSubview(add); addSubview(openFile); addSubview(search)
+        reloadFile.identifier = .init("reloadDocument")
+        reloadFile.title = "刷新"; reloadFile.font = .systemFont(ofSize: 12)
+        reloadFile.image = symbol("arrow.clockwise", size: 13)
+        reloadFile.imagePosition = .imageLeading
+        reloadFile.isBordered = false; reloadFile.contentTintColor = chromeMuted
+        reloadFile.toolTip = "重新加载原文件 ⌘R"; reloadFile.setAccessibilityLabel("刷新，重新加载原文件")
+        reloadFile.target = self; reloadFile.action = #selector(reloadDocument)
+        addSubview(add); addSubview(openFile); addSubview(reloadFile); addSubview(search)
     }
     required init?(coder: NSCoder) { fatalError("Programmatic tab bar") }
 
@@ -652,6 +660,7 @@ final class DocumentTabBar: NSView {
     }
 
     @objc private func findDocument() { owner?.openFind(replace:false) }
+    @objc private func reloadDocument() { owner?.reloadDocument(nil) }
     @objc private func toggleOutline() { owner?.web.evaluateJavaScript("window.ink?.toggleOutline?.()") }
 
     func update(_ members: [EditorWindow], selected: EditorWindow?) {
@@ -707,11 +716,13 @@ final class DocumentTabBar: NSView {
         outlineToggle.toolTip = expanded ? "收起文档大纲" : "展开文档大纲"
         outlineToggle.setAccessibilityLabel(outlineToggle.toolTip)
         outlineToggle.setAccessibilityExpanded(expanded)
-        search.frame = NSRect(x: bounds.maxX - 70, y: yCenter - 14, width: 61, height: 28)
-        let compact = bounds.width - leading < 340
+        let compact = bounds.width - leading < 410
+        search.imagePosition = compact ? .imageOnly : .imageLeading
         openFile.imagePosition = compact ? .imageOnly : .imageLeading
         let openWidth: CGFloat = compact ? 30 : 62
-        openFile.frame = NSRect(x:search.frame.minX-openWidth-4, y:yCenter-14, width:openWidth, height:28)
+        search.frame = NSRect(x:bounds.maxX-openWidth-9, y:yCenter-14, width:openWidth, height:28)
+        reloadFile.frame = NSRect(x:search.frame.minX-66, y:yCenter-14, width:62, height:28)
+        openFile.frame = NSRect(x:reloadFile.frame.minX-openWidth-4, y:yCenter-14, width:openWidth, height:28)
         let available = max(48, openFile.frame.minX - leading - 44)
         var x: CGFloat = 0
         var selected: DocumentTab?

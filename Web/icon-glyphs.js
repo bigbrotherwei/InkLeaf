@@ -31,7 +31,9 @@ const inkIcon = (() => {
     "image-resize": '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>',
     // Small interface marks that have no direct counterpart in the collection.
     sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    sliders: '<path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/>',
     minus: '<path d="M4 12h16"/>',
+    fit: '<path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4m0 6v4q0 2-2 2h-4m-6 0H5q-2 0-2-2v-4"/>',
     "text-color": '<path d="m5 16 6.2-12h1.6L19 16M8 11h8M4 20h16"/>',
     disclosure: '<path d="m6 9 6 6 6-6"/>',
     tick: '<path d="m4.5 12 5 5L20 6.5"/>'

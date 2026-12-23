@@ -95,6 +95,27 @@ const scrolled = new Promise(resolve => body.addEventListener("scroll", resolve,
 body.scrollTop = 0;
 await Promise.race([scrolled, new Promise(resolve => setTimeout(resolve, 500))]);
 check(entries[0].getAttribute("aria-current") === "location", "滚动后未更新当前章节");
+for (const method of ["pointerdown", "mousedown", "keyboard"]) {
+  body.focus({preventScroll:true});
+  window.ink.selectDocumentContents();
+  check(!getSelection().isCollapsed, "未选中全文");
+  body.scrollTop = 70;
+  const link = entries[2];
+  if (method === "keyboard") link.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true}));
+  else {
+    link.dispatchEvent(new MouseEvent(method, {button:0,bubbles:true,cancelable:true}));
+    check(getSelection().isCollapsed, "大纲按下阶段没有解除全选 " + method);
+    // A quick native press immediately after Copy may not emit click.
+    if (method === "mousedown") link.click();
+  }
+  await tick();
+  check(getSelection().isCollapsed && !body.parentElement.classList.contains("ink-document-selected") &&
+    link.getAttribute("aria-current")==="location" &&
+    Math.abs(document.getElementById(link.dataset.targetId).getBoundingClientRect().top - body.getBoundingClientRect().top) < 28,
+    "全选后大纲没有在首次操作时定位 " + method);
+}
+body.scrollTop = 0;
+await tick();
 const divider = document.querySelector('[role="separator"][aria-controls="document-outline"]');
 check(divider && divider.tabIndex === 0 && divider.getAttribute("aria-orientation") === "vertical", "大纲缺少可用键盘调整的分隔线");
 const railWidth = () => panel.getBoundingClientRect().width;

@@ -41,7 +41,12 @@ enum Verify {
         let defaultsName = "InkLeaf.CopyTests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: defaultsName)!
         defer { defaults.removePersistentDomain(forName: defaultsName) }
-        let webEditor = EditorWindow(document: draft, resources: root, readingDefaults: defaults)
+        let realBoard = NSPasteboard.general
+        usePrivateCopyPasteboard()
+        let board = NSPasteboard.general
+        guard board.name != realBoard.name else { throw Failure("Test needs a private pasteboard") }
+        defer { board.releaseGlobally() }
+        let webEditor = EditorWindow(document: draft, resources: root, codePasteboard: board, readingDefaults: defaults)
         draft.addWindowController(webEditor)
         guard let win = webEditor.window else { throw Failure("Missing window") }
         let portrait = CommandLine.arguments.contains("--portrait")
@@ -113,15 +118,10 @@ enum Verify {
                 _ = try await deliveredMouse(.leftMouseUp, in:web, at:point, capturedBy:view, clickCount:clickCount, throughWindow:true)
                 return
             }
-            let view = try await deliveredMouse(.leftMouseDown, in:web, at:point)
-            _ = try await deliveredMouse(.leftMouseUp, in:web, at:point, capturedBy:view)
+            let view = try await deliveredMouse(.leftMouseDown, in:web, at:point, clickCount:clickCount)
+            _ = try await deliveredMouse(.leftMouseUp, in:web, at:point, capturedBy:view, clickCount:clickCount)
         }
 
-        let realBoard = NSPasteboard.general
-        usePrivateCopyPasteboard()
-        let board = NSPasteboard.general
-        guard board.name != realBoard.name else { throw Failure("Test needs a private pasteboard") }
-        defer { board.releaseGlobally() }
         try await wait("window.ink?.ready === true && editor.vditor.wysiwyg.element.lastElementChild?.textContent.includes('LastParagraph')")
         try await wait("editor.vditor.wysiwyg.element.querySelectorAll('img').length === 20 && [...editor.vditor.wysiwyg.element.querySelectorAll('img')].every(i => i.naturalWidth >= 800)")
         let first = ":scope > p:nth-of-type(1)", target = ":scope > p:nth-of-type(2)"
@@ -179,20 +179,52 @@ enum Verify {
                 window.ink.prepareDocumentPress(x,y,false);
                 img.dispatchEvent(new PointerEvent("pointerup",coords));
                 img.dispatchEvent(new MouseEvent("click",{...coords,detail:2}));
-                const opened=panel.open;
-                img.dispatchEvent(new MouseEvent("dblclick",{...coords,detail:2}));
-                if(document.querySelector(".vditor-img__img, #diagram-viewer[open]")) throw Error("The second press also opened the image lightbox");
-                if(opened) panel.close();
-                if(document.elementFromPoint(x,y)!==img) throw Error("Image settings left the document covered");
-                // An independent double-click opens the zoomable image viewer.
                 img.dispatchEvent(new MouseEvent("dblclick",{...coords,detail:2}));
                 const preview=document.querySelector("#diagram-viewer[open]");
-                if(!preview || !preview.querySelector('[data-view="edit"]').hidden) throw Error("Missing image viewer");
-                preview.querySelector('[data-view="close"]').click(); return opened;
+                if(!preview || panel.open || document.querySelector(".vditor-img__img")) throw Error("Expected only the image viewer");
+                preview.querySelector('[data-view="settings"]').click();
+                const opened=panel.open && !preview.open && document.getElementById("image-alt").value===img.alt;
+                panel.close(); return opened;
                 """) as? Bool
             guard opened == true else { throw Failure("A delayed first press swallowed the next click on the same image") }
         }
         if CommandLine.arguments.contains("--window-input") {
+            // Exercise both native Select All and the editor's Ctrl+A path.
+            for (copy, scroll) in [(false, false), (true, false), (true, true)] {
+                _ = try await js("""
+                    const body=editor.vditor.wysiwyg.element;
+                    body.focus({preventScroll:true});body.scrollTop=0;
+                    getSelection().collapse(body.querySelector("p").firstChild,0);
+                    return true;
+                    """)
+                if copy { try await selectAndCopy() }
+                else { try key("a",0,.control); try await wait(all) }
+                if scroll {
+                    _ = try await js("editor.vditor.wysiwyg.element.scrollTop=3500;return true")
+                    try await wait("editor.vditor.wysiwyg.element.scrollTop > 3000 && " + all)
+                }
+                guard let xy = try await js("""
+                    const link=document.querySelectorAll('#document-outline [role=link]')[5];
+                    const r=link.getBoundingClientRect();
+                    return [r.left+60,r.top+r.height/2];
+                    """) as? [CGFloat] else { throw Failure("Missing outline link") }
+                try await click(at:xy.map { $0 * web.pageZoom },throughWindow:true)
+                let atHeading = """
+                    (() => {
+                      const b=editor.vditor.wysiwyg.element, link=document.querySelectorAll('#document-outline [role=link]')[5];
+                      const top=document.getElementById(link.dataset.targetId).getBoundingClientRect().top-b.getBoundingClientRect().top;
+                      return getSelection().isCollapsed && !b.parentElement.classList.contains("ink-document-selected") &&
+                        Math.abs(top-16)<2 && link.getAttribute("aria-current")==="location";
+                    })()
+                    """
+                try await wait(atHeading)
+                // Vditor can move focus back to the first paragraph after the
+                // initial scroll. Verify the settled position as well.
+                try await Task.sleep(nanoseconds: 500_000_000)
+                guard try await js("return " + atHeading) as? Bool == true else {
+                    throw Failure("The outline jump was undone by a delayed focus change")
+                }
+            }
             try await checkSelectionClicks(throughWindow: true)
             try await checkLateImagePress()
             return
@@ -326,7 +358,18 @@ enum Verify {
                 }
                 try await wait("getSelection().isCollapsed && !document.querySelector('dialog[open]')")
                 if !blank {
-                    try await click(at:imagePoint, throughWindow:throughWindow, clickCount: throughWindow && !copy ? 2 : 1)
+                    board.clearContents()
+                    try key("c",8,copy ? .command : .control)
+                    for _ in 0..<100 where board.data(forType:.png) == nil {
+                        try await Task.sleep(nanoseconds:20_000_000)
+                    }
+                    guard let data = board.data(forType:.png), let bitmap = NSBitmapImageRep(data:data),
+                          bitmap.pixelsWide >= 800 && bitmap.pixelsHigh >= 500 else {
+                        throw Failure("Copy after image click did not put the full-size PNG on the pasteboard")
+                    }
+                    try await click(at:imagePoint, throughWindow:throughWindow, clickCount:2)
+                    try await wait("!!document.querySelector('#diagram-viewer[open]')")
+                    _ = try await js("document.querySelector('#diagram-viewer [data-view=settings]').click();return true")
                     try await wait("!!document.querySelector('#image-settings[open]')")
                     _ = try await js("""
                         const panel=document.querySelector("#image-settings");
@@ -351,8 +394,13 @@ enum Verify {
                 const p=editor.vditor.wysiwyg.element.querySelector("p");
                 p.scrollIntoView({block:"center"});
                 await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-                const text=document.createTreeWalker(p,NodeFilter.SHOW_TEXT).nextNode();
-                if(!text || !text.data.startsWith("FirstParagraph")) throw Error("Missing text drag fixture");
+                // WebKit can leave an empty text sibling at a former caret.
+                const walker=document.createTreeWalker(p,NodeFilter.SHOW_TEXT);
+                let text=walker.nextNode();
+                while (text && !text.length) text=walker.nextNode();
+                if(!text || !text.data.startsWith("FirstParagraph")) {
+                    throw Error("Missing text drag fixture: "+p.outerHTML.slice(0,140));
+                }
                 return [2,9].flatMap(i=>{
                   const r=document.createRange();r.setStart(text,i);r.setEnd(text,i+1);
                   const b=r.getBoundingClientRect();return [b.left+b.width*.15,b.top+b.height*.5];

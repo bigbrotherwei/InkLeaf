@@ -11,6 +11,7 @@ on:
         default: desktop
         options:
           - desktop
+          - editor
           - wheel
           - update-restore
           - export-preflight
@@ -118,6 +119,7 @@ jobs:
         run: python3 Scripts/release_notes.py "${{ steps.info.outputs.tag }}"
 
   mac:
+    if: inputs.validation != 'editor' || inputs.publish
     needs: version
     runs-on: ${{ inputs.mac_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 25
@@ -203,7 +205,7 @@ jobs:
             if ($result.ExitCode -ne 0) { throw "WebView2 Runtime installation failed ($($result.ExitCode))" }
           }
       - name: Verify the portable in-place update and restart
-        if: inputs.validation != 'export' && inputs.validation != 'wheel'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'editor'
         shell: pwsh
         run: ./Tests/windows-update.ps1 -ZipPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip"
       - name: Extract the Windows desktop app for UI tests
@@ -213,16 +215,16 @@ jobs:
         run: |
           $exeDir = Join-Path $env:RUNNER_TEMP '轻页 round trip'
           Expand-Archive -LiteralPath "dist/InkLeaf-$env:ASSET_VERSION-windows-x64.zip" -DestinationPath $exeDir
-      - name: Copy a complete document and click to resume editing on Windows
-        if: inputs.validation == 'update-restore'
+      - name: Check Windows selection, outline, image clipboard and refresh
+        if: inputs.validation == 'update-restore' || inputs.validation == 'editor'
         shell: pwsh
         run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe') --selection-only --require-exact-copy
       - name: Drag native tabs between windows and check document lifetime
-        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'editor' && inputs.validation != 'update-restore'
         shell: pwsh
         run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe') --workspace-only
       - name: Open, edit, save and reopen Markdown using the packaged EXE
-        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
+        if: always() && !cancelled() && steps.windows_extract.outcome == 'success' && inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'editor' && inputs.validation != 'update-restore'
         shell: pwsh
         run: node Tests/windows-smoke.mjs (Join-Path $env:RUNNER_TEMP '轻页 round trip/InkLeaf.exe')
       - name: Open the packaged Windows editor and scroll over a table
@@ -259,18 +261,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y "./dist/InkLeaf-$ASSET_VERSION-linux-amd64.deb" xvfb xauth xdotool dbus-x11 openbox x11-utils
       - name: Verify Ubuntu update download, package identity and in-place installation
-        if: inputs.validation != 'export' && inputs.validation != 'wheel'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'editor'
         run: |
           /usr/bin/python3 -B Tests/linux-update.py dist/*-linux-amd64.deb
           dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-ui.py
       - name: Verify document restoration after update and restart
         if: inputs.validation == 'update-restore'
         run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-restore.py
+      - name: Check GTK selection, outline, image clipboard and refresh
+        if: inputs.validation == 'editor'
+        run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-selection-copy.py reported
       - name: Copy a complete document and click to resume editing on Ubuntu
         if: inputs.validation == 'update-restore'
         run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-selection-copy.py
       - name: Open, edit, save and reopen a document in the installed GTK app
-        if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'editor' && inputs.validation != 'update-restore'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
       - name: Open a document and scroll over a table in the installed GTK app
         if: inputs.validation == 'wheel'
@@ -304,11 +309,14 @@ jobs:
       - name: Verify document restoration after update and restart
         if: inputs.validation == 'update-restore'
         run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-update-restore.py
+      - name: Check GTK selection, outline, image clipboard and refresh
+        if: inputs.validation == 'editor'
+        run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-selection-copy.py reported
       - name: Copy a complete document and click to resume editing on Ubuntu
         if: inputs.validation == 'update-restore'
         run: dbus-run-session -- xvfb-run -a /usr/bin/python3 -B Tests/linux-selection-copy.py
       - name: Verify the installed editor on Ubuntu 22.04
-        if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'update-restore'
+        if: inputs.validation != 'export' && inputs.validation != 'wheel' && inputs.validation != 'editor' && inputs.validation != 'update-restore'
         run: dbus-run-session -- xvfb-run -a bash Tests/linux-smoke.sh
       - name: Open a document and scroll over a table in the installed GTK app
         if: inputs.validation == 'wheel'

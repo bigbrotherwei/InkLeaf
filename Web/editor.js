@@ -114,7 +114,6 @@ function installDocumentCopy(body) {
   let fullRange = null;
   let nativePress = null;
   let dismissImage = null;
-  let imageAtSelectionDismissal = null;
   let claimedPress = null;
 
   function selectDocument() {
@@ -124,7 +123,7 @@ function installDocumentCopy(body) {
     // long Mac documents WebKit can leave unpainted tiles when it tints every
     // selected line and illustration while scrolling.
     nativePress = null;
-    imageAtSelectionDismissal = null;
+    mediaTools?.clearImageSelection();
     setDocumentSelectionFeedback(surface, mac && body.scrollHeight > body.clientHeight);
     selection.selectAllChildren(body);
     fullRange = selection.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
@@ -169,7 +168,7 @@ function installDocumentCopy(body) {
     }
   }).observe(body);
   body.addEventListener("keydown", event => {
-    const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    const modifier = event.ctrlKey !== event.metaKey && (mac || event.ctrlKey);
     if (!event.defaultPrevented && !event.isComposing && modifier && !event.shiftKey && !event.altKey &&
         event.key.toLowerCase() === "a" && selectDocument()) {
       event.preventDefault();
@@ -221,10 +220,10 @@ function installDocumentCopy(body) {
     fullRange = null;
     setDocumentSelectionFeedback(surface, false);
     const selection = getSelection();
-    // Plots often have white space inside the image itself. A first click
-    // there dismisses the full highlight; the next can open image settings.
+    // Even if WebKit consumes the first click after a drag, the image is
+    // already the target of Copy. It must never leave the entire file selected.
     if (target.matches("img") && !target.closest('[contenteditable=false],.vditor-wysiwyg__preview')) {
-      imageAtSelectionDismissal = target;
+      mediaTools?.selectImage(target);
       body.focus({preventScroll:true});
       const after = document.createRange();
       after.setStartAfter(target);
@@ -244,13 +243,37 @@ function installDocumentCopy(body) {
     return "caret";
   }
 
+  // Outline links are outside the editable body. Release before WebKit's
+  // focus/drag handling, including the native preflight and keyboard activation.
+  function releaseForOutline(target) {
+    const link = target?.closest?.("#document-outline [data-target-id]");
+    if (!link || target.closest(".vditor-outline__action")) return false;
+    if (!composing && wholeDocumentSelected()) {
+      const heading = document.getElementById(link.dataset.targetId);
+      if (!body.contains(heading)) return false;
+      // On blur Vditor refocuses the first paragraph when both the selection
+      // and its saved range are empty. Keep the destination as its fallback.
+      const caret = document.createRange();
+      caret.setStart(heading, 0);
+      caret.collapse(true);
+      editor.vditor.wysiwyg.range = caret;
+      fullRange = null;
+      setDocumentSelectionFeedback(surface, false);
+      getSelection().removeAllRanges();
+      // WebKit may deliver mouseup before mousedown during a large Copy.
+      // Finish this navigation on the press even if no click follows.
+      outlineController.navigate(link, heading);
+    }
+    return true;
+  }
+
   if (mac) window.ink.prepareDocumentPress = (x, y, collapse) => {
     nativePress = null;
     claimedPress = null;
     dismissImage = null;
     if (!collapse) return;
     const target = document.elementFromPoint(x, y);
-    if (composing || !canPlaceCaret(target) || !wholeDocumentSelected()) return;
+    if (composing || releaseForOutline(target) || !canPlaceCaret(target) || !wholeDocumentSelected()) return;
     nativePress = {target, x, y, mode:collapseAt(target, x, y)};
   };
 
@@ -264,7 +287,8 @@ function installDocumentCopy(body) {
     }
     const prior = nativePress;
     nativePress = null;
-    if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || !canPlaceCaret(target)) return;
+    if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ||
+        releaseForOutline(target) || !canPlaceCaret(target)) return;
     const {clientX:x, clientY:y} = event;
     const prepared = prior && Math.abs(prior.x - x) < 2 && Math.abs(prior.y - y) < 2;
     if (!prepared && !wholeDocumentSelected()) return;
@@ -283,21 +307,12 @@ function installDocumentCopy(body) {
   window.addEventListener("pointerup", () => { claimedPress = null; }, true);
   window.addEventListener("click", event => {
     nativePress = null;
+    releaseForOutline(event.target);
     if (dismissImage && dismissImage === event.target) {
       event.preventDefault();
       event.stopImmediatePropagation();
-    } else if (event.detail !== 2 || event.target !== imageAtSelectionDismissal) {
-      imageAtSelectionDismissal = null;
     }
     dismissImage = null;
-  }, true);
-  window.addEventListener("dblclick", event => {
-    // The two presses dismissed the selection and opened image settings.
-    // Vditor would otherwise also leave its full-screen preview underneath.
-    if (event.target !== imageAtSelectionDismissal) return;
-    imageAtSelectionDismissal = null;
-    event.preventDefault();
-    event.stopImmediatePropagation();
   }, true);
   return selectDocument;
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+import base64
 import json
 import math
 import sys
@@ -11,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 try:
     gi.require_version("WebKit2", "4.1")
     WEBKIT_API = "4.1"
@@ -18,7 +20,7 @@ except ValueError:
     gi.require_version("WebKit2", "4.0")
     WEBKIT_API = "4.0"
 gi.require_version("Soup", "3.0" if WEBKIT_API == "4.1" else "2.4")
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Soup, WebKit2
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, Soup, WebKit2
 
 from document import Document, LocalVersions, IMAGE_TYPES, write_atomically
 from updater import DesktopUpdater, take_update_session
@@ -406,19 +408,36 @@ class EditorPage(Gtk.Box):
             return
         message = json.loads(js.get_js_value().to_json(0))
         kind = message.get("type")
-        if kind == "copyCode":
-            token, text = message.get("id"), message.get("text")
+        if kind in ("copyCode", "copyImage"):
+            token = message.get("id")
             if type(token) is not int:
                 return
             copied = False
-            if isinstance(text, str) and "\0" not in text:
-                try:
-                    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            try:
+                clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                if kind == "copyImage":
+                    prefix = "data:image/png;base64,"
+                    data = message.get("data")
+                    if not isinstance(data, str) or not data.startswith(prefix):
+                        raise ValueError("Invalid PNG")
+                    png = base64.b64decode(data[len(prefix):], validate=True)
+                    if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 24 or (
+                        int.from_bytes(png[16:20], "big") * int.from_bytes(png[20:24], "big") > 32 * 1024 * 1024
+                    ):
+                        raise ValueError("Invalid PNG size")
+                    loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+                    loader.write(png)
+                    loader.close()
+                    clipboard.set_image(loader.get_pixbuf())
+                else:
+                    text = message.get("text")
+                    if not isinstance(text, str) or "\0" in text:
+                        raise ValueError("Invalid text")
                     clipboard.set_text(text, -1)
-                    clipboard.store()
-                    copied = True
-                except (GLib.Error, UnicodeError):
-                    pass
+                clipboard.store()
+                copied = True
+            except (GLib.Error, ValueError, TypeError):
+                pass
             self.script(f"window.inkLeafClipboard.finish({token}, {json.dumps(copied)})")
         elif kind == "boot":
             self.ready = True
@@ -772,6 +791,13 @@ class DocumentWindow(Gtk.ApplicationWindow):
         open_button.set_relief(Gtk.ReliefStyle.NONE)
         open_button.connect("clicked", lambda _: self.open_files())
         tools.pack_start(open_button, False, False, 0)
+        reload_button = Gtk.Button.new_with_label("刷新")
+        reload_button.set_image(Gtk.Image.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.MENU))
+        reload_button.set_always_show_image(True)
+        reload_button.set_relief(Gtk.ReliefStyle.NONE)
+        reload_button.set_tooltip_text("重新加载原文件 Ctrl+R")
+        reload_button.connect("clicked", lambda _: self.active_page.reload_document() if self.active_page else None)
+        tools.pack_start(reload_button, False, False, 0)
         self.notebook.set_action_widget(tools, Gtk.PackType.END)
         tools.show_all()
         if monitor:

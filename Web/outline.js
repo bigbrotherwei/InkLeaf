@@ -205,6 +205,16 @@ function installDocumentOutline(editor) {
       }
     }
   });
+  function navigate(link, heading) {
+    window.ink.folds?.reveal(heading);
+    // The scroll and the current item must agree even near the end of a file
+    // where more than one heading can share the same scroll limit.
+    const top = heading.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    body.scrollTop = heading === body.firstElementChild ? 0 : body.scrollTop + top - 16;
+    navigation = {link, scrollTop: body.scrollTop};
+    mark(link);
+  }
+
   contents.addEventListener("click", event => {
     const link = event.target.closest("[data-target-id]");
     if (!link) return;
@@ -213,13 +223,11 @@ function installDocumentOutline(editor) {
       queueMicrotask(() => link.setAttribute("aria-expanded", String(!arrow.classList.contains("vditor-outline__action--close"))));
       return;
     }
-    window.ink.folds?.reveal(document.getElementById(link.dataset.targetId));
-    // The vendor click handler scrolls synchronously and stops propagation.
-    // Near the end of a file several headings may share the same scroll limit.
-    queueMicrotask(() => {
-      navigation = {link, scrollTop: body.scrollTop};
-      mark(link);
-    });
+    const heading = document.getElementById(link.dataset.targetId);
+    if (!heading || !body.contains(heading)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    navigate(link, heading);
   }, true);
 
   body.addEventListener("scroll", updateLocation, {passive:true});
@@ -227,5 +235,5 @@ function installDocumentOutline(editor) {
   new MutationObserver(refresh).observe(contents, {childList:true});
   setExpanded(true);
   refresh();
-  return {refresh, toggle};
+  return {refresh, toggle, navigate};
 }

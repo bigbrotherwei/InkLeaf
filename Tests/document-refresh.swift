@@ -129,7 +129,10 @@ enum VerifyDocumentRefresh {
             try await web.callAsyncJavaScript("const body = editor.vditor.wysiwyg.element;" + code,
                                              arguments: [:], in: nil, contentWorld: .page)
         }
-        func reload() { editor.reloadDocument(nil) }
+        guard let refresh = (destination as? DocumentHostWindow)?.tabBar.subviews.compactMap({ $0 as? NSButton }).first(where: {
+            $0.identifier?.rawValue == "reloadDocument"
+        }), !refresh.isHidden, refresh.isEnabled else { throw Failure(reason:"缺少刷新按钮") }
+        func reload() { refresh.performClick(nil) }
         func press(_ key: String, code: UInt16) throws {
             destination.makeFirstResponder(web)
             for type in [NSEvent.EventType.keyDown, .keyUp] {
@@ -277,6 +280,9 @@ enum VerifyDocumentRefresh {
                     if host.isKeyWindow { host.sendEvent(e) }
                     else if type == .leftMouseDown { web.mouseDown(with:e) }
                     else { web.mouseUp(with:e) }
+                    // WebKit forwards a synthetic press asynchronously. Sending
+                    // both events in the same turn can deliver mouseup first.
+                    if type == .leftMouseDown { try await Task.sleep(nanoseconds: 50_000_000) }
                 }
             }
             try await wait("未清理 \(scope)") {

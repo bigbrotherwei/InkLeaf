@@ -56,6 +56,14 @@ check(table.rows.length === 5, "下方加行没有生效");
 const image = body.querySelector("img");
 const viewer = byID("diagram-viewer"), panel = byID("image-settings");
 const clickImage = detail => image.dispatchEvent(new MouseEvent("click", {bubbles:true,cancelable:true,detail}));
+function editImage(target) {
+  target.dispatchEvent(new MouseEvent("dblclick", {bubbles:true,cancelable:true,detail:2}));
+  const settings = viewer.querySelector('[data-view="settings"]');
+  check(viewer.open && settings?.getBoundingClientRect().top >= viewer.querySelector('.diagram-viewport').getBoundingClientRect().bottom - 1,
+    "图片设置按钮应在大图下方");
+  settings.click();
+  check(panel.open && !viewer.open, "图片设置应取代大图");
+}
 const beforeView = await window.ink.flush();
 clickImage(1);
 check(!panel.open, "图片设置抢占第二次点击");
@@ -77,7 +85,8 @@ viewer.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,canc
 check(!viewer.open && await window.ink.flush() === beforeView, "退出大图后文档内容改变");
 clickImage(1);
 await delay(400);
-check(byID("image-settings")?.open, "点击图片没有打开设置");
+check(!panel.open && !viewer.open, "单击图片后不应弹窗");
+editImage(image);
 byID("image-alt").value = "尺寸示例";
 byID("image-width").value = "216";
 byID("image-settings").querySelector('button[type="submit"]').click();
@@ -133,7 +142,7 @@ check(Math.abs(body.querySelector('img[width="216"]').getBoundingClientRect().wi
 const inline = '图前 ![插图](图%20片.png "保留标题") 图后';
 window.ink.load(inline);
 const inlineImage = body.querySelector("img");
-inlineImage.click();
+editImage(inlineImage);
 byID("image-width").value = "120";
 byID("image-settings").querySelector('button[type="submit"]').click();
 inlineImage.scrollIntoView({block:"center"});
@@ -161,7 +170,7 @@ check(restored?.parentElement.textContent.includes("图后"), "重开后行内�
 selectEnd(restored.parentElement);
 document.execCommand("insertText", false, "继续写");
 check((await window.ink.flush()).includes('width="170"') && body.innerText.includes("继续写"), "在缩放后的图片旁继续写作丢失尺寸或文字");
-body.querySelector('img[width="170"]').click();
+editImage(body.querySelector('img[width="170"]'));
 byID("image-width").value = "";
 byID("image-settings").querySelector('button[type="submit"]').click();
 const natural = await window.ink.flush();
