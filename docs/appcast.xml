@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.2.3</title>
+      <sparkle:version>47</sparkle:version>
+      <sparkle:shortVersionString>1.2.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Wed, 23 Dec 2026 03:16:35 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.3/InkLeaf-1.2.3.dmg</link>
+      <description><![CDATA[<h3>功能更新</h3><ul><li>在「打开」旁新增「刷新」。点一下就能在当前标签重新读取原文件，有未保存的修改时会先询问。</li><li>单击正文图片后按 Ctrl+C 即可复制图片，Mac 也支持 ⌘C。双击放大后，点大图下方的「图片设置」可替换图片、修改说明或调整宽度。</li></ul><h3>问题修复</h3><ul><li>修复长文档全选后首次点击大纲可能无响应，或跳转后又回到开头的问题。复制全文、滚动后也能直接点大纲切换章节。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.3/InkLeaf-1.2.3.dmg" length="4942887" type="application/octet-stream" sparkle:edSignature="lnR/6A5ErwFbQkqKzXj1nL4JOkH9tSvjacgX5aLsDLyilkdxfm/9dvLnN/dBB/RhN1aXTnDvBT0FvaNArcdVCw=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.2.2</title>
       <sparkle:version>46</sparkle:version>
       <sparkle:shortVersionString>1.2.2</sparkle:shortVersionString>
