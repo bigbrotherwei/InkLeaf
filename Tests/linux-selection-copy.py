@@ -129,8 +129,8 @@ def check_image_clicks(page, wid, dx, dy, scale, clipboard, markdown):
               wheel:[viewport.left+viewport.width*.56,viewport.top+viewport.height*.58],
               selected:!getSelection().isCollapsed};
     })()"""
-    def move(point, offset=0):
-        xdo("mousemove","--window",wid,str(round(dx+(point[0]+offset)*scale)),str(round(dy+point[1]*scale)))
+    def move(point):
+        xdo("mousemove","--window",wid,str(round(dx+point[0]*scale)),str(round(dy+point[1]*scale)))
     initial = evaluate(page, image_state)
     move(initial["wheel"])
     for _ in range(35):
@@ -154,16 +154,31 @@ def check_image_clicks(page, wid, dx, dy, scale, clipboard, markdown):
     move(state["point"])
     xdo("mousedown","1","mouseup","1")
     wait(lambda: evaluate(page, "window.imageReleasePainted"), "first image release was painted", 4)
-    assert evaluate(page, "getSelection().isCollapsed && !document.getElementById('image-settings').open"), \
-        "first image click must clear the selection and leave image settings closed"
+    first_click = time.monotonic()
+    assert evaluate(page, "getSelection().isCollapsed && !document.querySelector('#image-settings[open],#diagram-viewer[open]')"), \
+        "first image click must clear the selection without opening settings or the viewer"
     state = evaluate(page, image_state)
     assert state["point"], "first click scrolled the picture away"
     xdo("key", "ctrl+c")
     wait(clipboard.wait_is_image_available, "copy clicked picture to GTK clipboard", 5)
     picture = clipboard.wait_for_image()
     assert picture and (picture.get_width(), picture.get_height()) == (640, 360)
-    move(state["point"], 9)
+    # Keep the copy click and the following double-click distinct in GTK's
+    # click counter, even if the clipboard operation is unusually fast.
+    interval = Gtk.Settings.get_default().get_property("gtk-double-click-time") / 1000
+    wait(lambda: time.monotonic() > first_click + interval + .05, "end of single-click interval")
+    state = evaluate(page, image_state)
+    assert state["point"], "picture moved out of view after copy"
+    move(state["point"])
+    evaluate(page, """(() => {
+      window.pictureClicks = [];
+      for (const name of ['click','dblclick']) window.addEventListener(name, e => {
+        window.pictureClicks.push([e.type,e.detail,e.target.tagName,Math.round(e.timeStamp)]);
+      },true);
+      return true;
+    })()""")
     xdo("click", "--repeat", "2", "--delay", "75", "1")
+    print("GTK picture clicks", evaluate(page, "window.pictureClicks"), flush=True)
     wait(lambda: evaluate(page, "!!document.querySelector('#diagram-viewer[open]')"), "double click opens preview", 5)
     evaluate(page, """document.querySelector('#diagram-viewer [data-view=settings]').click(); true""")
     wait(lambda: evaluate(page, """document.getElementById('image-settings').open &&
