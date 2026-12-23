@@ -120,6 +120,28 @@ public class WorkspaceProbe {
     [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder name, int size);
     [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder name, int size);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32")] static extern bool IsWindowEnabled(IntPtr w);
+    [DllImport("user32", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] static extern IntPtr ReadText(IntPtr w,int msg,IntPtr size,StringBuilder text);
+    public static void ClickRefresh(IntPtr host) {
+        // WinForms on .NET Framework doesn't consistently expose Control.Name as a UIA AutomationId.
+        IntPtr button=IntPtr.Zero;
+        var captions=new List<string>();
+        EnumChildWindows(host,delegate(IntPtr w,IntPtr data) {
+            if (!IsWindowVisible(w) || Class(w).IndexOf("BUTTON",StringComparison.OrdinalIgnoreCase)<0) return true;
+            var text=new StringBuilder(128);
+            ReadText(w,0x000D,new IntPtr(text.Capacity),text); // WM_GETTEXT across processes
+            captions.Add(text.ToString());
+            if (!text.ToString().EndsWith("\u5237\u65b0",StringComparison.Ordinal)) return true;
+            button=w;
+            return false;
+        },IntPtr.Zero);
+        if (button==IntPtr.Zero) throw new InvalidOperationException("Missing visible refresh button. Found: "+String.Join(", ",captions));
+        Rect r,frame;
+        if (!IsWindowEnabled(button) || !GetWindowRect(button,out r) || !GetWindowRect(host,out frame) ||
+            r.Right<=r.Left || r.Bottom<=r.Top || r.Left<frame.Left || r.Right>frame.Right || r.Top<frame.Top || r.Bottom>frame.Bottom)
+            throw new InvalidOperationException("Refresh button disabled or outside the editor");
+        SendMessage(button,0x00F5,IntPtr.Zero,IntPtr.Zero); // BM_CLICK
+    }
     [DllImport("user32")] static extern IntPtr GetDlgItem(IntPtr w, int id);
     [DllImport("user32")] public static extern bool PostMessage(IntPtr w, int msg, IntPtr wp, IntPtr lp);
     public static string Text(IntPtr w) {
@@ -143,13 +165,7 @@ public class WorkspaceProbe {
 $hosts = @([WorkspaceProbe]::Windows($ProcessId,$false))
 if ($Action -eq 'refresh') {
     if ($hosts.Count -ne 1) { throw 'Expected one editor workspace' }
-    Add-Type -AssemblyName UIAutomationClient
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($hosts[0])
-    $condition = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'reloadDocument')
-    $button = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-    if (!$button -or $button.Current.IsOffscreen) { throw 'Missing visible refresh button' }
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    [WorkspaceProbe]::ClickRefresh($hosts[0])
     exit
 }
 if ($Action -eq 'group') {
