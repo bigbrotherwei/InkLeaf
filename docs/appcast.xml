@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.2.4</title>
+      <sparkle:version>48</sparkle:version>
+      <sparkle:shortVersionString>1.2.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Fri, 25 Dec 2026 06:42:54 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.4/InkLeaf-1.2.4.dmg</link>
+      <description><![CDATA[<h3>功能更新</h3><ul><li>鼠标停在文档标签上，即可查看完整文件名。已保存的文件还会显示所在文件夹，方便区分同名文档。</li><li>表格支持冻结顶部多行和左侧多列。上下或左右滚动时，表头和行名仍在视野里。冻结设置保存在本机，不会写入 Markdown。</li></ul><h3>问题修复</h3><ul><li>修复了通过 ../ 或 ../../ 引用的本地图片可能无法显示或导出的问题。导出 Markdown、HTML 时可嵌入原图，导出 PDF 时可保留正文插图。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.4/InkLeaf-1.2.4.dmg" length="4963075" type="application/octet-stream" sparkle:edSignature="uZcQocS66CjPwUB0P7kspkwzTqwPsh1o+fVnbGKNKC9nPsMzLOoW+XunAAKcAx+YENoZOkpqvGk99qO6+oLLBw=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.2.3</title>
       <sparkle:version>47</sparkle:version>
       <sparkle:shortVersionString>1.2.3</sparkle:shortVersionString>
