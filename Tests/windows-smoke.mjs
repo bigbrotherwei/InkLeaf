@@ -228,7 +228,7 @@ async function checkExports(send, evaluate, pid, expectedText) {
 
 async function checkExportOptions(send, evaluate, pid) {
   const test = await readFile(new URL('./relative-images.js', import.meta.url), 'utf8');
-  const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1sAAAAASUVORK5CYII=';
+  const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMIaXgAAALgAbWLJyRIAAAAAElFTkSuQmCC';
   const photo = await readFile(path.join(work, 'sample.png'), 'base64');
   for (const [prefix, bytes] of [['..',dot],['../..',photo]]) {
     const folder = path.join(work,prefix,'maps');

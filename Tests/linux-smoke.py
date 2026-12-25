@@ -353,7 +353,7 @@ os.environ["INKLEAF_HISTORY_DIR"] = str(scratch / "snapshots")
 document = scratch / "Smoke 文档.md"
 marker = "linux-installed-editor-change"
 image = scratch / "pixel.png"
-image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDUEAAAAASUVORK5CYII="))
+image.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMIaXgAAALgAbWLJyRIAAAAAElFTkSuQmCC"))
 code = "void review() {\n  return;\n}"
 original = ("# 已安装的轻页\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
             "~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n![Pixel](pixel.png)\n\n"

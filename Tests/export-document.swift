@@ -49,7 +49,7 @@ import UniformTypeIdentifiers
         let alias = scratch.appendingPathComponent("alias.md")
         try fs.linkItem(at: source, to: alias)
         try check(DocumentImages.sameFile(source, alias) && !DocumentImages.sameFile(source, destination), "没有辨认原稿或硬链接")
-        let imageData = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WL2BzIAAAAASUVORK5CYII=")!
+        let imageData = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMIaXgAAALgAbWLJyRIAAAAAElFTkSuQmCC")!
         let local = sourceDir.appendingPathComponent("图 #1.png"), external = exportDir.appendingPathComponent("同名.png")
         try imageData.write(to: local)
         try imageData.write(to: external)
@@ -146,7 +146,7 @@ import UniformTypeIdentifiers
         let markdownChecks = try String(contentsOf: project.appendingPathComponent("Tests/export-markdown.js"), encoding: .utf8)
         try check(try await wc.web.callAsyncJavaScript("return await (" + markdownChecks + ")()",
             arguments: [:], in: nil, contentWorld: .page) as? Bool == true, "Markdown 图像引用回归")
-        let first = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1sAAAAASUVORK5CYII=")!
+        let first = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMIaXgAAALgAbWLJyRIAAAAAElFTkSuQmCC")!
         let second = try Data(contentsOf:scratch.appendingPathComponent("图 片.png"))
         let near = root.appendingPathComponent("project/maps"), far = root.appendingPathComponent("maps")
         for (dir, bytes) in [(near, first), (far, second)] {
