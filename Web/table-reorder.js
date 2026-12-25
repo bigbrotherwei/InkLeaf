@@ -81,7 +81,7 @@ function installTableReorder(grip, axis, body, chrome, {scope, move, draw}) {
           event.clientY < top - 18 || event.clientY > bottom + 18) {
         boundary = null; marker.hidden = true; return;
       }
-      const item = row ? table.rows[index] : cell.parentElement.cells[index];
+      const item = row ? table.rows[index].cells[0] : cell.parentElement.cells[index];
       const box = item.getBoundingClientRect();
       const after = row ? event.clientY > (box.top + box.bottom)/2 : event.clientX > (box.left + box.right)/2;
       boundary = index + Number(after);

@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][int]$ProcessId,
-    [ValidateSet('state','tabs','close','placement','maximize','restore','arrange','tear','dropBody','dropForeign','dropOwnBody','merge','group','refresh')][string]$Action = 'state',
+    [ValidateSet('state','tabs','close','placement','maximize','restore','arrange','tear','dropBody','dropForeign','dropOwnBody','merge','group','refresh','hover')][string]$Action = 'state',
     [string]$Decisions = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -61,6 +61,15 @@ public class WorkspaceProbe {
         GetGUIThreadInfo(GetWindowThreadProcessId(tab,out pid),ref info);
         Console.WriteLine("{0} at {1},{2}: hit={3}, root={4}, capture={5} (tab={6}), focus={7}",
             phase,p.X,p.Y,Class(hit),Class(GetAncestor(hit,2)),info.Capture,tab,Class(info.Focus));
+    }
+    public static void HoverTab(IntPtr host) {
+        IntPtr tab=TabStrip(host);
+        int dpi=(int)GetDpiForWindow(tab);
+        int x=45*dpi/96, y=12*dpi/96;
+        Point p=new Point {X=x,Y=y};
+        ClientToScreen(tab,ref p);
+        if (WindowFromPoint(p)!=tab || !SetCursorPos(p.X,p.Y))
+            SendMessage(tab,0x0200,IntPtr.Zero,Coords(x,y));
     }
     public static void TestGroup(IntPtr host) {
         IntPtr tab=TabStrip(host);
@@ -163,6 +172,11 @@ public class WorkspaceProbe {
 }
 '@
 $hosts = @([WorkspaceProbe]::Windows($ProcessId,$false))
+if ($Action -eq 'hover') {
+    if ($hosts.Count -ne 1) { throw 'Expected one editor workspace' }
+    [WorkspaceProbe]::HoverTab($hosts[0])
+    exit
+}
 if ($Action -eq 'refresh') {
     if ($hosts.Count -ne 1) { throw 'Expected one editor workspace' }
     [WorkspaceProbe]::ClickRefresh($hosts[0])

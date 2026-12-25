@@ -79,9 +79,10 @@ import UniformTypeIdentifiers
 
     @MainActor static func run() async throws {
         let project = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let scratch = root.appendingPathComponent("project/docs", isDirectory:true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: scratch) }
+        defer { try? FileManager.default.removeItem(at: root) }
         let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8,
                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                      bytesPerRow: 0, bitsPerPixel: 0)!
@@ -145,6 +146,21 @@ import UniformTypeIdentifiers
         let markdownChecks = try String(contentsOf: project.appendingPathComponent("Tests/export-markdown.js"), encoding: .utf8)
         try check(try await wc.web.callAsyncJavaScript("return await (" + markdownChecks + ")()",
             arguments: [:], in: nil, contentWorld: .page) as? Bool == true, "Markdown 图像引用回归")
+        let first = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1sAAAAASUVORK5CYII=")!
+        let second = try Data(contentsOf:scratch.appendingPathComponent("图 片.png"))
+        let near = root.appendingPathComponent("project/maps"), far = root.appendingPathComponent("maps")
+        for (dir, bytes) in [(near, first), (far, second)] {
+            try FileManager.default.createDirectory(at:dir, withIntermediateDirectories:true)
+            try bytes.write(to:dir.appendingPathComponent("图 #1.png"))
+        }
+        try first.write(to:far.appendingPathComponent("note.txt"))
+        try FileManager.default.createSymbolicLink(at:near.appendingPathComponent("link.png"),
+                                                   withDestinationURL:far.appendingPathComponent("图 #1.png"))
+        let relative = try String(contentsOf:project.appendingPathComponent("Tests/relative-images.js"), encoding:.utf8)
+        try check(try await wc.web.callAsyncJavaScript("return await (" + relative + ")(first, second)",
+             arguments:["first":first.base64EncodedString(),"second":second.base64EncodedString()], in:nil, contentWorld:.page) as? Bool == true,
+             "多级相对路径图片的显示与导出")
+        print("PASS · 父目录和上两级目录中的图片显示及导出")
         try check(try await js("""
             (() => {
               const toolbarButton = document.querySelector('button[data-type="ink-export"]');

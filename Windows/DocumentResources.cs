@@ -64,9 +64,10 @@ namespace InkLeaf.Windows {
             }
             return assets + "/" + name;
         }
-        // Only local paths beneath the document's directory may be resolved by its Markdown.
+        // Parent steps are carried separately for image requests. Links and
+        // application assets retain their original directory boundary.
         // Reject alternate streams, UNC, device paths, and junctions before any disk access.
-        internal string LocalPath(Uri uri) {
+        internal string LocalPath(Uri uri, bool image = false) {
             if (document.PathName == null || uri.Scheme != "https" || uri.Host != Host || !uri.IsDefaultPort || uri.UserInfo != "") return null;
             var rel = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/'));
             if (rel.Length == 0 || rel.Contains('\\')) return null;
@@ -75,7 +76,18 @@ namespace InkLeaf.Windows {
             // A user-opened network document may resolve its own managed image folder.
             if (folder.StartsWith(@"\\",StringComparison.Ordinal) && !String.Equals(parts[0],
                 Path.GetFileNameWithoutExtension(document.PathName) + ".assets",StringComparison.OrdinalIgnoreCase)) return null;
-            foreach (var part in parts) {
+            int start = 0;
+            if (image && parts[0] == ".inkleaf-relative") {
+                if (parts.Length < 3 || !Int32.TryParse(parts[1], out int up) || up < 1 || up.ToString() != parts[1] ||
+                    !ImageTypes.ContainsKey(Path.GetExtension(parts[parts.Length-1]))) return null;
+                for (int i = 0; i < up; i++) {
+                    folder = Path.GetDirectoryName(folder);
+                    if (String.IsNullOrEmpty(folder)) return null;
+                }
+                start = 2;
+            }
+            for (int i = start; i < parts.Length; i++) {
+                var part = parts[i];
                 if (part == "" || part == "." || part == ".." || part.EndsWith(".") || part.EndsWith(" ") ||
                     part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
                 var stem = part.Split('.')[0].TrimEnd();
@@ -98,7 +110,7 @@ namespace InkLeaf.Windows {
                     if (e.Request.Method == "GET" && e.ResourceContext == CoreWebView2WebResourceContext.Document && uri.AbsoluteUri == Page) {
                         path = Path.Combine(Assets,"Web","index.html"); mime = "text/html; charset=utf-8";
                     } else if (e.Request.Method == "GET" && (e.ResourceContext == CoreWebView2WebResourceContext.Image || exportedImage)) {
-                        path = LocalPath(uri);
+                        path = LocalPath(uri, image:true);
                         if (path != null) ImageTypes.TryGetValue(Path.GetExtension(path),out mime);
                     }
                     if (path != null && mime != null) {

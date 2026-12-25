@@ -261,7 +261,7 @@ function installWorkspace() {
     }
     const text = version;
     history.close();
-    ink.load(text, ink.readingPosition.capture(), ink.session);
+    ink.load(text, ink.readingPosition.capture(), ink.session, ink.tableFreeze.snapshot());
     post("edit", {value:text});
     showDocumentNotice("已恢复，保存后写入原文件");
   }

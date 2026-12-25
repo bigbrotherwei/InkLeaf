@@ -1,0 +1,43 @@
+.freeze-control, #freeze-panel button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  color: var(--muted); font: 13px/1.4 var(--ui-font); background: transparent;
+  height: 28px; padding: 0 9px; border: 0; border-radius: 6px; white-space: nowrap;
+  cursor: pointer; user-select: none; -webkit-user-select: none;
+}
+.freeze-control:is(:hover,[aria-expanded=true]), #freeze-panel button:enabled:hover {
+  background: var(--soft); color: var(--accent);
+}
+.freeze-control svg, #freeze-panel svg { width: 16px; height: 16px; flex: none; }
+.freeze-control svg:last-child { width: 12px; height: 12px; }
+#freeze-table { position: fixed; z-index: 5; }
+#freeze-summary { height: 25px; padding-inline: 6px; gap: 5px; font-size: 12px; margin-left: auto; }
+#freeze-summary.active { color: var(--accent); }
+#freeze-summary:not([hidden]) + #count { margin-left: 0; }
+#freeze-panel {
+  position: fixed; z-index: 30; width: min(292px, calc(100vw - 24px)); padding: 15px 16px 12px;
+  border: 1px solid var(--line); box-shadow: var(--popover-shadow); background: var(--paper);
+  border-radius: 12px; color: var(--ink); font: 13px/1.4 var(--ui-font); user-select: none;
+}
+#freeze-panel > div { display: flex; align-items: center; gap: 9px; }
+#freeze-panel .freeze-title { margin-bottom: 10px; font-size: 14px; font-weight: 500; color: var(--heading); }
+#freeze-panel .freeze-title svg { color: var(--accent); }
+#freeze-panel .freeze-title button { width: 24px; padding: 0; height: 24px; margin-left: auto; }
+#freeze-panel .freeze-title button svg { color: inherit; }
+#freeze-panel .freeze-axis { height: 40px; }
+#freeze-panel .freeze-axis > svg { color: var(--muted); }
+#freeze-panel .freeze-step {
+  display: flex; align-items: center; margin-left: auto; border-radius: 7px; overflow: hidden;
+  border: 1px solid var(--line);
+}
+#freeze-panel .freeze-step button { width: 30px; padding: 0; border-radius: 0; }
+#freeze-panel .freeze-step svg { width: 14px; height: 14px; }
+#freeze-panel output {
+  min-width: 46px; text-align: center; border-inline: 1px solid var(--line);
+  font-variant-numeric: tabular-nums; color: var(--heading);
+}
+#freeze-panel .freeze-actions {
+  border-top: 1px solid var(--rule); padding-top: 12px; justify-content: space-between; margin-top: 11px;
+}
+#freeze-panel button:disabled { opacity: .4; cursor: default; }
+#freeze-panel [data-action=done] { padding: 0 17px; color: white; background: var(--accent); }
+#freeze-panel [data-action=done]:hover { background: #3055c2; }

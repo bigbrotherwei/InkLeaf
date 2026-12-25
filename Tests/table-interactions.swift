@@ -69,11 +69,20 @@ private final class TableInput: NSObject, WKScriptMessageHandlerWithReply {
 
 extension Verify {
     @MainActor static func checkTableInteractions(in web: WKWebView, project: URL) async throws {
+        // A prior resize test or a restored 600px window can put the simulated
+        // mouse release outside the window. Keep all five drag targets visible.
+        guard let window = web.window else { throw CheckError(message: "没有表格测试窗口") }
+        let originalFrame = window.frame
+        defer { window.setFrame(originalFrame, display: true) }
+        if web.bounds.width < 1100 {
+            window.setContentSize(NSSize(width: 1120, height: 740))
+            try await Task.sleep(nanoseconds: 150_000_000)
+        }
         let controller = web.configuration.userContentController, name = "tableTestInput"
         controller.addScriptMessageHandler(TableInput(web: web), contentWorld: .page, name: name)
         defer { controller.removeScriptMessageHandler(forName: name, contentWorld: .page) }
         web.window?.makeFirstResponder(web)
-        for name in ["table-interactions", "table-rectangle", "grid-operations"] {
+        for name in ["table-interactions", "table-rectangle", "grid-operations", "table-freeze"] {
             let script = try String(contentsOf: project.appendingPathComponent("Tests/" + name + ".js"), encoding: .utf8)
             let result = try await web.callAsyncJavaScript("try {" + script + "} catch (error) {return String(error)}",
                                                           arguments: [:], in: nil, contentWorld: .page)

@@ -5,15 +5,6 @@
 function installTableRectangle(body, {preview, finish}) {
   let drag = null, frame = null, suppressClick = false;
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi,n));
-  function indexAt(items, coordinate, edge) {
-    let lo = 0, hi = items.length - 1;
-    while (lo < hi) {
-      const mid = Math.floor((lo+hi)/2);
-      if (items[mid].getBoundingClientRect()[edge] <= coordinate) lo = mid+1;
-      else hi = mid;
-    }
-    return lo;
-  }
   function track(capture = false) {
     if (!drag?.start.isConnected) { stop(true); return; }
     const {start, table, x, y} = drag;
@@ -21,8 +12,8 @@ function installTableRectangle(body, {preview, finish}) {
     const left = Math.max(grid.left,vp.left), right = Math.min(grid.right,vp.right);
     const top = Math.max(grid.top,vp.top), bottom = Math.min(grid.bottom,vp.bottom);
     if (right <= left || bottom <= top) return;
-    const r = indexAt(table.rows, clamp(y,top,bottom-1), "bottom");
-    const row = table.rows[r], c = indexAt(row.cells, clamp(x,left,right-1), "right");
+    const r = tableAxisIndex(table, true, clamp(y,top,bottom-1));
+    const row = table.rows[r], c = tableAxisIndex(table, false, clamp(x,left,right-1));
     const end = row.cells[c];
     if (!drag.active && end === start) {
       // The next cell may be completely offscreen. Scroll past the clipped

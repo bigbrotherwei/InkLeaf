@@ -475,3 +475,19 @@ body.table-picker-open :is(#table-edges, #editor .vditor-panel) { visibility: hi
   padding: 3px 6px; border-radius: 4px; white-space: nowrap; background: var(--ink); color: var(--paper);
   font: 12px/16px system-ui; font-variant-numeric: tabular-nums;
 }
+
+#document-tab-tip {
+  position: fixed; z-index: 100; top: 8px; pointer-events: none; user-select: none;
+  width: max-content; max-width: min(calc(100vw - 20px), 430px); padding: 12px 16px;
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--popover-shadow);
+  background: var(--paper); color: var(--heading); font: 14px/1.45 var(--ui-font);
+  overflow-wrap: anywhere; white-space: pre-wrap;
+}
+#document-tab-tip::before {
+  content: ""; position: absolute; width: 10px; height: 10px; background: white;
+  top: -6px; left: var(--pivot); transform: rotate(45deg);
+  border-top: 1px solid var(--line); border-left: 1px solid var(--line);
+}
+#document-tab-tip strong { font-weight: 500; }
+#document-tab-tip div { display: flex; align-items: center; gap: 6px; margin-top: 5px; color: var(--muted); font-size: 12.5px; }
+#document-tab-tip svg { width: 14px; height: 14px; flex: none; }

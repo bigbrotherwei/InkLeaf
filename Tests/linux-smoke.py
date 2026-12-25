@@ -86,13 +86,14 @@ def focus_document(window):
     return wid
 
 
-def drag_tab(page, destination, within=False):
-    def center(widget):
-        host = widget.get_toplevel()
-        _, wx, wy = host.get_window().get_origin()
-        x, y = widget.translate_coordinates(host, widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
-        return wx + x, wy + y
+def center(widget):
+    host = widget.get_toplevel()
+    _, wx, wy = host.get_window().get_origin()
+    x, y = widget.translate_coordinates(host, widget.get_allocated_width() // 2, widget.get_allocated_height() // 2)
+    return wx + x, wy + y
 
+
+def drag_tab(page, destination, within=False):
     def settle():
         deadline = time.monotonic() + 0.12
         wait_for(lambda: time.monotonic() >= deadline, "GTK drag motion")
@@ -374,6 +375,22 @@ app.hold()
 print(f"Python {sys.version.split()[0]}, WebKitGTK {WebKit2.get_major_version()}.{WebKit2.get_minor_version()}."
       f"{WebKit2.get_micro_version()} (GI {WEBKIT_API})", flush=True)
 window = open_file()
+if "--freeze-only" in sys.argv:
+    x, y = center(window.caption)
+    press("mousemove", str(x), str(y))
+    wait_for(lambda: evaluate(window, "document.querySelector('#document-tab-tip:not([hidden]) strong')?.textContent || ''")
+             == document.name, "GTK tab shows the full filename", timeout=6)
+    press("mousemove", str(x), str(y + 100))
+    wait_for(lambda: evaluate(window, "document.querySelector('#document-tab-tip').hidden"), "dismiss GTK tab tip")
+    script = Path(__file__).with_name("table-freeze.js").read_text()
+    evaluate(window, "(async()=>{" + script + "})().then(ok=>window.freezeTest={ok},"
+                     "e=>window.freezeTest={error:String(e)}); true")
+    result = wait_for(lambda: evaluate(window, "window.freezeTest || null"), "frozen table", timeout=25)
+    assert result.get("ok") is True, result
+    print("PASS tab tooltip, frozen rows and columns in WebKitGTK", flush=True)
+    window.get_toplevel().destroy()
+    app.release()
+    sys.exit(0)
 if "--parity-only" in sys.argv:
     evaluate(window, Path(__file__).with_name("desktop-parity.js").read_text())
     result = wait_for(lambda: evaluate(window, "window.desktopParity"), "cross-platform document", timeout=25)

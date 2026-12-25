@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 private let chromeInk = NSColor(srgbRed: 0.22, green: 0.24, blue: 0.28, alpha: 1)
 private let chromeMuted = NSColor(srgbRed: 0.41, green: 0.42, blue: 0.45, alpha: 1)
@@ -290,6 +291,37 @@ final class DocumentHostWindow: NSWindow, NSDraggingDestination {
 
 private final class TabSelectButton: NSButton {
     weak var editor: EditorWindow?
+    private weak var tipOwner: EditorWindow?
+    private var tipTracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tipTracking { removeTrackingArea(tipTracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tipTracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard NSEvent.pressedMouseButtons == 0,
+              let editor, let active = editor.tabGroup.selected, active.web.window === window else { return }
+        tipOwner = active
+        let folder = editor.documentPath.map { (($0 as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath } ?? ""
+        let x = convert(bounds, to: active.web).midX / max(1, active.web.bounds.width)
+        active.web.callAsyncJavaScript("window.ink?.tabTip?.(name,folder,x);return true",
+            arguments: ["name": editor.documentName, "folder": folder, "x": Double(x)], in: nil, in: .page, completionHandler: nil)
+    }
+
+    private func dismissTip() {
+        tipOwner?.web.evaluateJavaScript("window.ink?.tabTip?.()")
+        tipOwner = nil
+    }
+    override func mouseExited(with event: NSEvent) { dismissTip() }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { dismissTip() }
+        super.viewWillMove(toWindow: newWindow)
+    }
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -332,6 +364,7 @@ private final class TabSelectButton: NSButton {
     }
 
     override func mouseDown(with event: NSEvent) {
+        dismissTip()
         finishDrag()
         press = screenPoint(event)
         _ = sendAction(action, to: target)
@@ -453,7 +486,6 @@ private final class DocumentTab: NSView {
         closeButton.setAccessibilityLabel("关闭 " + name)
         closeButton.toolTip = "关闭 " + name
         setAccessibilityLabel(name)
-        toolTip = editor.documentPath ?? name
         icon.contentTintColor = selected ? .systemBlue : chromeMuted
         menu?.items.first?.isEnabled = editor.documentPath != nil
         needsLayout = true

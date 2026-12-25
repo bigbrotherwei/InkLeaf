@@ -24,6 +24,38 @@ namespace InkLeaf.Windows {
         private static int untitledCount;
         private readonly string untitledName;
         internal string NameInTabs => Path.GetFileName(file.PathName) ?? untitledName;
+        private string freezeState = "";
+        private const string FreezeKey = @"Software\InkLeaf\TableFreeze";
+        private string FreezePreference(string value = null) {
+            if (PathName == null) return "";
+            try {
+                using (var sha = System.Security.Cryptography.SHA256.Create()) {
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(PathName).ToUpperInvariant());
+                    var id = BitConverter.ToString(sha.ComputeHash(bytes));
+                    if (value == null) {
+                        using (var key = Registry.CurrentUser.OpenSubKey(FreezeKey))
+                            return key?.GetValue(id) as string ?? "";
+                    }
+                    using (var key = Registry.CurrentUser.CreateSubKey(FreezeKey)) {
+                        if (value == "") key.DeleteValue(id, false);
+                        else key.SetValue(id, value, RegistryValueKind.String);
+                    }
+                }
+            } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException) {
+                // Keep view preferences in memory if this profile is read-only.
+            }
+            return "";
+        }
+        internal void ShowTabTip(EditorPage page, double x = 0) {
+            if (!ready || IsDisposed || Disposing) return;
+            var folder = page?.PathName == null ? "" : Path.GetDirectoryName(page.PathName);
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (home.Length > 0 && (folder.Equals(home, StringComparison.OrdinalIgnoreCase) ||
+                folder.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+                folder = "~" + folder.Substring(home.Length);
+            var args = json.Serialize(new object[]{page?.NameInTabs, folder, x});
+            Run(() => Script("window.ink?.tabTip?.(..." + args + ")"));
+        }
         internal bool IsDirty => current != file.Saved;
         private readonly DocumentResources resources;
         private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
@@ -119,7 +151,8 @@ namespace InkLeaf.Windows {
             switch (kind as string) {
                 case "boot":
                     if (booted) return; booted=true;
-                    var loaded=await Script("(() => {window.ink.load("+json.Serialize(current)+");return window.ink.ready})()");
+                    freezeState = FreezePreference();
+                    var loaded=await Script("(() => {window.ink.load("+json.Serialize(current)+",null,0,"+json.Serialize(freezeState)+");return window.ink.ready})()");
                     if (loaded!="true") throw new InvalidOperationException("文档未能载入编辑器。");
                     ready=wasReady=true; UpdateInfo(); if (Host.ActiveDocument == this && Host.ContainsFocus) FocusEditor(); break;
                 case "flushed":
@@ -139,6 +172,13 @@ namespace InkLeaf.Windows {
                         bool before=current!=file.Saved;
                         current=get("value");
                         if (before!=(current!=file.Saved)) UpdateInfo();
+                    }
+                    break;
+                case "tableFreeze":
+                    var freezes = get("value");
+                    if (freezes != null && freezes.Length <= 65536) {
+                        freezeState = freezes;
+                        FreezePreference(freezeState);
                     }
                     break;
                 case "settingsGet": await RefreshSettings(); break;
@@ -335,7 +375,9 @@ namespace InkLeaf.Windows {
                 if (file.HasExternalChanges(name) && MessageBox.Show(Host,"磁盘上的文档已经改变。覆盖它吗？","轻页",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return false;
                 string content=failed || !wasReady ? current : await Flush();
                 if (file.PathName == name && file.Saved != content) new LocalVersions(name).Record(file.Saved,"save");
+                var oldPath = file.PathName;
                 file.Save(name,content);
+                if (oldPath != file.PathName) FreezePreference(freezeState);
                 checkedStamp = null;
                 UpdateInfo();
                 if (ready) await Script("window.ink.showSavedNotice()");

@@ -16,7 +16,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLED = "--installed" in sys.argv
 sys.path.insert(0, "/usr/lib/inkleaf" if INSTALLED else str(ROOT / "Linux"))
-from document import Document
+from document import Document, parent_image
 
 def sample_image():
     # Give Poppler a recognizable, non-uniform raster; a solid pixel may be optimized to a fill.
@@ -29,11 +29,26 @@ def sample_image():
 
 
 PNG = sample_image()
+DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1sAAAAASUVORK5CYII="
 
 
 def check_files(scratch):
-    folder = scratch / "笔记 #50%"
-    folder.mkdir()
+    folder = scratch / "project" / "笔记 #50%"
+    folder.mkdir(parents=True)
+    for level, data in [(1, DOT), (2, PNG)]:
+        parent = folder.parents[level - 1] / "maps"
+        parent.mkdir()
+        (parent / "图 #1.png").write_bytes(base64.b64decode(data))
+        assert parent_image(folder, f"{level}/maps/图 #1.png").read_bytes() == base64.b64decode(data)
+    (scratch / "maps/note.txt").write_bytes(b"not a picture")
+    (folder.parent / "maps/link.png").symlink_to(scratch / "maps/图 #1.png")
+    for bad in ["2/maps/note.txt", "1/maps/link.png", "1/../maps/图 #1.png", "999/missing.png", "0/maps/图 #1.png"]:
+        try:
+            parent_image(folder, bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    print("PASS relative parent image resolution, same names, encoded characters and rejected paths", flush=True)
     source = folder / "游记.md"
     original = codecs.BOM_UTF16_LE + "正文\r\n".encode("utf-16-le")
     source.write_bytes(original)
@@ -85,7 +100,7 @@ def check_gtk(scratch):
     app = inkleaf.InkLeaf()
     app.register(None)
     app.hold()
-    folder = scratch / "笔记 #50%"
+    folder = scratch / "project" / "笔记 #50%"
     source = folder / "原文.md"
     original = "# Coast Report\n\nShoreline observations\n\n![Local photograph](%E5%9B%BE%20%281%29.png)\n"
     source.write_text(original, encoding="utf-8")
@@ -114,6 +129,11 @@ def check_gtk(scratch):
     page.alert = lambda message, *args: alerts.append(message)
     wait_for(lambda: page.ready and js("window.ink.ready"), "WebKit startup")
     wait_for(lambda: js("document.querySelector('.vditor-wysiwyg img')?.naturalWidth"), "local image")
+    tests = Path(__file__).with_name("relative-images.js").read_text()
+    js("(" + tests + ")(..." + json.dumps([DOT, PNG]) + ").then(ok=>window.parentsTest={ok},"
+       "e=>window.parentsTest={error:String(e)}); true")
+    checked = wait_for(lambda: js("window.parentsTest || null"), "parent image display and export")
+    assert checked.get("ok"), checked
     target = scratch / "导出 copies"
     target.mkdir()
 

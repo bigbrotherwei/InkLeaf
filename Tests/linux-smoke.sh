@@ -18,7 +18,7 @@ if [[ ${1:-} == --code-edit-only ]]; then
     exit "$rc"
 fi
 timeout 150s /usr/bin/python3 -B "$(dirname "$0")/linux-smoke.py" "$scratch" "$@"
-case ${1:-} in --wheel-only|--parity-only) exit 0;; esac
+case ${1:-} in --wheel-only|--parity-only|--freeze-only) exit 0;; esac
 # Start a WM only after the preceding geometry/drag checks have finished.
 # Reuse their existing D-Bus session and display so WebKit's portals stay reachable.
 timeout 95s bash -c '

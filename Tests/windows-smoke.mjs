@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -11,7 +11,8 @@ import {setTimeout as sleep} from 'node:timers/promises';
 
 assert.equal(process.platform, 'win32', 'This test needs an actual Windows desktop');
 const exe = path.resolve(process.argv[2]);
-const work = await mkdtemp(path.join(os.tmpdir(), 'InkLeaf smoke '));
+const scratch = await mkdtemp(path.join(os.tmpdir(), 'InkLeaf smoke '));
+const work = process.argv.includes('--export-only') ? path.join(scratch,'project','docs') : scratch;
 const documentPath = path.join(work, '工作记录.md');
 const marker = ' 已在 Windows 验证保存';
 const body = ['# 中文工作记录', '', '| 阶段 | 说明 |', '| --- | --- |', '| 记录 | 已打开 |',
@@ -226,6 +227,17 @@ async function checkExports(send, evaluate, pid, expectedText) {
 }
 
 async function checkExportOptions(send, evaluate, pid) {
+  const test = await readFile(new URL('./relative-images.js', import.meta.url), 'utf8');
+  const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1sAAAAASUVORK5CYII=';
+  const photo = await readFile(path.join(work, 'sample.png'), 'base64');
+  for (const [prefix, bytes] of [['..',dot],['../..',photo]]) {
+    const folder = path.join(work,prefix,'maps');
+    await mkdir(folder,{recursive:true});
+    await writeFile(path.join(folder,'图 #1.png'), Buffer.from(bytes,'base64'));
+  }
+  await writeFile(path.join(scratch,'maps','note.txt'), 'sample');
+  assert.equal(await evaluate('(' + test + ')(...' + JSON.stringify([dot,photo]) + ')'), true);
+  console.log('PASS WebView2 relative parent images, same names and embedded originals');
   await until('Diagram illustration did not render', () => evaluate("!!document.querySelector('.vditor-wysiwyg__preview svg')"));
   const canceled = '取消保存.md';
   await exportFromPanel(send, evaluate, pid, 'markdown', canceled, true, {cancel:true});
@@ -540,6 +552,7 @@ async function checkDocumentEditing() {
 }
 
 try {
+  await mkdir(work,{recursive:true});
   await writeFile(documentPath, source);
   await writeFile(path.join(work, 'sample.png'), Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAFMAAAApCAIAAADGaYLwAAAAdUlEQVR4nO3PwQnAMAwEQRfid7pLSW4n/aQDNyD8iogEA/c92Bnvug6b93NY6+/4vYCcnJycnPwzefG+vC95z3pycnJy8lBevC/vS96znpycnJw8lBfvy/uS96wnJycnJw/lxfvyvuQ968nJycnJQ3nxvrzvBsqvCcIlY3rZAAAAAElFTkSuQmCC', 'base64'));
@@ -551,6 +564,18 @@ try {
       await writeFile(documentPath,selectionDocument(mixed));
       await launchAndCheck('selection-'+mixed,(send,evaluate)=>checkWindowsSelection(send,evaluate,shortcut,until,documentPath,mixed));
     }
+  } else if (process.argv.includes('--freeze-only')) {
+    const test = await readFile(new URL('./table-freeze.js', import.meta.url), 'utf8');
+    await launchAndCheck('freeze', async (send, evaluate, pid) => {
+      workspace(pid, 'hover');
+      await until('Windows tab did not show the full filename', async () =>
+        await evaluate("document.querySelector('#document-tab-tip:not([hidden]) strong')?.textContent") === path.basename(documentPath));
+      await evaluate('(async()=>{const doc=ink.snapshot();try{return await (async()=>{' +
+        test + '})()} finally {ink.load(doc)}})().then(ok=>window.freezeTest={ok},e=>window.freezeTest={error:String(e)}); true');
+      const result = await until('Frozen table test did not finish', () => evaluate('window.freezeTest'), 25000);
+      assert.equal(result.ok, true, result.error);
+      console.log('PASS tab tooltip, frozen rows and columns in WebView2');
+    });
   } else if (process.argv.includes('--wheel-only')) {
     await launchAndCheck('wheel', scrollOnTableDivider);
   } else if (process.argv.includes('--export-only')) {
@@ -564,5 +589,5 @@ try {
     await checkDocumentEditing();
   }
 } finally {
-  await rm(work, {recursive: true, force: true, maxRetries: 8, retryDelay: 300});
+  await rm(scratch, {recursive: true, force: true, maxRetries: 8, retryDelay: 300});
 }

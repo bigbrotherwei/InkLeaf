@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 import base64
+import hashlib
 import json
 import math
 import sys
@@ -22,7 +23,7 @@ except ValueError:
 gi.require_version("Soup", "3.0" if WEBKIT_API == "4.1" else "2.4")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, Soup, WebKit2
 
-from document import Document, LocalVersions, IMAGE_TYPES, write_atomically
+from document import Document, LocalVersions, IMAGE_TYPES, parent_image, write_atomically
 from updater import DesktopUpdater, take_update_session
 
 
@@ -54,7 +55,11 @@ def serve_resource(request, _data=None):
             document = request.get_web_view().get_parent().document
             if not document.path:
                 raise ValueError("请先保存文档")
-            path = child_file(document.path.parent, unquote(url.path))
+            prefix = "/.inkleaf-relative/"
+            if url.path.startswith(prefix):
+                path = parent_image(document.path.parent, unquote(url.path[len(prefix):]))
+            else:
+                path = child_file(document.path.parent, unquote(url.path))
             mime = IMAGE_TYPES[path.suffix.lower()]
         else:
             raise ValueError("未知地址")
@@ -127,6 +132,7 @@ class EditorPage(Gtk.Box):
         self.group = None
         self.checked_stamp = None
         self.current = document.saved
+        self.freeze_state = self.freeze_preferences()
         self.ready = False
         self.pending = None
         self.saving = False
@@ -177,6 +183,24 @@ class EditorPage(Gtk.Box):
     def title(self):
         return self.document.path.name if self.document.path else self.draft_name
 
+    def freeze_preferences(self, value=None):
+        path = self.document.path
+        if not path:
+            return ""
+        try:
+            key = hashlib.sha256(str(path.resolve()).encode()).hexdigest()
+            target = PREFERENCES.parent / "table-freeze" / key
+            if value is None:
+                return target.read_text(encoding="utf-8") if target.stat().st_size <= 65536 else ""
+            if value:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                write_atomically(target, value.encode("utf-8"))
+            else:
+                target.unlink(missing_ok=True)
+        except (OSError, UnicodeError):
+            # View preferences should never prevent opening or saving the file.
+            return ""
+
     def present(self):
         host = self.get_toplevel()
         host.select(self)
@@ -186,7 +210,6 @@ class EditorPage(Gtk.Box):
         title = self.title
         saved = self.current == self.document.saved
         self.caption.set_text(("" if saved else "● ") + title)
-        self.caption.set_tooltip_text(str(self.document.path or title))
         host = self.get_toplevel()
         if isinstance(host, DocumentWindow) and host.active_page is self:
             host.set_title(self.caption.get_text() + " — 轻页")
@@ -441,7 +464,7 @@ class EditorPage(Gtk.Box):
             self.script(f"window.inkLeafClipboard.finish({token}, {json.dumps(copied)})")
         elif kind == "boot":
             self.ready = True
-            self.script(f"window.ink.load({json.dumps(self.current)})")
+            self.script(f"window.ink.load({json.dumps(self.current)},null,0,{json.dumps(self.freeze_state)})")
             self.refresh()
             host = self.get_toplevel()
             if isinstance(host, DocumentWindow) and host.active_page is self:
@@ -575,6 +598,11 @@ class EditorPage(Gtk.Box):
             self.zoom = 100 if kind == "zoomReset" else max(50, min(200, self.zoom + (10 if kind == "zoomIn" else -10)))
             self.web.set_zoom_level(self.zoom / 100)
             self.refresh()
+        elif kind == "tableFreeze":
+            value = message.get("value")
+            if isinstance(value, str) and len(value.encode("utf-8")) <= 65536:
+                self.freeze_state = value
+                self.freeze_preferences(value)
         elif kind == "settingsGet":
             self.refresh_settings()
         elif kind == "settingsSave" and isinstance(message.get("value"), dict):
@@ -693,7 +721,10 @@ class EditorPage(Gtk.Box):
                     return False
             if self.document.path == destination and self.document.saved != self.current:
                 LocalVersions(destination).record(self.document.saved, "save")
+            previous_path = self.document.path
             self.document.save(destination, self.current)
+            if previous_path != self.document.path:
+                self.freeze_preferences(self.freeze_state)
             self.checked_stamp = None
             self.refresh()
             return True
@@ -721,6 +752,11 @@ class DocumentWindow(Gtk.ApplicationWindow):
         self.notebook.set_scrollable(True)
         self.notebook.set_show_border(False)
         self.notebook.set_group_name("InkLeaf.Documents")
+        self.hover_tab = None
+        self.notebook.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.notebook.connect("motion-notify-event", self.tab_motion)
+        self.notebook.connect("leave-notify-event", self.hide_tab_tip)
+        self.connect("focus-out-event", self.hide_tab_tip)
         self.notebook.connect("switch-page", self.switched)
         self.notebook.connect("create-window", self.create_drag_window)
         self.rebuilding = False
@@ -848,6 +884,7 @@ class DocumentWindow(Gtk.ApplicationWindow):
             self.select(self.notebook.get_nth_page(index))
 
     def switched(self, notebook, page, index):
+        self.hide_tab_tip()
         self.set_title(page.caption.get_text() + " — 轻页")
         if self.group_overlay:
             notebook.queue_draw()
@@ -1011,7 +1048,45 @@ class DocumentWindow(Gtk.ApplicationWindow):
         finally:
             self.rebuilding = False
 
+    def hide_tab_tip(self, *_):
+        if self.hover_tab:
+            owner, _ = self.hover_tab
+            self.hover_tab = None
+            if owner.ready and owner.get_toplevel() is self:
+                owner.script("window.ink?.tabTip?.()")
+        return False
+
+    def tab_motion(self, notebook, event):
+        owner = self.active_page
+        if not owner or not owner.ready or event.state & Gdk.ModifierType.BUTTON1_MASK:
+            return self.hide_tab_tip()
+        sx, sy = self.get_window().get_origin()[1:]
+        x, y = int(event.x_root - sx), int(event.y_root - sy)
+        for page in notebook.get_children():
+            label = page.caption
+            if not label.get_mapped():
+                continue
+            origin = label.translate_coordinates(self, 0, 0)
+            if not origin:
+                continue
+            left, top = origin
+            width = label.get_allocated_width()
+            if left <= x < left + width and top <= y < top + label.get_allocated_height():
+                if self.hover_tab != (owner, page):
+                    self.hide_tab_tip()
+                    self.hover_tab = (owner, page)
+                    folder = page.document.path.parent if page.document.path else None
+                    if folder and Path.home() in (folder, *folder.parents):
+                        folder = Path("~") / folder.relative_to(Path.home())
+                    middle = label.translate_coordinates(owner.web, width // 2, 0)
+                    fraction = middle[0] / max(1, owner.web.get_allocated_width()) if middle else 0.5
+                    args = json.dumps([page.title, str(folder or ""), fraction])
+                    owner.script(f"window.ink?.tabTip?.(...{args})")
+                return False
+        return self.hide_tab_tip()
+
     def tab_press(self, notebook, event):
+        self.hide_tab_tip()
         self.drop_targets = []
         self.drag_source = None
         sx, sy = self.get_window().get_origin()[1:]

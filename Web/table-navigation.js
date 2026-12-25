@@ -35,7 +35,11 @@ function installTableNavigation(editor) {
       line = {top, bottom: top + parseFloat(style.lineHeight)};
     }
     const gap = 4, before = body.scrollTop;
-    if (line.top < frame.top + gap) body.scrollTop += line.top - frame.top - gap;
+    const frozen = window.ink.tableFreeze.insets(target.closest("table"));
+    const pinned = target.parentElement.rowIndex < (frozen?.rows || 0);
+    const edge = frame.top + (pinned ? 0 : frozen?.height || 0);
+    const revealTop = frozen?.height && box.height + 2*gap <= frame.bottom - edge ? box.top : line.top;
+    if (revealTop < edge + gap && !pinned) body.scrollTop += revealTop - edge - gap;
     else if (line.bottom > frame.bottom - gap) body.scrollTop += line.bottom - frame.bottom + gap;
     const y = (line.top + line.bottom) / 2 - (body.scrollTop - before);
     const x = Math.max(box.left + 1, Math.min(box.left + xOffset, box.right - 1));

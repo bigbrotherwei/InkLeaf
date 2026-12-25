@@ -28,7 +28,7 @@ else
     test_command=(/usr/bin/python3 -B /mnt/Tests/linux-selection-copy.py reported)
   elif [[ $scope == code-edit ]]; then
     test_command=(bash /mnt/Tests/linux-smoke.sh --code-edit-only)
-  elif [[ $scope == export ]]; then
+  elif [[ $scope == export || $scope == tables-export ]]; then
     dependencies+=(poppler-utils)
     test_command=(/usr/bin/python3 -B /mnt/Tests/linux-export-options.py --gtk --installed)
   else
@@ -44,6 +44,10 @@ install -d -m 0700 -o ubuntu -g ubuntu "$runtime"
 runuser -u ubuntu -- env HOME=/home/ubuntu XDG_RUNTIME_DIR="$runtime" LANG=C.UTF-8 \
   GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 \
   dbus-run-session -- xvfb-run -a "${test_command[@]}"
+if [[ $scope == tables-export ]]; then
+  runuser -u ubuntu -- env HOME=/home/ubuntu XDG_RUNTIME_DIR="$runtime" LANG=C.UTF-8 \
+    dbus-run-session -- xvfb-run -a bash /mnt/Tests/linux-smoke.sh --freeze-only
+fi
 if [[ $scope == update-restore ]]; then
   runuser -u ubuntu -- env HOME=/home/ubuntu XDG_RUNTIME_DIR="$runtime" LANG=C.UTF-8 \
     dbus-run-session -- xvfb-run -a bash /mnt/Tests/linux-smoke.sh --code-edit-only

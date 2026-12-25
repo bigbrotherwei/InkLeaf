@@ -9,19 +9,13 @@ function installTableAxisDrag(grip, axis, body, {onStart, onRange, onPosition, o
     const {cell, table} = drag;
     if (!cell.isConnected) { finish(true); return; }
     const position = vertical ? event.clientY : event.clientX;
-    const list = vertical ? table.rows : cell.parentElement.cells;
     const viewport = body.getBoundingClientRect(), grid = table.getBoundingClientRect();
     const first = Math.max(viewport[near], grid[near]);
     const last = Math.min(viewport[far], grid[far]);
     // While the pointer is outside the viewport, extend only as far as the
     // revealed cells. The next scroll frame will reveal the following ones.
     const hit = Math.max(first, Math.min(position, last - 1));
-    let low = 0, high = list.length - 1;
-    while (low < high) {
-      const mid = Math.floor((low + high) / 2);
-      if (list[mid].getBoundingClientRect()[far] <= hit) low = mid + 1;
-      else high = mid;
-    }
+    const low = tableAxisIndex(table, vertical, hit);
     if (drag.index !== low) {
       drag.index = low;
       onRange?.(cell, low, event);

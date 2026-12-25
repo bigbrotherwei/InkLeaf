@@ -127,13 +127,20 @@ function installDocumentFind(editor, publish) {
     if (current && scroll) {
       const area = body.getBoundingClientRect(), cell = current.view.startContainer.parentElement.closest("td,th");
       const table = cell?.closest("table[data-block]");
+      const frozen = table && window.ink.tableFreeze.insets(table);
       if (table) {
         const grid = table.getBoundingClientRect(), rect = current.view.getBoundingClientRect();
-        if (rect.right > grid.right || rect.left < grid.left) table.scrollLeft += rect.left - grid.left - 12;
+        const left = grid.left + (frozen && cell.cellIndex >= frozen.cols ? frozen.width : 0);
+        if (rect.right > grid.right || rect.left < left) {
+          const box = cell.getBoundingClientRect();
+          const reveal = frozen && box.width <= grid.right - left ? box.left : rect.left - 12;
+          table.scrollLeft += reveal - left;
+        }
       }
       const rect = current.view.getBoundingClientRect();
-      if (rect.height && (rect.top < Math.max(area.top, bar.getBoundingClientRect().bottom) + 4 || rect.bottom > area.bottom - 4)) {
-        body.scrollTop += rect.top - area.top - area.height / 2;
+      const inset = frozen && cell.parentElement.rowIndex >= frozen.rows ? frozen.height : 0;
+      if (rect.height && (rect.top < Math.max(area.top + inset, bar.getBoundingClientRect().bottom) + 4 || rect.bottom > area.bottom - 4)) {
+        body.scrollTop += rect.top - area.top - (area.height + inset) / 2;
       }
     }
     if (native) {

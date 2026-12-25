@@ -140,6 +140,13 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
     var savingForImage: Bool { !imageSaveWaiters.isEmpty }
     private var imageSaveWaiters: [(URL?) -> Void] = []
     private var readingKey: String?
+    private var freezeState = ""
+
+    private func storeFreezeState() {
+        guard let key = readingKey else { return }
+        if freezeState.isEmpty { readingDefaults.removeObject(forKey: key + ".freeze") }
+        else { readingDefaults.set(freezeState, forKey: key + ".freeze") }
+    }
 
     private static func readingKey(for url: URL?) -> String? {
         guard let url, url.isFileURL else { return nil }
@@ -477,6 +484,12 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
             NSWorkspace.shared.open(URL(string: "https://github.com/bigbrotherwei/InkLeaf/releases")!)
         case "edit":
             if hydrated, let value = message["value"] as? String { model?.accept(value) }
+        case "tableFreeze":
+            if message["session"] as? Int == pendingLoad, let value = message["value"] as? String,
+               value.utf8.count <= 65536 {
+                freezeState = value
+                storeFreezeState()
+            }
         case "readingPosition":
             if hydrated, message["session"] as? Int == pendingLoad {
                 remember(message["view"] as? [String: Any], for: readingKey)
@@ -582,8 +595,9 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         hydrated = false
         readingKey = Self.readingKey(for: model.fileURL)
         let position = readingKey.flatMap { readingDefaults.dictionary(forKey: $0) }
-        let args: [String: Any] = ["value":model.text, "position":position as Any? ?? NSNull(), "session":token]
-        web.callAsyncJavaScript("window.ink.load(value, position, session); return true", arguments: args, in: nil, in: .page) { [weak self] result in
+        freezeState = readingKey.flatMap { readingDefaults.string(forKey: $0 + ".freeze") } ?? ""
+        let args: [String: Any] = ["value":model.text, "position":position as Any? ?? NSNull(), "session":token, "freezes":freezeState]
+        web.callAsyncJavaScript("window.ink.load(value, position, session, freezes); return true", arguments: args, in: nil, in: .page) { [weak self] result in
             guard let self, self.pendingLoad == token else { return }
             switch result {
             case .success: self.hydrated = true
@@ -660,6 +674,7 @@ final class EditorWindow: NSWindowController, WKNavigationDelegate {
         if key != readingKey {
             readingKey = key
             if hydrated {
+                storeFreezeState()
                 web.evaluateJavaScript("window.ink.readingPosition.capture()") { [weak self] result, _ in
                     self?.remember(result as? [String: Any], for: key)
                 }

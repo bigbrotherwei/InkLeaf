@@ -387,6 +387,7 @@ function installCodeCopy(area) {
 
 async function flush() {
   tableLayout?.flush();
+  window.ink.tableFreeze?.save();
   await mediaTools?.flush();
   if (composing) {
     document.activeElement?.blur();
@@ -484,6 +485,7 @@ const editor = new Vditor("editor", {
     installTableFormatting(editor, publish, tableSelection);
     mediaTools = installMediaTools(editor, publish, () => post("image"));
     tableLayout = installTableLayout(editor, publish);
+    window.ink.tableFreeze = installTableFreeze(editor, post);
     window.ink.selectDocumentContents = installDocumentCopy(editor.vditor.wysiwyg.element);
     installTableNavigation(editor);
     editHistory = installEditHistory(editor);
@@ -499,6 +501,7 @@ const editor = new Vditor("editor", {
 });
 
 window.ink = {
+  tabTip: installTabTip(),
   ready: false, snapshot, flush, exportHTML: createExportHTML, insertImage, showSavedNotice,
   hasFile: false, exportDocument: createDocumentExport,
   openExport: format => exportPanel?.open(format),
@@ -522,12 +525,13 @@ window.ink = {
     if (value === expected) {
       showDocumentNotice("文件已是最新");
     } else {
-      this.load(value, this.readingPosition.capture(), session);
+      this.load(value, this.readingPosition.capture(), session, this.tableFreeze.snapshot());
       showDocumentNotice("已重新加载");
     }
     return true;
   },
-  load(value, position = null, session = 0) {
+  load(value, position = null, session = 0, freezes = "") {
+    this.tabTip();
     this.session = session;
     this.workspace.reset();
     this.ready = false;
@@ -557,6 +561,7 @@ window.ink = {
       .forEach(button => button.classList.remove("vditor-menu--current"));
     editor.enable(); // Vditor derives Undo/Redo availability from the new stack.
     baseline = currentMarkdown();
+    this.tableFreeze.load(freezes);
     this.ready = true;
     outlineController.refresh();
     if (!value) editor.focus();

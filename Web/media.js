@@ -1,11 +1,44 @@
 "use strict";
 
+// WebView2 and WebKitGTK load the editor at the root of a virtual host.
+// Preserve leading parent steps before the URL parser discards them there.
+// The native image handler starts at the actual Markdown file's directory.
+function parentImagePath(source) {
+  if (!source || /^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(source)) return null;
+  const path = source.split(/[?#]/, 1)[0];
+  if (!path.includes("..") && !/%2e/i.test(path)) return null;
+  const parts = [];
+  let up = 0;
+  for (const raw of path.split("/")) {
+    let part;
+    try { part = decodeURIComponent(raw); } catch { return null; }
+    if (!part || part === ".") continue;
+    if (/[\\/\0]/.test(part)) return null;
+    if (part === "..") {
+      if (parts.length) parts.pop();
+      else up++;
+    } else parts.push(encodeURIComponent(part));
+  }
+  if (!up || !parts.length) return null;
+  return "./.inkleaf-relative/" + up + "/" + parts.join("/") + source.slice(path.length).replace(/[, \t\r\n]/g, encodeURIComponent);
+}
+
+// src stays the original relative Markdown URL, including while editing.
+// Use a single display candidate so a same-named local image cannot win.
+function displayParentImage(img) {
+  const candidate = parentImagePath(img.getAttribute("src"));
+  if (candidate) img.setAttribute("srcset", candidate + " 1x");
+  else if (img.getAttribute("srcset")?.startsWith("./.inkleaf-relative/")) img.removeAttribute("srcset");
+  return !!candidate;
+}
+
 // Show sized images and explicit table-cell line breaks as editable elements.
 function installInlineHtmlRendering(lute) {
   const permitted = new Set(["src", "alt", "title", "width"]);
   function isEmbeddedSVG(img) { return /^data:image\/svg\+xml;base64,/i.test(img.getAttribute("src") || ""); }
   function visualize(html) {
-    if (!html.includes("html-inline") && !html.includes("html-block")) return html;
+    if (!html.includes("html-inline") && !html.includes("html-block") &&
+        !(html.includes("<img") && (html.includes("..") || /%2e/i.test(html)))) return html;
     const fragment = document.createElement("template");
     fragment.innerHTML = html;
     let changed = false;
@@ -32,13 +65,21 @@ function installInlineHtmlRendering(lute) {
       } else { node.replaceWith(img); }
       changed = true;
     }
+    for (const img of fragment.content.querySelectorAll("img[src]")) {
+      if (displayParentImage(img)) changed = true;
+    }
     return changed ? fragment.innerHTML : html;
   }
   function serialize(html) {
-    if (!html.includes("<img") || (!html.includes("width=") && !html.includes("data:image/svg+xml"))) return html;
+    if (!html.includes("<img") || (!html.includes("width=") && !html.includes("data:image/svg+xml") &&
+        !html.includes(".inkleaf-relative/"))) return html;
     const fragment = document.createElement("template");
     fragment.innerHTML = html;
     let changed = false;
+    for (const img of fragment.content.querySelectorAll('img[srcset^="./.inkleaf-relative/"]')) {
+      img.removeAttribute("srcset");
+      changed = true;
+    }
     for (const img of fragment.content.querySelectorAll("img[width],img[src^='data:image/svg+xml']")) {
       if (img.closest(".vditor-wysiwyg__block") || (!/^\d+$/.test(img.getAttribute("width")) && !isEmbeddedSVG(img))) continue;
       const clean = document.createElement("img");
@@ -263,6 +304,7 @@ function installMediaTools(editor, publish, pickImage) {
     const value = url.value.trim() || embeddedSource;
     if (value) image.setAttribute("src", value);
     else image.removeAttribute("src");
+    displayParentImage(image);
     if (width.valueAsNumber > 0) image.width = width.valueAsNumber;
     else image.removeAttribute("width");
   }
@@ -388,6 +430,7 @@ function installMediaTools(editor, publish, pickImage) {
     restore(range);
     checkpoint();
     image.setAttribute("src", src);
+    displayParentImage(image);
     image.setAttribute("alt", alt.value);
     if (title.value) image.setAttribute("title", title.value); else image.removeAttribute("title");
     if (width.value) image.setAttribute("width", String(width.valueAsNumber)); else image.removeAttribute("width");

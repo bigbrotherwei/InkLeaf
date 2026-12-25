@@ -93,7 +93,7 @@ function exportImageMapper(embed, relativeBase) {
 
 async function readLocalExportImage(src) {
   try {
-    const url = new URL(src, location.href);
+    const url = new URL(parentImagePath(src) || src, location.href);
     const base = new URL(".", location.href);
     if (url.protocol !== base.protocol || url.host !== base.host || !url.pathname.startsWith(base.pathname)) throw new Error();
     url.searchParams.set("inkleaf-export-image", "1");
@@ -110,7 +110,7 @@ async function readLocalExportImage(src) {
   } catch {
     let name = src;
     try { name = decodeURI(src); } catch {}
-    throw new Error("无法嵌入图片「" + name + "」。请确认文件位于文档目录中且可以读取。");
+    throw new Error("无法嵌入图片「" + name + "」。请检查相对于原文档的路径、图片格式和读取权限。");
   }
 }
 

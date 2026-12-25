@@ -27,7 +27,7 @@ namespace InkLeaf.Windows {
         }
         private readonly DocumentStrip tabs = new DocumentStrip {
             Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed,
-            ItemSize = new Size(150, 29), ShowToolTips = true, AccessibleName = "文档标签"
+            ItemSize = new Size(150, 29), AccessibleName = "文档标签"
         };
         private readonly Panel pages = new Panel { Dock = DockStyle.Fill };
         private readonly Button addTab = new Button { Text = "+", AccessibleName = "新建文档", Dock = DockStyle.Right, Width = 40, FlatStyle = FlatStyle.Flat };
@@ -133,7 +133,9 @@ namespace InkLeaf.Windows {
             BuildMenu();
             tabs.DrawItem += DrawTab;
             tabs.DrawContours = DrawContours;
-            tabs.SelectedIndexChanged += (_, __) => PresentActive();
+            tabs.SelectedIndexChanged += (_, __) => { HideTabTip(); PresentActive(); };
+            tabs.MouseLeave += (_, __) => HideTabTip();
+            Deactivate += (_, __) => HideTabTip();
             tabs.MouseDown += TabMouseDown;
             tabs.MouseMove += TabMouseMove;
             tabs.MouseUp += TabMouseUp;
@@ -233,7 +235,7 @@ namespace InkLeaf.Windows {
         private void Attach(EditorPage page, int index=-1) {
             page.Host = this;
             pages.Controls.Add(page);
-            var tab = new TabPage { Text = page.NameInTabs, Tag = page, ToolTipText = page.PathName ?? page.NameInTabs };
+            var tab = new TabPage { Text = page.NameInTabs, Tag = page };
             int before = index < 0 || index >= tabs.TabPages.Count ? allTabs.Count : allTabs.IndexOf(tabs.TabPages[index]);
             allTabs.Insert(before,tab);
             if (index < 0 || index >= tabs.TabPages.Count) tabs.TabPages.Add(tab);
@@ -269,7 +271,6 @@ namespace InkLeaf.Windows {
             var tab = TabOf(page);
             if (tab == null) return;
             tab.Text = (page.IsDirty ? "* " : "") + page.NameInTabs;
-            tab.ToolTipText = page.PathName ?? page.NameInTabs;
             tabs.Invalidate();
             if (ActiveDocument == page) Text = tab.Text + " — 轻页";
         }
@@ -343,6 +344,7 @@ namespace InkLeaf.Windows {
             if (active && group == null) e.Graphics.FillRectangle(SystemBrushes.Highlight,e.Bounds.Left,e.Bounds.Bottom-2,e.Bounds.Width,2);
         }
         private void TabMouseDown(object sender, MouseEventArgs e) {
+            HideTabTip();
             if (reviewing) return;
             for (int i=0; i<tabs.TabPages.Count; i++) {
                 var bounds = tabs.GetTabRect(i);
@@ -384,7 +386,31 @@ namespace InkLeaf.Windows {
             var host = Control.FromHandle(root) as EditorWindow;
             return host != null && host.tabs.Parent.RectangleToScreen(host.tabs.Parent.ClientRectangle).Contains(point) ? host : null;
         }
+        private EditorPage tipOwner, tipPage;
+        private void HideTabTip() {
+            tipOwner?.ShowTabTip(null);
+            tipOwner = tipPage = null;
+        }
         private void TabMouseMove(object sender, MouseEventArgs e) {
+            if (e.Button == MouseButtons.None && !reviewing) {
+                for (int i = 0; i < tabs.TabCount; i++) {
+                    var bounds = tabs.GetTabRect(i);
+                    if (!bounds.Contains(e.Location)) continue;
+                    var page = (EditorPage)tabs.TabPages[i].Tag;
+                    var chip = Chip(page, bounds);
+                    var close = CloseRect(bounds);
+                    if (chip.Contains(e.Location) || close.Contains(e.Location) || page.Group?.Folded == true) break;
+                    if (page != tipPage) {
+                        HideTabTip();
+                        tipOwner = ActiveDocument;
+                        tipPage = page;
+                        double x = (Math.Max(bounds.Left, chip.Right) + close.Left) / (2.0 * Math.Max(1, tabs.ClientSize.Width));
+                        tipOwner?.ShowTabTip(page, x);
+                    }
+                    return;
+                }
+                HideTabTip();
+            }
             if (pressedTab == null || reviewing) return;
             if (!draggingTab) {
                 var size = SystemInformation.DragSize;

@@ -15,6 +15,24 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp", ".svg": "image/svg+xml"}
 
 
+def parent_image(directory, request):
+    """Resolve only the parent steps specified by a relative image reference."""
+    depth, _, tail = request.partition("/")
+    if (not re.fullmatch(r"[1-9][0-9]{0,8}", depth) or int(depth) > len(directory.parents)
+            or Path(tail).suffix.lower() not in IMAGE_TYPES):
+        raise ValueError("图片相对路径无效")
+    path = directory.parents[int(depth) - 1]
+    for part in tail.split("/"):
+        if part in ("", ".", "..") or "\\" in part or "\x00" in part:
+            raise ValueError("图片路径无效")
+        path = path / part
+        if path.is_symlink():
+            raise ValueError("图片路径不能经过符号链接")
+    if not path.is_file():
+        raise ValueError("图片文件不存在")
+    return path
+
+
 def write_atomically(destination, data):
     destination = Path(destination).resolve()
     with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".inkleaf-", delete=False) as output:
