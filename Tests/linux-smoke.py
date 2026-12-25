@@ -376,10 +376,24 @@ print(f"Python {sys.version.split()[0]}, WebKitGTK {WebKit2.get_major_version()}
       f"{WebKit2.get_micro_version()} (GI {WEBKIT_API})", flush=True)
 window = open_file()
 if "--freeze-only" in sys.argv:
+    # Xvfb has no window manager here. Focus the installed window before
+    # measuring the caption, and let the initial WebKit layout finish.
+    focus_document(window)
+    wait_for(lambda: window.caption.get_mapped() and evaluate(window,
+             "document.hasFocus() && document.fonts.status === 'loaded'"), "visible GTK tab")
+    deadline = time.monotonic() + 0.35
+    wait_for(lambda: time.monotonic() >= deadline, "GTK tab layout")
     x, y = center(window.caption)
-    press("mousemove", str(x), str(y))
-    wait_for(lambda: evaluate(window, "document.querySelector('#document-tab-tip:not([hidden]) strong')?.textContent || ''")
-             == document.name, "GTK tab shows the full filename", timeout=6)
+    host = window.get_toplevel()
+    press("mousemove", str(x - 3), str(y), "sleep", "0.1", "mousemove", str(x), str(y))
+    try:
+        wait_for(lambda: evaluate(window, "document.querySelector('#document-tab-tip:not([hidden]) strong')?.textContent || ''")
+                 == document.name, "GTK tab shows the full filename", timeout=6)
+    except AssertionError:
+        print("Tab hover", (x, y), center(window.caption), "native hit", bool(host.hover_tab),
+              evaluate(window, "[document.hasFocus(), document.visibilityState, typeof ink.tabTip, "
+                       "document.querySelector('#document-tab-tip')?.outerHTML]"), flush=True)
+        raise
     press("mousemove", str(x), str(y + 100))
     wait_for(lambda: evaluate(window, "document.querySelector('#document-tab-tip').hidden"), "dismiss GTK tab tip")
     script = Path(__file__).with_name("table-freeze.js").read_text()
