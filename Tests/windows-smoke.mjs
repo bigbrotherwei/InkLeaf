@@ -236,7 +236,12 @@ async function checkExportOptions(send, evaluate, pid) {
     await writeFile(path.join(folder,'图 #1.png'), Buffer.from(bytes,'base64'));
   }
   await writeFile(path.join(scratch,'maps','note.txt'), 'sample');
-  assert.equal(await evaluate('(' + test + ')(...' + JSON.stringify([dot,photo]) + ')'), true);
+  // Hold the promise in the page while WebView2 decodes the images. The CDP
+  // awaitPromise handle alone can be collected between asynchronous requests.
+  await evaluate('window.parentImageTest = (' + test + ')(...' + JSON.stringify([dot,photo]) +
+    ').then(ok=>window.parentImageResult={ok},e=>window.parentImageResult={error:String(e)}); true');
+  const parents = await until('Parent image display and export in WebView2', () => evaluate('window.parentImageResult'));
+  assert.equal(parents.ok, true, parents.error);
   console.log('PASS WebView2 relative parent images, same names and embedded originals');
   await until('Diagram illustration did not render', () => evaluate("!!document.querySelector('.vditor-wysiwyg__preview svg')"));
   const canceled = '取消保存.md';
@@ -570,7 +575,7 @@ try {
       workspace(pid, 'hover');
       await until('Windows tab did not show the full filename', async () =>
         await evaluate("document.querySelector('#document-tab-tip:not([hidden]) strong')?.textContent") === path.basename(documentPath));
-      await evaluate('(async()=>{const doc=ink.snapshot();try{return await (async()=>{' +
+      await evaluate('window.freezeTask = (async()=>{const doc=ink.snapshot();try{return await (async()=>{' +
         test + '})()} finally {ink.load(doc)}})().then(ok=>window.freezeTest={ok},e=>window.freezeTest={error:String(e)}); true');
       const result = await until('Frozen table test did not finish', () => evaluate('window.freezeTest'), 25000);
       assert.equal(result.ok, true, result.error);
