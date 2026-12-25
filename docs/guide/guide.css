@@ -12,6 +12,7 @@
 .sample-button:hover,.samples a:hover { background:#f4f8fc; }
 .guide-body section { border-top:1px solid var(--line); margin-top:34px; padding-top:28px; scroll-margin-top:18px; }
 .guide-body h2 { font-size:clamp(23px,2.2vw,30px); font-weight:480; line-height:1.35; letter-spacing:-.02em; }
+.guide-body h3 { margin:24px 0 0; font-weight:500; font-size:1.12em; line-height:1.4; }
 .guide-body section p { margin:12px 0 0; text-wrap:pretty; }
 .guide-body figure { margin:20px 0 14px; }
 .guide-body figure img { display:block; width:100%; height:auto; border-radius:8px; border:1px solid var(--line); }
