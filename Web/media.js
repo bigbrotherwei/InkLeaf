@@ -23,12 +23,23 @@ function parentImagePath(source) {
   return "./.inkleaf-relative/" + up + "/" + parts.join("/") + source.slice(path.length).replace(/[, \t\r\n]/g, encodeURIComponent);
 }
 
-// src stays the original relative Markdown URL, including while editing.
-// Use a single display candidate so a same-named local image cannot win.
-function displayParentImage(img) {
-  const candidate = parentImagePath(img.getAttribute("src"));
+// WebKit can reuse decoded pixels even when a new <img> is created with
+// the same URL. Change only the display candidate on an explicit reload.
+let localImageRevision = 0;
+const displaySources = 'img[srcset^="./.inkleaf-relative/"],img[srcset*="inkleaf-refresh="]';
+function displayLocalImage(img) {
+  const src = img.getAttribute("src")?.trim();
+  let candidate = parentImagePath(src);
+  if (localImageRevision && src && !/^(?:[a-z][a-z\d+.-]*:|[\\/]{2}|#)/i.test(src)) {
+    const path = candidate || src;
+    const hash = path.indexOf("#");
+    const base = hash < 0 ? path : path.slice(0, hash);
+    const suffix = hash < 0 ? "" : path.slice(hash);
+    candidate = (base + (base.includes("?") ? "&" : "?") + "inkleaf-refresh=" + localImageRevision + suffix)
+      .replace(/[, \t\r\n]/g, encodeURIComponent);
+  }
   if (candidate) img.setAttribute("srcset", candidate + " 1x");
-  else if (img.getAttribute("srcset")?.startsWith("./.inkleaf-relative/")) img.removeAttribute("srcset");
+  else if (img.matches(displaySources)) img.removeAttribute("srcset");
   return !!candidate;
 }
 
@@ -38,7 +49,7 @@ function installInlineHtmlRendering(lute) {
   function isEmbeddedSVG(img) { return /^data:image\/svg\+xml;base64,/i.test(img.getAttribute("src") || ""); }
   function visualize(html) {
     if (!html.includes("html-inline") && !html.includes("html-block") &&
-        !(html.includes("<img") && (html.includes("..") || /%2e/i.test(html)))) return html;
+        !(html.includes("<img") && (localImageRevision || html.includes("..") || /%2e/i.test(html)))) return html;
     const fragment = document.createElement("template");
     fragment.innerHTML = html;
     let changed = false;
@@ -66,17 +77,17 @@ function installInlineHtmlRendering(lute) {
       changed = true;
     }
     for (const img of fragment.content.querySelectorAll("img[src]")) {
-      if (displayParentImage(img)) changed = true;
+      if (displayLocalImage(img)) changed = true;
     }
     return changed ? fragment.innerHTML : html;
   }
   function serialize(html) {
     if (!html.includes("<img") || (!html.includes("width=") && !html.includes("data:image/svg+xml") &&
-        !html.includes(".inkleaf-relative/"))) return html;
+        !html.includes("srcset="))) return html;
     const fragment = document.createElement("template");
     fragment.innerHTML = html;
     let changed = false;
-    for (const img of fragment.content.querySelectorAll('img[srcset^="./.inkleaf-relative/"]')) {
+    for (const img of fragment.content.querySelectorAll(displaySources)) {
       img.removeAttribute("srcset");
       changed = true;
     }
@@ -304,7 +315,7 @@ function installMediaTools(editor, publish, pickImage) {
     const value = url.value.trim() || embeddedSource;
     if (value) image.setAttribute("src", value);
     else image.removeAttribute("src");
-    displayParentImage(image);
+    displayLocalImage(image);
     if (width.valueAsNumber > 0) image.width = width.valueAsNumber;
     else image.removeAttribute("width");
   }
@@ -430,7 +441,7 @@ function installMediaTools(editor, publish, pickImage) {
     restore(range);
     checkpoint();
     image.setAttribute("src", src);
-    displayParentImage(image);
+    displayLocalImage(image);
     image.setAttribute("alt", alt.value);
     if (title.value) image.setAttribute("title", title.value); else image.removeAttribute("title");
     if (width.value) image.setAttribute("width", String(width.valueAsNumber)); else image.removeAttribute("width");
@@ -596,6 +607,15 @@ function installMediaTools(editor, publish, pickImage) {
 
   return {
     selectImage, clearImageSelection,
+    refreshImages() {
+      localImageRevision = Math.max(Date.now(), localImageRevision + 1);
+      let refreshed = false;
+      for (const image of body.querySelectorAll("img[src]")) {
+        if (editableImage(image) && displayLocalImage(image)) refreshed = true;
+      }
+      if (imageDialog.open) preview();
+      return refreshed;
+    },
     flush: () => pending,
     imageStored: finishRequest,
     imageDocumentReady: finishRequest,

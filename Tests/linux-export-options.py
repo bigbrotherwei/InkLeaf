@@ -129,6 +129,21 @@ def check_gtk(scratch):
     page.alert = lambda message, *args: alerts.append(message)
     wait_for(lambda: page.ready and js("window.ink.ready"), "WebKit startup")
     wait_for(lambda: js("document.querySelector('.vditor-wysiwyg img')?.naturalWidth"), "local image")
+    tools = page.get_toplevel().notebook.get_action_widget(Gtk.PackType.END)
+    refresh = next(b for b in tools.get_children() if isinstance(b, Gtk.Button) and b.get_label() == "刷新")
+    assert refresh.get_mapped()
+    samples = js(Path(__file__).with_name("image-refresh.js").read_text())
+    photo = folder / "图 (1).png"
+    for color in ("blue", "red"):
+        photo.write_bytes(base64.b64decode(samples[color]))
+        refresh.clicked()
+        wait_for(lambda: not page.saving and js(f"imageReloadCheck.ready('{color}')"), "stale photo: " + color)
+        assert js("imageReloadCheck.compact()"), "Unexpected space below the image controls"
+    photo.write_bytes(base64.b64decode(PNG))
+    refresh.clicked()
+    wait_for(lambda: not page.saving and js("imageReloadCheck.restored()"), "photo restoration")
+    assert source.read_text(encoding="utf-8") == original and not alerts, alerts
+    print("PASS GTK native refresh, same-size replacement pixels, open preview and compact footer", flush=True)
     tests = Path(__file__).with_name("relative-images.js").read_text()
     js("(" + tests + ")(..." + json.dumps([DOT, PNG]) + ").then(ok=>window.parentsTest={ok},"
        "e=>window.parentsTest={error:String(e)}); true")

@@ -236,6 +236,26 @@ function installMediaViewer(editor, editImage) {
     x = cx - (cx-x) * next / scale; y = cy - (cy-y) * next / scale;
     scale = next; draw();
   }
+  function sizeSurface(w, h) {
+    width = w; height = h;
+    canvas.style.width = w + "px"; canvas.style.height = h + "px";
+    if (origin.localName === "img") {
+      footer.querySelector(".image-dimensions").textContent = w + " × " + h + " 像素";
+      dialog.style.setProperty("--image-ratio", w / h);
+    }
+  }
+  function updatePreview() {
+    // A toolbar or keyboard reload may finish with the lightbox still open.
+    holder.firstElementChild.src = origin.currentSrc || origin.src;
+    if (width !== origin.naturalWidth || height !== origin.naturalHeight) {
+      sizeSurface(origin.naturalWidth, origin.naturalHeight);
+      fit();
+    }
+  }
+  function previewFailed() {
+    close();
+    showDocumentNotice("图片无法读取，请检查文件位置");
+  }
   function open(source) {
     if (dialog.open || !body.contains(source)) return;
     const image = source.localName === "img";
@@ -254,16 +274,14 @@ function installMediaViewer(editor, editImage) {
     previousFocus = document.activeElement;
     previousScroll = [body.scrollLeft, body.scrollTop];
     const rect = source.getBoundingClientRect(), box = source.viewBox?.baseVal;
-    width = source.naturalWidth || box?.width || rect.width || 1;
-    height = source.naturalHeight || box?.height || rect.height || 1;
-    if (image) {
-      footer.querySelector(".image-dimensions").textContent = width + " × " + height + " 像素";
-      dialog.style.setProperty("--image-ratio", width / height);
-    }
+    sizeSurface(source.naturalWidth || box?.width || rect.width || 1,
+                source.naturalHeight || box?.height || rect.height || 1);
     const clone = image ? new Image() : source.cloneNode(true);
     if (image) {
       clone.alt = source.alt;
       clone.src = source.currentSrc || source.src;
+      source.addEventListener("load", updatePreview);
+      source.addEventListener("error", previewFailed);
     } else {
       const originalLabels = source.querySelectorAll(".edgeLabels .label[data-id]");
       clone.querySelectorAll(".edgeLabels .label[data-id]").forEach((label, i) => {
@@ -273,13 +291,14 @@ function installMediaViewer(editor, editImage) {
     }
     clone.style.cssText += ";max-width:none;width:100%;height:100%;display:block";
     holder.replaceChildren(clone);
-    canvas.style.width = width + "px"; canvas.style.height = height + "px";
     dialog.showModal();
     stage.focus({preventScroll:true});
     fit();
   }
   function close(restore = true) {
     if (!dialog.open) return;
+    origin.removeEventListener("load", updatePreview);
+    origin.removeEventListener("error", previewFailed);
     dialog.close(); holder.replaceChildren(); drag = gestureScale = null;
     delete stage.dataset.dragging;
     if (restore) {

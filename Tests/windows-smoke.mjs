@@ -229,7 +229,20 @@ async function checkExports(send, evaluate, pid, expectedText) {
 async function checkExportOptions(send, evaluate, pid) {
   const test = await readFile(new URL('./relative-images.js', import.meta.url), 'utf8');
   const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMIaXgAAALgAbWLJyRIAAAAAElFTkSuQmCC';
-  const photo = await readFile(path.join(work, 'sample.png'), 'base64');
+  const file = path.join(work, 'sample.png');
+  const photo = await readFile(file, 'base64');
+  const samples = await evaluate(await readFile(new URL('./image-refresh.js', import.meta.url), 'utf8'));
+  for (const color of ['blue','red']) {
+    await writeFile(file, Buffer.from(samples[color], 'base64'));
+    workspace(pid, 'refresh');
+    await until('Stale inline image or preview: ' + color, () => evaluate("imageReloadCheck.ready('" + color + "')"));
+    assert(await evaluate('imageReloadCheck.compact()'), 'Unexpected space below the image controls');
+  }
+  await writeFile(file, Buffer.from(photo, 'base64'));
+  workspace(pid, 'refresh');
+  await until('Restoring the photo changed the document', () => evaluate('imageReloadCheck.restored()'));
+  assert.deepEqual(await readFile(documentPath), source);
+  console.log('PASS Windows native refresh, same-size replacement pixels, open preview and compact footer');
   for (const [prefix, bytes] of [['..',dot],['../..',photo]]) {
     const folder = path.join(work,prefix,'maps');
     await mkdir(folder,{recursive:true});

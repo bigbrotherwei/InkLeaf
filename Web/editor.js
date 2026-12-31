@@ -522,12 +522,11 @@ window.ink = {
     // A native read or a discard prompt may finish after another keystroke.
     if (!this.ready || composing || snapshot() !== expected) return false;
     this.workspace.changed(null);
-    if (value === expected) {
-      showDocumentNotice("文件已是最新");
-    } else {
+    if (value !== expected) {
       this.load(value, this.readingPosition.capture(), session, this.tableFreeze.snapshot());
-      showDocumentNotice("已重新加载");
     }
+    const refreshed = mediaTools.refreshImages();
+    showDocumentNotice(value !== expected ? "已重新加载" : refreshed ? "已刷新" : "文件已是最新");
     return true;
   },
   load(value, position = null, session = 0, freezes = "") {

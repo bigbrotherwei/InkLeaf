@@ -22,7 +22,7 @@ gh run list --workflow desktop-release.yml --branch main --limit 3
 | `update-restore` | 验证三端更新后恢复文档窗口，以及图文混排文档全选复制后单击继续编辑。在 Ubuntu 20.04 的正式 DEB 上同时覆盖代码块字号与滚动。 |
 | `export-preflight` | 开发时通过 `preflight_os` 选择 Windows、Ubuntu 或两者，验证原生保存对话框和 PDF 打印。仅运行预检。 |
 | `tables-export` | 在 Windows 和三个 Ubuntu 版本上验证文件名悬停、表格冻结、跨目录图片及保存和打印。独立分支预检时跳过 Mac 构建，正式发布时校验三端安装包。 |
-| `export` | 发布导出功能变更时，重点验证打包后的 Windows、Ubuntu 保存与打印操作，以及 macOS 安装包。 |
+| `export` | 在 Windows 和三个 Ubuntu 版本上验证同名换图、预览布局、跨目录图片、保存窗口和 PDF 打印。独立分支预检跳过 Mac 构建，正式发布时校验三端安装包。 |
 | `desktop` | 完整桌面冒烟测试。手动运行时可选，直接推送匹配 `Info.plist` 的版本标签时也走此范围。 |
 
 如果 GitHub 的 Apple 芯片构建机长时间排队或未能接单，手动运行时可加 `-f mac_runner=macos-15-intel`。两种主机都会构建并核验同时支持 Intel 和 Apple 芯片的通用安装包。

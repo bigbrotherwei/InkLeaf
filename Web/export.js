@@ -97,7 +97,7 @@ async function readLocalExportImage(src) {
     const base = new URL(".", location.href);
     if (url.protocol !== base.protocol || url.host !== base.host || !url.pathname.startsWith(base.pathname)) throw new Error();
     url.searchParams.set("inkleaf-export-image", "1");
-    const response = await fetch(url.href, {credentials:"omit"});
+    const response = await fetch(url.href, {credentials:"omit", cache:"no-store"});
     if (!response.ok && response.status !== 0) throw new Error();
     const blob = await response.blob();
     if (!blob.size || !/^image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|svg\+xml)$/i.test(blob.type.split(";")[0])) throw new Error();
