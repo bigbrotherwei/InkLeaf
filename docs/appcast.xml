@@ -5,6 +5,16 @@
     <description>已公开发布的轻页 Mac 版本</description>
     <language>zh-CN</language>
     <item data-inkleaf="signed-dmg">
+      <title>轻页 1.2.5</title>
+      <sparkle:version>49</sparkle:version>
+      <sparkle:shortVersionString>1.2.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <pubDate>Thu, 31 Dec 2026 03:42:45 GMT</pubDate>
+      <link>https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.5/InkLeaf-1.2.5.dmg</link>
+      <description><![CDATA[<h3>功能更新</h3><ul><li>刷新时，已经打开的大图会跟着正文一起更新。图片尺寸改变后，预览会重新适应窗口。</li></ul><h3>问题修复</h3><ul><li>修复了只改本地图片、没有改 Markdown 正文时，点「刷新」仍显示旧图的问题。即使文件名和尺寸相同，也能看到新图。</li><li>修复了大图预览工具栏下方留有大片空白的问题。图片移走或无法读取时，轻页会关闭旧预览并提示检查文件位置。</li></ul>]]></description>
+      <enclosure url="https://github.com/bigbrotherwei/InkLeaf/releases/download/v1.2.5/InkLeaf-1.2.5.dmg" length="4963807" type="application/octet-stream" sparkle:edSignature="/WBotq+ykc6+F+4vTbdSmitiWtmyzgqDIl0GL8x/ntqHmCWm0BvQoEKhOdyBgE+0DSEGcIhd+L+ay1OU2STABg=="/>
+    </item>
+    <item data-inkleaf="signed-dmg">
       <title>轻页 1.2.4</title>
       <sparkle:version>48</sparkle:version>
       <sparkle:shortVersionString>1.2.4</sparkle:shortVersionString>
